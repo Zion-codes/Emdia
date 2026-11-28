@@ -3,7 +3,11 @@ appId: app.zioncodes.emdia
 - launchApp
 - assertVisible: "Início"
 - tapOn: "Categorias"
-- assertVisible: "Cadastro ainda indisponível."
+- assertVisible:
+    id: "categories-screen"
+- tapOn: "Nova categoria"
+- assertVisible: "Nome da categoria"
+- tapOn: "Cancelar"
 - tapOn: "Abrir menu de ações"
 - tapOn: "Novo lançamento"
 - assertVisible: "Novo lançamento"

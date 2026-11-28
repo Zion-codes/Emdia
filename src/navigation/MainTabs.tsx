@@ -1,7 +1,7 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { type JSX } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PlaceholderScreen } from "../modules/app/screens/PlaceholderScreen";
+import { CategoriesScreen } from "../modules/categories/screens/CategoriesScreen";
 import { HomeScreen } from "../modules/home/screens/HomeScreen";
 import { InvoicesScreen } from "../modules/invoices/screens/InvoicesScreen";
 import { ResponsiblesScreen } from "../modules/responsibles/screens/ResponsiblesScreen";
@@ -65,7 +65,7 @@ export default function MainTabs(): JSX.Element {
       />
       <Tab.Screen
         name="Categories"
-        component={PlaceholderScreen}
+        component={CategoriesScreen}
         options={{ title: "Categorias" }}
       />
       <Tab.Screen

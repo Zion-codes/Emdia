@@ -34,6 +34,8 @@ export interface CreateCategoryInput {
 }
 
 export interface UpdateCategoryInput {
+  budget?: number | null;
+  month?: string;
   name?: string;
   color?: string | null;
   icon?: string | null;
@@ -277,25 +279,36 @@ export async function updateCategory(
   id: string,
   input: UpdateCategoryInput
 ): Promise<Category> {
-  const existing = await assertCategoryExists(db, id);
-  const name =
-    input.name !== undefined ? validateCategoryName(input.name) : existing.name;
-  const color = input.color !== undefined ? input.color : existing.color;
-  const icon = input.icon !== undefined ? input.icon : existing.icon;
-  const timestamp = nowIsoUtc();
+  const month = resolveTargetMonth(input);
+  let updated!: Category;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const existing = await assertCategoryExists(txn, id);
+    const name =
+      input.name !== undefined
+        ? validateCategoryName(input.name)
+        : existing.name;
+    const color = input.color !== undefined ? input.color : existing.color;
+    const icon = input.icon !== undefined ? input.icon : existing.icon;
+    const timestamp = nowIsoUtc();
 
-  await db.runAsync(
-    `UPDATE categories
-     SET name = ?, color = ?, icon = ?, updated_at = ?
-     WHERE id = ? AND deleted_at IS NULL`,
-    name,
-    color,
-    icon,
-    timestamp,
-    id
-  );
+    await txn.runAsync(
+      `UPDATE categories
+       SET name = ?, color = ?, icon = ?, updated_at = ?
+       WHERE id = ? AND deleted_at IS NULL`,
+      name,
+      color,
+      icon,
+      timestamp,
+      id
+    );
 
-  return (await getCategoryById(db, id)) as Category;
+    if (input.budget !== undefined) {
+      const cents = input.budget === null ? 0 : toPositiveCents(input.budget);
+      await writeBudget(txn, id, month, cents);
+    }
+    updated = (await getCategoryById(txn, id, { month })) as Category;
+  });
+  return updated;
 }
 
 export async function deleteCategory(
@@ -357,6 +370,70 @@ export async function getCategoryBudgetForMonth(
   return fromCents(row.amount);
 }
 
+async function writeBudget(
+  txn: SQLite.SQLiteDatabase,
+  categoryId: string,
+  month: string,
+  newAmountCents: number
+): Promise<void> {
+  const timestamp = nowIsoUtc();
+
+  const previousRow = await txn.getFirstAsync<{ amount: number }>(
+    `SELECT amount
+     FROM category_budgets
+     WHERE category_id = ? AND month < ? AND deleted_at IS NULL
+     ORDER BY month DESC
+     LIMIT 1`,
+    categoryId,
+    month
+  );
+  const previousEffectiveCents = previousRow?.amount ?? 0;
+
+  const currentRow = await txn.getFirstAsync<{ id: string }>(
+    `SELECT id
+     FROM category_budgets
+     WHERE category_id = ? AND month = ? AND deleted_at IS NULL`,
+    categoryId,
+    month
+  );
+
+  if (currentRow) {
+    if (newAmountCents === previousEffectiveCents) {
+      await txn.runAsync(
+        `UPDATE category_budgets
+         SET deleted_at = ?, updated_at = ?
+         WHERE id = ?`,
+        timestamp,
+        timestamp,
+        currentRow.id
+      );
+    } else {
+      await txn.runAsync(
+        `UPDATE category_budgets
+         SET amount = ?, updated_at = ?
+         WHERE id = ?`,
+        newAmountCents,
+        timestamp,
+        currentRow.id
+      );
+    }
+    return;
+  }
+
+  if (newAmountCents !== previousEffectiveCents) {
+    await txn.runAsync(
+      `INSERT INTO category_budgets (id, category_id, month, amount, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+      generateUuid(),
+      categoryId,
+      month,
+      newAmountCents,
+      timestamp,
+      timestamp
+    );
+  }
+}
+
 export async function setCategoryBudget(
   db: SQLite.SQLiteDatabase,
   categoryId: string,
@@ -368,62 +445,7 @@ export async function setCategoryBudget(
 
   await db.withExclusiveTransactionAsync(async (txn) => {
     await assertCategoryExists(txn, categoryId);
-    const timestamp = nowIsoUtc();
-
-    const previousRow = await txn.getFirstAsync<{ amount: number }>(
-      `SELECT amount
-       FROM category_budgets
-       WHERE category_id = ? AND month < ? AND deleted_at IS NULL
-       ORDER BY month DESC
-       LIMIT 1`,
-      categoryId,
-      validMonth
-    );
-    const previousEffectiveCents = previousRow?.amount ?? 0;
-
-    const currentRow = await txn.getFirstAsync<{ id: string }>(
-      `SELECT id
-       FROM category_budgets
-       WHERE category_id = ? AND month = ? AND deleted_at IS NULL`,
-      categoryId,
-      validMonth
-    );
-
-    if (currentRow) {
-      if (newAmountCents === previousEffectiveCents) {
-        await txn.runAsync(
-          `UPDATE category_budgets
-           SET deleted_at = ?, updated_at = ?
-           WHERE id = ?`,
-          timestamp,
-          timestamp,
-          currentRow.id
-        );
-      } else {
-        await txn.runAsync(
-          `UPDATE category_budgets
-           SET amount = ?, updated_at = ?
-           WHERE id = ?`,
-          newAmountCents,
-          timestamp,
-          currentRow.id
-        );
-      }
-      return;
-    }
-
-    if (newAmountCents !== previousEffectiveCents) {
-      await txn.runAsync(
-        `INSERT INTO category_budgets (id, category_id, month, amount, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL)`,
-        generateUuid(),
-        categoryId,
-        validMonth,
-        newAmountCents,
-        timestamp,
-        timestamp
-      );
-    }
+    await writeBudget(txn, categoryId, validMonth, newAmountCents);
   });
 
   return fromCents(newAmountCents);
@@ -438,60 +460,7 @@ export async function removeCategoryBudget(
 
   await db.withExclusiveTransactionAsync(async (txn) => {
     await assertCategoryExists(txn, categoryId);
-    const timestamp = nowIsoUtc();
-
-    const previousRow = await txn.getFirstAsync<{ amount: number }>(
-      `SELECT amount
-       FROM category_budgets
-       WHERE category_id = ? AND month < ? AND deleted_at IS NULL
-       ORDER BY month DESC
-       LIMIT 1`,
-      categoryId,
-      validMonth
-    );
-    const previousEffectiveCents = previousRow?.amount ?? 0;
-
-    const currentRow = await txn.getFirstAsync<{ id: string }>(
-      `SELECT id
-       FROM category_budgets
-       WHERE category_id = ? AND month = ? AND deleted_at IS NULL`,
-      categoryId,
-      validMonth
-    );
-
-    if (previousEffectiveCents > 0) {
-      if (currentRow) {
-        await txn.runAsync(
-          `UPDATE category_budgets
-           SET amount = 0, updated_at = ?
-           WHERE id = ?`,
-          timestamp,
-          currentRow.id
-        );
-      } else {
-        await txn.runAsync(
-          `INSERT INTO category_budgets (id, category_id, month, amount, created_at, updated_at, deleted_at)
-           VALUES (?, ?, ?, 0, ?, ?, NULL)`,
-          generateUuid(),
-          categoryId,
-          validMonth,
-          timestamp,
-          timestamp
-        );
-      }
-      return;
-    }
-
-    if (currentRow) {
-      await txn.runAsync(
-        `UPDATE category_budgets
-         SET deleted_at = ?, updated_at = ?
-         WHERE id = ?`,
-        timestamp,
-        timestamp,
-        currentRow.id
-      );
-    }
+    await writeBudget(txn, categoryId, validMonth, 0);
   });
 }
 

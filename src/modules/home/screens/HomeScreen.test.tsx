@@ -6,7 +6,15 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import * as SQLite from "expo-sqlite";
-import { getMonthlySummary, type MonthlySummary } from "../../../database";
+import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { HIDDEN_MONEY } from "../../../shared/utils/format";
+import {
+  createTransaction,
+  getSelfOwner,
+  setGoalForMonth,
+  getMonthlySummary,
+  type MonthlySummary,
+} from "../../../database";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import { useProfile } from "../../../state/profile";
@@ -173,10 +181,10 @@ describe("HomeScreen", () => {
       "1 parcela vencida (R$ 450.00)"
     );
     expect(screen.getByTestId("home-goal-amount")).toHaveTextContent(
-      "R$ 2000.00"
+      "Teto: R$ 2000.00"
     );
     expect(screen.getByTestId("home-goal-progress")).toHaveTextContent(
-      "90% da meta atingida"
+      "Gastos: R$ 3200.00 · 160% do teto · Teto excedido"
     );
     expect(screen.getByTestId("home-budget-cat-1")).toHaveTextContent(/120%/);
     expect(screen.getByTestId("home-budget-cat-2")).toHaveTextContent(/50%/);
@@ -220,7 +228,7 @@ describe("HomeScreen", () => {
     queryClient.clear();
   });
 
-  it("clamps non-finite goal progress to 0% when goalAmount is zero", async () => {
+  it("reports expenses above a zero ceiling without dividing by zero", async () => {
     mockGetMonthlySummary.mockResolvedValueOnce(
       createSampleSummary({
         goalAmount: 0,
@@ -234,9 +242,30 @@ describe("HomeScreen", () => {
     });
 
     expect(screen.getByTestId("home-goal-progress")).toHaveTextContent(
-      "0% da meta atingida"
+      "Gastos: R$ 3200.00 · Teto excedido"
     );
 
+    queryClient.clear();
+  });
+
+  it("renders zero spending against a zero ceiling", async () => {
+    mockGetMonthlySummary.mockResolvedValueOnce(
+      createSampleSummary({
+        goalAmount: 0,
+        totals: {
+          incomeTotal: 0,
+          expenseTotal: 0,
+          cashFlow: 0,
+          paidIncomeTotal: 0,
+          paidExpenseTotal: 0,
+          realizedCashFlow: 0,
+        },
+      })
+    );
+    const queryClient = await renderWithQueryClient();
+    expect(await screen.findByTestId("home-goal-progress")).toHaveTextContent(
+      "Gastos: R$ 0.00"
+    );
     queryClient.clear();
   });
 
@@ -261,32 +290,68 @@ describe("HomeScreen", () => {
     queryClient.clear();
   });
 
-  it("navigates to previous and next month", async () => {
-    mockGetMonthlySummary.mockResolvedValue(createSampleSummary());
-
+  it("uses the shared money mask for balance, paid expenses and goal amounts", async () => {
+    mockUseMoney.mockReturnValue(() => HIDDEN_MONEY);
+    mockGetMonthlySummary.mockResolvedValueOnce(createSampleSummary());
     const queryClient = await renderWithQueryClient();
 
-    await waitFor(() => {
-      expect(screen.getByTestId("home-summary")).toBeTruthy();
-    });
-    expect(mockGetMonthlySummary).toHaveBeenCalledWith(mockDb, {
-      month: "2026-11",
-    });
-
-    await fireEvent.press(screen.getByTestId("prev-month-button"));
-    await waitFor(() => {
-      expect(mockGetMonthlySummary).toHaveBeenCalledWith(mockDb, {
-        month: "2026-10",
-      });
-    });
-
-    await fireEvent.press(screen.getByTestId("next-month-button"));
-    await waitFor(() => {
-      expect(mockGetMonthlySummary).toHaveBeenCalledWith(mockDb, {
-        month: "2026-11",
-      });
-    });
-
+    expect(await screen.findByTestId("home-cash-flow")).toHaveTextContent(
+      HIDDEN_MONEY
+    );
+    expect(screen.getByText(`Despesas pagas: ${HIDDEN_MONEY}`)).toBeTruthy();
+    expect(screen.getByTestId("home-goal-amount")).toHaveTextContent(
+      `Teto: ${HIDDEN_MONEY}`
+    );
+    expect(screen.getByTestId("home-goal-progress")).toHaveTextContent(
+      `Gastos: ${HIDDEN_MONEY} · 160% do teto · Teto excedido`
+    );
     queryClient.clear();
+  });
+
+  it("compares the selected month's expenses with its ceiling when navigating", async () => {
+    const db = await createTestDatabase();
+    try {
+      const owner = (await getSelfOwner(db))!;
+      for (const transaction of [
+        { type: "EXPENSE", amount: 120, dueDate: "2026-10-01" },
+        { type: "EXPENSE", amount: 180, dueDate: "2026-10-31" },
+        { type: "EXPENSE", amount: 750, dueDate: "2026-11-01" },
+        { type: "INCOME", amount: 900, dueDate: "2026-11-01" },
+      ] as const) {
+        await createTransaction(db, {
+          ...transaction,
+          name: "Lançamento",
+          ownerId: owner.id,
+        });
+      }
+      await setGoalForMonth(db, "2026-10", 1000);
+      await setGoalForMonth(db, "2026-11", 500);
+      mockUseDatabase.mockReturnValue(db);
+      mockGetMonthlySummary.mockImplementation(
+        jest.requireActual<typeof import("../../../database")>(
+          "../../../database"
+        ).getMonthlySummary
+      );
+      const queryClient = await renderWithQueryClient();
+
+      expect(
+        await screen.findByText(
+          "Gastos: R$ 750.00 · 150% do teto · Teto excedido"
+        )
+      ).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("prev-month-button"));
+      expect(
+        await screen.findByText("Gastos: R$ 300.00 · 30% do teto")
+      ).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("next-month-button"));
+      expect(
+        await screen.findByText(
+          "Gastos: R$ 750.00 · 150% do teto · Teto excedido"
+        )
+      ).toBeTruthy();
+      queryClient.clear();
+    } finally {
+      await db.closeAsync();
+    }
   });
 });

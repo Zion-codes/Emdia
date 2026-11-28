@@ -30,9 +30,6 @@ function formatMonthLabel(monthKey: string): string {
 }
 
 function clampProgress(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
@@ -58,9 +55,11 @@ export function HomeScreen(): JSX.Element {
   };
 
   const goalProgress =
-    data && data.goalAmount !== null
-      ? clampProgress((data.totals.cashFlow / data.goalAmount) * 100)
-      : 0;
+    data && data.goalAmount !== null && data.goalAmount > 0
+      ? Math.round((data.totals.expenseTotal / data.goalAmount) * 100)
+      : null;
+  const isOverLimit =
+    data?.goalAmount != null && data.totals.expenseTotal > data.goalAmount;
 
   return (
     <ScreenContainer scrollable testID="home-screen">
@@ -125,43 +124,49 @@ export function HomeScreen(): JSX.Element {
           </View>
         ) : (
           <View style={styles.content} testID="home-summary">
-            <View style={styles.card}>
-              <Text style={styles.sectionLabel}>Saldo previsto do mês</Text>
-              <Text
-                style={[
-                  styles.balanceValue,
-                  data.totals.cashFlow < 0
-                    ? styles.negativeText
-                    : styles.positiveText,
-                ]}
-                testID="home-cash-flow"
-              >
+            <View style={styles.balanceCard}>
+              <Text style={styles.balanceLabel}>Saldo previsto do mês</Text>
+              <Text style={styles.balanceValue} testID="home-cash-flow">
                 {formatMoney(data.totals.cashFlow)}
               </Text>
-              <Text style={styles.helperText} testID="home-realized-cash-flow">
+              <Text
+                style={styles.balanceDetail}
+                testID="home-realized-cash-flow"
+              >
                 Realizado: {formatMoney(data.totals.realizedCashFlow)}
               </Text>
 
-              <View style={styles.metricsRow}>
-                <View style={styles.metricBox}>
-                  <Text style={styles.metricLabel}>Receitas</Text>
-                  <Text
-                    style={[styles.metricValue, styles.positiveText]}
-                    testID="home-income-total"
-                  >
-                    {formatMoney(data.totals.incomeTotal)}
-                  </Text>
-                </View>
+              <View style={styles.paymentRow}>
+                <Icon
+                  name="checkmark-circle-outline"
+                  size={18}
+                  color={colors.textOnPrimaryMuted}
+                />
+                <Text style={styles.balanceDetail}>
+                  Despesas pagas: {formatMoney(data.totals.paidExpenseTotal)}
+                </Text>
+              </View>
+            </View>
 
-                <View style={styles.metricBox}>
-                  <Text style={styles.metricLabel}>Despesas</Text>
-                  <Text
-                    style={[styles.metricValue, styles.negativeText]}
-                    testID="home-expense-total"
-                  >
-                    {formatMoney(data.totals.expenseTotal)}
-                  </Text>
-                </View>
+            <View style={styles.metricsRow}>
+              <View style={styles.metricBox}>
+                <Text style={styles.metricLabel}>Receitas</Text>
+                <Text
+                  style={[styles.metricValue, styles.positiveText]}
+                  testID="home-income-total"
+                >
+                  {formatMoney(data.totals.incomeTotal)}
+                </Text>
+              </View>
+
+              <View style={styles.metricBox}>
+                <Text style={styles.metricLabel}>Despesas</Text>
+                <Text
+                  style={[styles.metricValue, { color: colors.expense }]}
+                  testID="home-expense-total"
+                >
+                  {formatMoney(data.totals.expenseTotal)}
+                </Text>
               </View>
             </View>
 
@@ -195,7 +200,7 @@ export function HomeScreen(): JSX.Element {
                 <Text style={styles.sectionLabel}>Meta mensal</Text>
                 {data.goalAmount !== null ? (
                   <Text style={styles.goalAmount} testID="home-goal-amount">
-                    {formatMoney(data.goalAmount)}
+                    Teto: {formatMoney(data.goalAmount)}
                   </Text>
                 ) : null}
               </View>
@@ -207,14 +212,18 @@ export function HomeScreen(): JSX.Element {
                       style={[
                         styles.progressFill,
                         {
-                          width: `${goalProgress}%`,
-                          backgroundColor: colors.accent,
+                          width: `${isOverLimit ? 100 : clampProgress(goalProgress ?? 0)}%`,
+                          backgroundColor: isOverLimit
+                            ? colors.danger
+                            : colors.accent,
                         },
                       ]}
                     />
                   </View>
                   <Text style={styles.helperText} testID="home-goal-progress">
-                    {goalProgress}% da meta atingida
+                    Gastos: {formatMoney(data.totals.expenseTotal)}
+                    {goalProgress !== null ? ` · ${goalProgress}% do teto` : ""}
+                    {isOverLimit ? " · Teto excedido" : ""}
                   </Text>
                 </>
               ) : (
@@ -350,17 +359,41 @@ const themedStyles = createThemedStyles((colors) => ({
     ...typography.label,
     color: colors.textMuted,
   },
+  balanceCard: {
+    backgroundColor: colors.primary,
+    borderRadius: radii.sheet,
+    padding: spacing.s20,
+    gap: spacing.s6,
+  },
+  balanceLabel: {
+    ...typography.label,
+    color: colors.textOnPrimaryMuted,
+  },
+  balanceDetail: {
+    ...typography.body,
+    color: colors.textOnPrimaryMuted,
+    flexShrink: 1,
+  },
+  paymentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.s6,
+    marginTop: spacing.s6,
+    paddingTop: spacing.s10,
+    borderTopWidth: 1,
+    borderColor: colors.dividerOnPrimary,
+  },
   balanceValue: {
+    color: colors.textOnPrimary,
     ...typography.headline,
   },
   metricsRow: {
     flexDirection: "row",
     gap: spacing.s12,
-    marginTop: spacing.s4,
   },
   metricBox: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
     borderRadius: radii.controlSm,
     borderWidth: 1,
     borderColor: colors.border,
@@ -441,7 +474,7 @@ const themedStyles = createThemedStyles((colors) => ({
     color: colors.textOnPrimary,
   },
   positiveText: {
-    color: colors.success,
+    color: colors.income,
   },
   negativeText: {
     color: colors.danger,

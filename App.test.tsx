@@ -52,9 +52,12 @@ describe("App", () => {
     });
 
     await fireEvent.press(screen.getByText("Categorias"));
-    expect(
-      await screen.findByText("Cadastro ainda indisponível.")
-    ).toBeTruthy();
+    expect(await screen.findByTestId("categories-screen")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Nova categoria" })
+    );
+    expect(await screen.findByLabelText("Nome da categoria")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
     await fireEvent.press(screen.getByText("Responsáveis"));
     expect(await screen.findByText("Novo responsável")).toBeTruthy();
 

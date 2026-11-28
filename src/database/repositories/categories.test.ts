@@ -106,6 +106,17 @@ describe("categories repository", () => {
     );
   });
 
+  it("rolls back a rename when the budget cannot be saved", async () => {
+    const category = await createCategory(db, { name: "Casa", budget: 100 });
+    await expect(
+      updateCategory(db, category.id, { name: "Moradia", budget: -1 })
+    ).rejects.toThrow(DatabaseError);
+    expect(await getCategoryById(db, category.id)).toMatchObject({
+      name: "Casa",
+      budget: 100,
+    });
+  });
+
   it("deletes category in cascade, unlinking active transactions and soft-deleting budgets", async () => {
     const owner = await getSelfOwner(db);
     const category = await createCategory(db, {

@@ -83,9 +83,11 @@ function normalizeBindArgs(args: BindInput[]): NativeBindParam[] {
   return args;
 }
 
-export function createInMemorySqliteAdapter(): SQLite.SQLiteDatabase {
+export function createInMemorySqliteAdapter(
+  location = ":memory:"
+): SQLite.SQLiteDatabase {
   const DatabaseSync = loadDatabaseSync();
-  const nativeDb = new DatabaseSync(":memory:");
+  const nativeDb = new DatabaseSync(location);
   let transactionDepth = 0;
 
   const adapter = {
@@ -168,8 +170,10 @@ export function createInMemorySqliteAdapter(): SQLite.SQLiteDatabase {
   return adapter as unknown as SQLite.SQLiteDatabase;
 }
 
-export async function createTestDatabase(): Promise<SQLite.SQLiteDatabase> {
-  const db = createInMemorySqliteAdapter();
+export async function createTestDatabase(
+  location?: string
+): Promise<SQLite.SQLiteDatabase> {
+  const db = createInMemorySqliteAdapter(location);
   await db.execAsync("PRAGMA foreign_keys = ON;");
   await runMigrations(db);
   await seedDatabase(db);

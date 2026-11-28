@@ -7,9 +7,10 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 export type TabParamList = {
   Home: undefined;
-  Transactions: undefined;
+  Categories: undefined;
+  Responsibles: undefined;
+  Transactions: { create?: boolean } | undefined;
   Invoices: undefined;
-  More: undefined;
   Settings: undefined;
 };
 

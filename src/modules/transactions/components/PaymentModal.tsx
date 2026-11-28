@@ -202,6 +202,7 @@ function PaymentModalContent({
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Valor (R$)</Text>
             <TextInput
+              secureTextEntry={isHidden}
               value={amountInput}
               onChangeText={setAmountInput}
               keyboardType="decimal-pad"

@@ -32,6 +32,7 @@ jest.mock("../../../state/database", () => ({
 }));
 jest.mock("../../../state/privacy", () => ({
   useMoney: jest.fn(),
+  usePrivacy: () => ({ isHidden: false }),
 }));
 
 const mockCreateTransaction = jest.mocked(createTransaction);
@@ -268,11 +269,16 @@ describe("TransactionFormModal", () => {
       screen.getByTestId("tx-form-amount-input"),
       "250,50"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-owner"));
     await fireEvent.press(screen.getByTestId("tx-form-owner-owner-2"));
+    await fireEvent.press(screen.getByTestId("tx-form-category"));
     await fireEvent.press(screen.getByTestId("tx-form-category-cat-1"));
-    await fireEvent.press(screen.getByTestId("tx-form-category-none"));
+    await fireEvent.press(screen.getByTestId("tx-form-category"));
+    await fireEvent.press(screen.getByTestId("tx-form-category-all"));
+    await fireEvent.press(screen.getByTestId("tx-form-invoice"));
     await fireEvent.press(screen.getByTestId("tx-form-invoice-inv-1"));
-    await fireEvent.press(screen.getByTestId("tx-form-invoice-none"));
+    await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+    await fireEvent.press(screen.getByTestId("tx-form-invoice-all"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-notes-input"),
       "Compra mensal"

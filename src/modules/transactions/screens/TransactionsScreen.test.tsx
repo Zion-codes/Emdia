@@ -228,6 +228,12 @@ describe("TransactionsScreen", () => {
         recurrence: true,
       }),
       createItem({ installmentId: "i-5", name: "Mercado" }),
+      createItem({
+        installmentId: "i-6",
+        name: "Receita prevista",
+        isProjected: true,
+        type: "INCOME",
+      }),
     ]);
 
     await renderScreen();
@@ -236,14 +242,14 @@ describe("TransactionsScreen", () => {
       expect(screen.getByTestId("transactions-list")).toBeTruthy();
     });
 
-    expect(screen.getAllByText("R$ ••••").length).toBeGreaterThanOrEqual(5);
+    expect(screen.getAllByText(/R\$ ••••/).length).toBeGreaterThanOrEqual(5);
     expect(screen.getByText("Pago")).toBeTruthy();
     expect(screen.getByText("Vencida")).toBeTruthy();
     expect(screen.getByText("Parcial")).toBeTruthy();
-    expect(screen.getByText("Projetada")).toBeTruthy();
+    expect(screen.getAllByText("Projetada")).toHaveLength(2);
     expect(screen.getByText("Pendente")).toBeTruthy();
-    expect(screen.getByText("2/6")).toBeTruthy();
-    expect(screen.getByText("Recorrente")).toBeTruthy();
+    expect(screen.getByText(/2\/6/)).toBeTruthy();
+    expect(screen.getByText(/Recorrente/)).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId("prev-month-button"));
     await fireEvent.press(screen.getByTestId("next-month-button"));
@@ -254,13 +260,27 @@ describe("TransactionsScreen", () => {
     );
     await fireEvent.press(screen.getByTestId("transactions-search-clear"));
 
-    await fireEvent.press(screen.getByTestId("type-chip-income"));
-    await fireEvent.press(screen.getByTestId("type-chip-expense"));
-    await fireEvent.press(screen.getByTestId("type-chip-all"));
-
-    await fireEvent.press(screen.getByTestId("status-chip-pending"));
-    await fireEvent.press(screen.getByTestId("status-chip-paid"));
-    await fireEvent.press(screen.getByTestId("status-chip-all"));
+    expect(mockListTransactions).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ search: "Luz" })
+    );
+    expect(screen.queryByLabelText("Quitar Assinatura")).toBeNull();
+    await fireEvent.press(screen.getByTestId("transactions-filters-button"));
+    await fireEvent.press(screen.getByTestId("filter-type"));
+    await fireEvent.press(screen.getByTestId("filter-type-INCOME"));
+    await fireEvent.press(screen.getByTestId("filter-status"));
+    await fireEvent.press(screen.getByTestId("filter-status-PAID"));
+    await fireEvent.press(screen.getByTestId("filters-apply-button"));
+    expect(mockListTransactions).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: "INCOME", status: "PAID" })
+    );
+    await fireEvent.press(screen.getByLabelText("Remover filtro Receitas"));
+    expect(mockListTransactions).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: undefined, status: "PAID" })
+    );
+    await fireEvent.press(screen.getByLabelText("Remover filtro Pagas"));
   });
 
   it("applies and clears filters and handles empty state with active criteria", async () => {
@@ -273,6 +293,7 @@ describe("TransactionsScreen", () => {
     });
 
     await fireEvent.press(screen.getByTestId("transactions-filters-button"));
+    await fireEvent.press(screen.getByTestId("filter-category"));
     await fireEvent.press(screen.getByTestId("filter-category-cat-1"));
     await fireEvent.press(screen.getByTestId("filters-apply-button"));
 
@@ -292,6 +313,65 @@ describe("TransactionsScreen", () => {
 
     await fireEvent.press(screen.getByTestId("transactions-filters-button"));
     await fireEvent.press(screen.getByTestId("filters-clear-button"));
+  });
+
+  it("updates active labels after catalog changes and removes criteria independently", async () => {
+    mockListTransactions.mockResolvedValue([]);
+    const client = await renderScreen();
+    const open = () =>
+      fireEvent.press(screen.getByTestId("transactions-filters-button"));
+    const pick = async (field: string, id: string) => {
+      await fireEvent.press(screen.getByTestId("filter-" + field));
+      await fireEvent.press(screen.getByTestId("filter-" + field + "-" + id));
+    };
+    await open();
+    await pick("type", "EXPENSE");
+    await pick("status", "PENDING");
+    await pick("category", "cat-1");
+    await pick("owner", "owner-1");
+    await pick("sort", "due_date");
+    await fireEvent(
+      screen.getByTestId("filter-include-overdue-switch"),
+      "valueChange",
+      true
+    );
+    await fireEvent.press(screen.getByTestId("filters-apply-button"));
+    for (const label of [
+      "Despesas",
+      "Pendentes",
+      "Moradia",
+      "Você",
+      "Vencimento",
+      "Atrasadas anteriores",
+    ]) {
+      expect(screen.getByLabelText("Remover filtro " + label)).toBeTruthy();
+    }
+    await act(() => {
+      client.setQueryData(
+        ["owners"],
+        [{ ...owners[0], isSelf: false, name: "Ana" }]
+      );
+      client.setQueryData(["categories"], []);
+    });
+    expect(await screen.findByLabelText("Remover filtro Ana")).toBeTruthy();
+    await open();
+    await pick("sort", "name");
+    await pick("type", "all");
+    await pick("status", "all");
+    await fireEvent.press(screen.getByTestId("filters-apply-button"));
+    await act(() => {
+      client.setQueryData(["owners"], []);
+    });
+    await screen.findByLabelText("Remover filtro Responsável");
+    for (const label of [
+      "Nome",
+      "Categoria",
+      "Responsável",
+      "Atrasadas anteriores",
+    ]) {
+      await fireEvent.press(screen.getByLabelText("Remover filtro " + label));
+    }
+    expect(screen.getByTestId("transactions-empty-add-button")).toBeTruthy();
   });
 
   it("orchestrates create, actions, payment, revert, edit and invalidates queries", async () => {

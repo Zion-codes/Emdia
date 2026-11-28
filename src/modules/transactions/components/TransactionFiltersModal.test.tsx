@@ -46,13 +46,20 @@ describe("TransactionFiltersModal", () => {
       />
     );
 
+    await fireEvent.press(screen.getByTestId("filter-sort"));
     await fireEvent.press(screen.getByTestId("filter-sort-name"));
     await fireEvent(
       screen.getByTestId("filter-include-overdue-switch"),
       "valueChange",
       true
     );
+    await fireEvent.press(screen.getByTestId("filter-category"));
+    const search = screen.getByLabelText("Buscar: Categoria");
+    await fireEvent.changeText(search, "Viagem");
+    expect(screen.getByText("Nenhuma opção encontrada.")).toBeTruthy();
+    await fireEvent.changeText(search, "mor");
     await fireEvent.press(screen.getByTestId("filter-category-cat-1"));
+    await fireEvent.press(screen.getByTestId("filter-owner"));
     await fireEvent.press(screen.getByTestId("filter-owner-owner-1"));
     await fireEvent.press(screen.getByTestId("filters-apply-button"));
 
@@ -104,7 +111,9 @@ describe("TransactionFiltersModal", () => {
       />
     );
 
+    await fireEvent.press(screen.getByTestId("filter-category"));
     await fireEvent.press(screen.getByTestId("filter-category-all"));
+    await fireEvent.press(screen.getByTestId("filter-owner"));
     await fireEvent.press(screen.getByTestId("filter-owner-all"));
     await fireEvent.press(screen.getByTestId("filters-apply-button"));
 

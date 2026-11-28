@@ -5,7 +5,6 @@ import {
   isDatabaseError,
   type RemainderDistribution,
   type TransactionListItem,
-  type TransactionSortBy,
 } from "../../../database";
 import {
   capitalizeFirst,
@@ -109,33 +108,6 @@ export function getInstallmentPreview(params: {
     firstAmount: fromCents(parts[0]),
     lastAmount: fromCents(parts[parts.length - 1]),
   };
-}
-
-export function getActiveFiltersCount(filters: {
-  categoryId?: string;
-  ownerId?: string;
-  includeOverdue: boolean;
-  sortBy: TransactionSortBy;
-}): number {
-  let count = 0;
-
-  if (filters.categoryId) {
-    count += 1;
-  }
-
-  if (filters.ownerId) {
-    count += 1;
-  }
-
-  if (filters.includeOverdue) {
-    count += 1;
-  }
-
-  if (filters.sortBy !== "overdue_first") {
-    count += 1;
-  }
-
-  return count;
 }
 
 export function extractErrorMessage(error: unknown, fallback: string): string {

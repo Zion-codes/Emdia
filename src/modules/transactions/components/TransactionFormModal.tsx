@@ -20,6 +20,7 @@ import {
   updateTransaction,
 } from "../../../database";
 import { DateField } from "../../../shared/components/DateField";
+import { TransactionSelect } from "./TransactionSelect";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { Text } from "../../../shared/components/Text";
 import {
@@ -29,7 +30,7 @@ import {
 } from "../../../shared/theme";
 import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
-import { useMoney } from "../../../state/privacy";
+import { useMoney, usePrivacy } from "../../../state/privacy";
 import {
   controlHeight,
   opacity,
@@ -95,6 +96,7 @@ function TransactionFormContent({
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
   const formatMoney = useMoney();
+  const { isHidden } = usePrivacy();
 
   const defaultOwner = owners.find((item) => item.isSelf) ?? owners[0];
 
@@ -120,9 +122,8 @@ function TransactionFormContent({
   const [categoryId, setCategoryId] = useState<string | null>(
     editingItem ? editingItem.categoryId : null
   );
-  const [ownerId, setOwnerId] = useState<string>(
-    editingItem ? editingItem.ownerId : defaultOwner ? defaultOwner.id : ""
-  );
+  const [selectedOwnerId, setOwnerId] = useState(editingItem?.ownerId);
+  const ownerId = selectedOwnerId ?? defaultOwner?.id ?? "";
   const [invoiceId, setInvoiceId] = useState<string | null>(
     editingItem ? editingItem.invoiceId : null
   );
@@ -319,6 +320,7 @@ function TransactionFormContent({
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Valor (R$)</Text>
               <TextInput
+                secureTextEntry={isHidden}
                 value={amountInput}
                 onChangeText={(value) => {
                   setAmountInput(value);
@@ -491,133 +493,37 @@ function TransactionFormContent({
           </>
         ) : null}
 
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Responsável</Text>
-          <View style={styles.chipRow}>
-            {owners.map((owner) => {
-              const selected = ownerId === owner.id;
-              return (
-                <TouchableOpacity
-                  key={owner.id}
-                  onPress={() => {
-                    setOwnerId(owner.id);
-                    setDuplicateConflict(false);
-                  }}
-                  activeOpacity={opacity.pressed}
-                  accessibilityRole="button"
-                  testID={`tx-form-owner-${owner.id}`}
-                  style={[styles.chip, selected ? styles.chipSelected : null]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected ? styles.chipTextSelected : null,
-                    ]}
-                  >
-                    {owner.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+        <TransactionSelect
+          label="Responsável"
+          testID="tx-form-owner"
+          value={ownerId}
+          options={owners.map((owner) => ({
+            ...owner,
+            name: owner.isSelf ? "Você" : owner.name,
+          }))}
+          onChange={(id) => {
+            setOwnerId(id);
+            setDuplicateConflict(false);
+          }}
+        />
+        <TransactionSelect
+          label="Categoria"
+          testID="tx-form-category"
+          value={categoryId ?? ""}
+          options={[{ id: "", name: "Sem categoria" }, ...categories]}
+          onChange={(id) => setCategoryId(id || null)}
+        />
+        {invoices.length > 0 && (
+          <View testID="tx-form-invoice-section">
+            <TransactionSelect
+              label="Fatura (opcional)"
+              testID="tx-form-invoice"
+              value={invoiceId ?? ""}
+              options={[{ id: "", name: "Sem fatura" }, ...invoices]}
+              onChange={(id) => setInvoiceId(id || null)}
+            />
           </View>
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Categoria</Text>
-          <View style={styles.chipRow}>
-            <TouchableOpacity
-              onPress={() => setCategoryId(null)}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="tx-form-category-none"
-              style={[
-                styles.chip,
-                categoryId === null ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  categoryId === null ? styles.chipTextSelected : null,
-                ]}
-              >
-                Sem categoria
-              </Text>
-            </TouchableOpacity>
-            {categories.map((category) => {
-              const selected = categoryId === category.id;
-              return (
-                <TouchableOpacity
-                  key={category.id}
-                  onPress={() => setCategoryId(category.id)}
-                  activeOpacity={opacity.pressed}
-                  accessibilityRole="button"
-                  testID={`tx-form-category-${category.id}`}
-                  style={[styles.chip, selected ? styles.chipSelected : null]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected ? styles.chipTextSelected : null,
-                    ]}
-                  >
-                    {category.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {invoices.length > 0 ? (
-          <View style={styles.fieldGroup} testID="tx-form-invoice-section">
-            <Text style={styles.label}>Fatura (opcional)</Text>
-            <View style={styles.chipRow}>
-              <TouchableOpacity
-                onPress={() => setInvoiceId(null)}
-                activeOpacity={opacity.pressed}
-                accessibilityRole="button"
-                testID="tx-form-invoice-none"
-                style={[
-                  styles.chip,
-                  invoiceId === null ? styles.chipSelected : null,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    invoiceId === null ? styles.chipTextSelected : null,
-                  ]}
-                >
-                  Sem fatura
-                </Text>
-              </TouchableOpacity>
-              {invoices.map((invoice) => {
-                const selected = invoiceId === invoice.id;
-                return (
-                  <TouchableOpacity
-                    key={invoice.id}
-                    onPress={() => setInvoiceId(invoice.id)}
-                    activeOpacity={opacity.pressed}
-                    accessibilityRole="button"
-                    testID={`tx-form-invoice-${invoice.id}`}
-                    style={[styles.chip, selected ? styles.chipSelected : null]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        selected ? styles.chipTextSelected : null,
-                      ]}
-                    >
-                      {invoice.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
-
+        )}
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>Observações (opcional)</Text>
           <TextInput
@@ -759,31 +665,6 @@ const themedStyles = createThemedStyles((colors) => ({
   switchTextGroup: {
     flex: 1,
     gap: spacing.s4,
-  },
-  chipRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.s6,
-  },
-  chip: {
-    paddingHorizontal: spacing.s12,
-    paddingVertical: spacing.s6,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  chipSelected: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentMuted,
-  },
-  chipText: {
-    ...typography.meta,
-    color: colors.textMuted,
-    fontWeight: "600",
-  },
-  chipTextSelected: {
-    color: colors.accent,
   },
   errorBox: {
     padding: spacing.s12,

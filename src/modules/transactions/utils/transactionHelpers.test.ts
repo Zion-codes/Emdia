@@ -3,7 +3,6 @@ import {
   extractErrorMessage,
   formatDueDateLabel,
   formatMonthLabel,
-  getActiveFiltersCount,
   getInstallmentPreview,
   getTransactionStatusBadge,
   parseDateKeyToLocalDate,
@@ -154,24 +153,6 @@ describe("transactionHelpers", () => {
         remainderDistribution: "last",
       })
     ).toEqual({ totalAmount: 200, firstAmount: 50, lastAmount: 50 });
-  });
-
-  it("counts active filters excluding defaults", () => {
-    expect(
-      getActiveFiltersCount({
-        includeOverdue: false,
-        sortBy: "overdue_first",
-      })
-    ).toBe(0);
-
-    expect(
-      getActiveFiltersCount({
-        categoryId: "cat-1",
-        ownerId: "owner-1",
-        includeOverdue: true,
-        sortBy: "name",
-      })
-    ).toBe(4);
   });
 
   it("extracts error messages only from DatabaseError with fallback", () => {

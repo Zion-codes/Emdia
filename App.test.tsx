@@ -3,6 +3,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
 import App from "./App";
@@ -10,7 +11,7 @@ import { Icon } from "./src/shared/components/Icon";
 import { Text } from "./src/shared/components/Text";
 
 describe("App", () => {
-  it("renders the five Android bottom tabs in dark mode", async () => {
+  it("opens financial actions, categories and responsible people in dark mode", async () => {
     const spy = jest
       .spyOn(ReactNative, "useColorScheme")
       .mockReturnValue("dark");
@@ -22,32 +23,53 @@ describe("App", () => {
     });
 
     expect(screen.getAllByText("Início").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Transações")).toBeTruthy();
-    expect(screen.getByText("Faturas")).toBeTruthy();
-    expect(screen.getByText("Mais")).toBeTruthy();
+    expect(screen.queryByText("Transações")).toBeNull();
+    expect(screen.queryByText("Faturas")).toBeNull();
+    expect(screen.getByText("Categorias")).toBeTruthy();
+    expect(screen.getByText("Responsáveis")).toBeTruthy();
     expect(screen.getByText("Configurações")).toBeTruthy();
 
-    await fireEvent.press(screen.getByText("Transações"));
+    const openMenu = () =>
+      fireEvent.press(screen.getByLabelText("Abrir menu de ações"));
+    await openMenu();
+    await fireEvent.press(screen.getByRole("button", { name: "Transações" }));
     await waitFor(() => {
       expect(screen.getByTestId("transactions-screen")).toBeTruthy();
     });
 
-    await fireEvent.press(screen.getByText("Faturas"));
+    await openMenu();
+    await fireEvent.press(
+      within(screen.getByTestId("action-menu")).getByRole("button", {
+        name: "Novo lançamento",
+      })
+    );
+    expect(await screen.findByTestId("transaction-form-modal")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Cancelar"));
+    await openMenu();
+    await fireEvent.press(screen.getByRole("button", { name: "Faturas" }));
     await waitFor(() => {
       expect(screen.getByTestId("invoices-screen")).toBeTruthy();
     });
 
-    await fireEvent.press(screen.getByText("Mais"));
-    await waitFor(() => {
-      expect(
-        screen.getByText("Categorias, responsáveis e atalhos em construção")
-      ).toBeTruthy();
-    });
+    await fireEvent.press(screen.getByText("Categorias"));
+    expect(
+      await screen.findByText("Cadastro ainda indisponível.")
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByText("Responsáveis"));
+    expect(await screen.findByText("Novo responsável")).toBeTruthy();
 
     spy.mockRestore();
   });
 
-  it("renders in light mode", async () => {
+  it("uses a left sidebar at 900 logical pixels in light mode", async () => {
+    const dimensions = jest
+      .spyOn(ReactNative.Dimensions, "get")
+      .mockReturnValue({
+        width: 900,
+        height: 800,
+        scale: 1,
+        fontScale: 1,
+      });
     const spy = jest
       .spyOn(ReactNative, "useColorScheme")
       .mockReturnValue("light");
@@ -58,6 +80,14 @@ describe("App", () => {
       expect(screen.getByTestId("home-screen")).toBeTruthy();
     });
 
+    let tabList = screen.getByLabelText("Abrir menu de ações").parent;
+    while (tabList && tabList.props.role !== "tablist")
+      tabList = tabList.parent;
+    expect(ReactNative.StyleSheet.flatten(tabList?.props.style)).toMatchObject({
+      flexDirection: "column",
+    });
+    expect(screen.getByLabelText("Abrir menu de ações")).toBeTruthy();
+    dimensions.mockRestore();
     spy.mockRestore();
   });
 

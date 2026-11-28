@@ -55,7 +55,13 @@ const DEFAULT_FILTERS: TransactionFiltersValue = {
   sortBy: "overdue_first",
 };
 
-export function TransactionsScreen(): JSX.Element {
+export function TransactionsScreen({
+  creatingFromMenu = false,
+  onCloseCreate,
+}: {
+  creatingFromMenu?: boolean;
+  onCloseCreate?: () => void;
+}): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
@@ -580,10 +586,13 @@ export function TransactionsScreen(): JSX.Element {
       />
 
       <TransactionFormModal
-        visible={formModalVisible}
-        onClose={() => setFormModalVisible(false)}
+        visible={formModalVisible || creatingFromMenu}
+        onClose={() => {
+          setFormModalVisible(false);
+          if (creatingFromMenu) onCloseCreate?.();
+        }}
         onSuccess={invalidateAll}
-        editingItem={editingItem}
+        editingItem={creatingFromMenu ? null : editingItem}
         categories={categoriesQuery.data ?? []}
         owners={ownersQuery.data ?? []}
         invoices={invoicesQuery.data ?? []}

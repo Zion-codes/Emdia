@@ -2,12 +2,22 @@ appId: app.zioncodes.emdia
 ---
 - launchApp
 - assertVisible: "Início"
+- tapOn: "Categorias"
+- assertVisible: "Cadastro ainda indisponível."
+- tapOn: "Abrir menu de ações"
+- tapOn: "Novo lançamento"
+- assertVisible: "Novo lançamento"
+- back
+- tapOn: "Abrir menu de ações"
 - tapOn: "Transações"
-- assertVisible: "Transações"
+- assertVisible:
+    id: "transactions-screen"
+- tapOn: "Abrir menu de ações"
 - tapOn: "Faturas"
-- assertVisible: "Faturas"
-- tapOn: "Mais"
-- assertVisible: "Mais"
+- assertVisible:
+    id: "invoices-screen"
+- tapOn: "Responsáveis"
+- assertVisible: "Novo responsável"
 - tapOn: "Configurações"
 - assertVisible:
     id: "settings-screen"

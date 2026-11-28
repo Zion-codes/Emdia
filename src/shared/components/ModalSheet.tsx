@@ -18,6 +18,7 @@ import { Text } from "./Text";
 type ModalSheetProps = {
   visible: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
   title?: string;
   children: ReactNode;
   testID?: string;
@@ -26,6 +27,7 @@ type ModalSheetProps = {
 export function ModalSheet({
   visible,
   onClose,
+  onDismiss,
   title,
   children,
   testID,
@@ -44,6 +46,7 @@ export function ModalSheet({
       transparent
       animationType="fade"
       onRequestClose={onClose}
+      onDismiss={onDismiss}
       testID={testID}
     >
       <SafeAreaView style={styles.safeArea} edges={["bottom", "left", "right"]}>

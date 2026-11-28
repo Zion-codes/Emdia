@@ -4,27 +4,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import * as SQLite from "expo-sqlite";
-import { DatabaseError } from "../../../database";
-import { exportBackupFile } from "../../../shared/backupFiles";
-import { authenticateWithBiometrics } from "../../../shared/biometrics";
 import { useAppearance } from "../../../state/appearance";
 import { useAppLock } from "../../../state/appLock";
-import { useDatabase } from "../../../state/database";
 import { usePrivacy } from "../../../state/privacy";
 import { useProfile } from "../../../state/profile";
 import { avatarPalette } from "../../../theme/colors";
 import { SettingsScreen } from "./SettingsScreen";
 
-jest.mock("../../../state/database", () => ({
-  useDatabase: jest.fn(),
-}));
-jest.mock("../../../shared/backupFiles", () => ({
-  exportBackupFile: jest.fn(),
-}));
-jest.mock("../../../shared/biometrics", () => ({
-  authenticateWithBiometrics: jest.fn(),
-}));
 jest.mock("../../../state/profile", () => ({
   useProfile: jest.fn(),
 }));
@@ -39,9 +25,6 @@ jest.mock("../../../state/appLock", () => ({
   useAppLock: jest.fn(),
 }));
 
-const mockUseDatabase = jest.mocked(useDatabase);
-const mockExportBackupFile = jest.mocked(exportBackupFile);
-const mockAuthenticateWithBiometrics = jest.mocked(authenticateWithBiometrics);
 const mockUseProfile = jest.mocked(useProfile);
 const mockUseAppearance = jest.mocked(useAppearance);
 const mockUsePrivacy = jest.mocked(usePrivacy);
@@ -54,10 +37,8 @@ describe("SettingsScreen", () => {
   const togglePrivacy = jest.fn();
   const enableLock = jest.fn().mockResolvedValue(true);
   const disableLock = jest.fn().mockResolvedValue(true);
-  const mockDb = {} as SQLite.SQLiteDatabase;
 
   beforeEach(() => {
-    mockUseDatabase.mockReturnValue(mockDb);
     mockUseProfile.mockReturnValue({
       profile: { name: "Ana Paula", avatarColor: avatarPalette[0] },
       isLoaded: true,
@@ -95,7 +76,11 @@ describe("SettingsScreen", () => {
     await fireEvent.press(screen.getByTestId("appearance-option-dark"));
     expect(setPreference).toHaveBeenCalledWith("dark");
 
-    await fireEvent(screen.getByTestId("privacy-toggle"), "valueChange", true);
+    expect(screen.queryByText("Dados e backup")).toBeNull();
+    expect(screen.queryByTestId("export-backup-button")).toBeNull();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Ocultar valores" })
+    );
     expect(togglePrivacy).toHaveBeenCalledTimes(1);
 
     await fireEvent(
@@ -204,122 +189,5 @@ describe("SettingsScreen", () => {
 
     await render(<SettingsScreen />);
     expect(screen.getByText("CA")).toBeTruthy();
-  });
-
-  it("exports backup with loading, sharing error propagation and generic error handling", async () => {
-    await render(<SettingsScreen />);
-    expect(screen.getByTestId("backup-security-notice")).toBeTruthy();
-
-    let resolveExport!: (value: { fileName: string; fileUri: string }) => void;
-    mockExportBackupFile.mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveExport = resolve;
-      })
-    );
-
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-    expect(screen.getByText("Exportando...")).toBeTruthy();
-    expect(
-      screen.getByTestId("export-backup-button").props.accessibilityState
-        .disabled
-    ).toBe(true);
-
-    resolveExport({
-      fileName: "emdia-backup-20260310-100000.json",
-      fileUri: "file:///cache/emdia-backup-20260310-100000.json",
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId("backup-success-message")).toBeTruthy();
-      expect(
-        screen.getByText(
-          "Backup emdia-backup-20260310-100000.json exportado e pronto para compartilhamento."
-        )
-      ).toBeTruthy();
-    });
-
-    mockExportBackupFile.mockRejectedValueOnce(
-      new DatabaseError(
-        "VALIDATION_ERROR",
-        "Compartilhamento de arquivos não está disponível neste dispositivo."
-      )
-    );
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "Compartilhamento de arquivos não está disponível neste dispositivo."
-        )
-      ).toBeTruthy();
-    });
-
-    mockExportBackupFile.mockRejectedValueOnce(new Error("io error"));
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-    await waitFor(() => {
-      expect(
-        screen.getByText("Não foi possível exportar o backup.")
-      ).toBeTruthy();
-    });
-  });
-
-  it("enforces biometric step-up auth on export and blocks actions when locked", async () => {
-    const appLockState = {
-      isInitialized: true,
-      isEnabled: true,
-      isAvailable: true,
-      isLocked: false,
-      isAuthenticating: false,
-      errorMessage: null,
-      enable: enableLock,
-      disable: disableLock,
-      unlock: jest.fn(),
-    };
-    mockUseAppLock.mockImplementation(() => appLockState);
-
-    const view = await render(<SettingsScreen />);
-
-    mockAuthenticateWithBiometrics.mockResolvedValueOnce("cancelled");
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "Autenticação cancelada. Exportação de backup abortada."
-        )
-      ).toBeTruthy();
-    });
-    expect(mockExportBackupFile).not.toHaveBeenCalled();
-
-    mockAuthenticateWithBiometrics.mockResolvedValueOnce("error");
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "Falha na autenticação biométrica. Exportação de backup abortada."
-        )
-      ).toBeTruthy();
-    });
-    expect(mockExportBackupFile).not.toHaveBeenCalled();
-
-    mockAuthenticateWithBiometrics.mockResolvedValueOnce("authenticated");
-    mockExportBackupFile.mockResolvedValueOnce({
-      fileName: "emdia-backup-auth.json",
-      fileUri: "file:///cache/emdia-backup-auth.json",
-    });
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-    await waitFor(() => {
-      expect(mockExportBackupFile).toHaveBeenCalledTimes(1);
-      expect(
-        screen.getByText(
-          "Backup emdia-backup-auth.json exportado e pronto para compartilhamento."
-        )
-      ).toBeTruthy();
-    });
-
-    appLockState.isLocked = true;
-    await view.rerender(<SettingsScreen />);
-
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-    expect(mockExportBackupFile).toHaveBeenCalledTimes(1);
-    expect(mockAuthenticateWithBiometrics).toHaveBeenCalledTimes(3);
   });
 });

@@ -26,13 +26,11 @@ Ou individualmente:
 ```bash
 maestro test .maestro/smoke-navigation.yaml
 maestro test .maestro/settings-profile-theme-privacy.yaml
-maestro test .maestro/settings-backup-export.yaml
 ```
 
 Flows cobertos:
 - `.maestro/smoke-navigation.yaml`: inicialização do app e navegação entre as 5 abas (`Início`, `Transações`, `Faturas`, `Mais`, `Configurações`).
 - `.maestro/settings-profile-theme-privacy.yaml`: abertura da aba `Configurações`, edição e persistência do nome do perfil, alternância de tema (`Escuro` / `Automático`) e alternância do modo privacidade.
-- `.maestro/settings-backup-export.yaml`: rolagem até a seção de backup, verificação do aviso de segurança e disparo da exportação de backup.
 
 ## 3. Checklist Manual — Android (Emulador / Aparelho)
 
@@ -42,8 +40,6 @@ Flows cobertos:
 - [ ] Alternância de tema (`Automático`, `Claro`, `Escuro`) atualiza imediatamente a interface e a barra de status e persiste entre sessões.
 - [ ] Modo privacidade (`Ocultar valores`) persiste entre sessões.
 - [ ] Bloqueio por biometria (quando biometria está cadastrada no emulador/aparelho): solicita autenticação ao ativar/desativar, bloqueia ao ir para segundo plano e desbloqueia com biometria válida.
-- [ ] Exportação de backup abre a folha nativa de compartilhamento do Android com arquivo `emdia-backup-YYYYMMDD-HHmmss.json`.
-- [ ] Restauração de backup: selecionar arquivo JSON válido via Document Picker exibe resumo, cria safety backup e restaura dados após confirmação.
 
 ## 4. Checklist Manual — iOS (Simulador / Aparelho)
 
@@ -53,5 +49,3 @@ Flows cobertos:
 - [ ] Alternância de tema (`Automático`, `Claro`, `Escuro`) atualiza UI e status bar corretamente.
 - [ ] Modo privacidade persiste entre sessões.
 - [ ] Face ID / Touch ID (habilitado no Simulator via *Features > Face ID > Enrolled*): solicita permissão (`NSFaceIDUsageDescription`), autentica ao ativar/desativar e bloqueia/desbloqueia corretamente.
-- [ ] Exportação de backup abre o `UIActivityViewController` (Share Sheet) do iOS com arquivo `emdia-backup-YYYYMMDD-HHmmss.json`.
-- [ ] Restauração de backup via Arquivos (`UIDocumentPickerViewController`) exibe resumo, cria safety backup em cache e restaura todos os registros após confirmação.

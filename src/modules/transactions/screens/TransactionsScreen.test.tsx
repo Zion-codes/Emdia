@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -155,6 +156,7 @@ async function renderScreen(): Promise<QueryClient> {
 describe("TransactionsScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockListTransactions.mockReset();
     mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
     mockUseMoney.mockReturnValue((value: number) => `R$ ${value.toFixed(2)}`);
     mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });
@@ -164,13 +166,21 @@ describe("TransactionsScreen", () => {
   });
 
   it("renders loading, error with retry, and empty state without filters", async () => {
+    let rejectRequest!: (error: Error) => void;
     mockListTransactions
-      .mockRejectedValueOnce(new Error("Falha"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectRequest = reject;
+          })
+      )
       .mockResolvedValueOnce([]);
 
     await renderScreen();
 
     expect(screen.getByTestId("transactions-loading")).toBeTruthy();
+
+    await act(() => rejectRequest(new Error("Falha")));
 
     await waitFor(() => {
       expect(screen.getByTestId("transactions-error")).toBeTruthy();

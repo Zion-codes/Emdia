@@ -3,7 +3,12 @@ import DateTimePicker, {
 } from "@react-native-community/datetimepicker";
 import { type JSX, useState } from "react";
 import { Platform, TouchableOpacity, View } from "react-native";
-import { createThemedStyles, useColors, useThemedStyles } from "../theme";
+import {
+  createThemedStyles,
+  useColors,
+  useColorSchemeName,
+  useThemedStyles,
+} from "../theme";
 import { formatFullDate } from "../utils/format";
 import {
   controlHeight,
@@ -35,6 +40,7 @@ export function DateField({
   disabled = false,
   testID,
 }: DateFieldProps): JSX.Element {
+  const scheme = useColorSchemeName();
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const [isOpen, setIsOpen] = useState(false);
@@ -114,6 +120,8 @@ export function DateField({
             value={draftDate}
             mode="date"
             display="spinner"
+            themeVariant={scheme}
+            textColor={colors.text}
             minimumDate={minimumDate}
             maximumDate={maximumDate}
             onChange={handleIosChange}

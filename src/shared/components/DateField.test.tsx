@@ -1,19 +1,21 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { Platform } from "react-native";
+import * as ReactNative from "react-native";
+import { palettes } from "../../theme/colors";
 import { DateField } from "./DateField";
 
 describe("DateField", () => {
-  const originalOs = Platform.OS;
+  const originalOs = ReactNative.Platform.OS;
 
   afterEach(() => {
-    Object.defineProperty(Platform, "OS", {
+    jest.restoreAllMocks();
+    Object.defineProperty(ReactNative.Platform, "OS", {
       configurable: true,
       value: originalOs,
     });
   });
 
   it("opens native Android picker, updates date on set and closes on dismissed", async () => {
-    Object.defineProperty(Platform, "OS", {
+    Object.defineProperty(ReactNative.Platform, "OS", {
       configurable: true,
       value: "android",
     });
@@ -63,7 +65,7 @@ describe("DateField", () => {
   });
 
   it("opens iOS modal sheet and handles cancel and confirm", async () => {
-    Object.defineProperty(Platform, "OS", {
+    Object.defineProperty(ReactNative.Platform, "OS", {
       configurable: true,
       value: "ios",
     });
@@ -105,8 +107,36 @@ describe("DateField", () => {
     expect(onChange).toHaveBeenCalledWith(nextDate);
   });
 
+  it.each(["light", "dark"] as const)(
+    "uses the %s palette in the iOS picker and sheet",
+    async (scheme) => {
+      Object.defineProperty(ReactNative.Platform, "OS", {
+        configurable: true,
+        value: "ios",
+      });
+      jest.spyOn(ReactNative, "useColorScheme").mockReturnValue(scheme);
+      await render(
+        <DateField value={new Date(2026, 4, 10)} onChange={jest.fn()} />
+      );
+      await fireEvent.press(screen.getByTestId("date-field-trigger"));
+
+      expect(screen.getByTestId("native-date-time-picker")).toHaveProp(
+        "themeVariant",
+        scheme
+      );
+      expect(screen.getByTestId("native-date-time-picker")).toHaveProp(
+        "textColor",
+        palettes[scheme].text
+      );
+      expect(screen.getByTestId("modal-sheet-content")).toHaveStyle({
+        backgroundColor: palettes[scheme].surface,
+        borderColor: palettes[scheme].border,
+      });
+    }
+  );
+
   it("does not open when disabled", async () => {
-    Object.defineProperty(Platform, "OS", {
+    Object.defineProperty(ReactNative.Platform, "OS", {
       configurable: true,
       value: "android",
     });

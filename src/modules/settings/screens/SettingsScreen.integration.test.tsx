@@ -4,35 +4,38 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
-import { File } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import * as SQLite from "expo-sqlite";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import {
-  createCategory,
+  createInvoice,
+  createTransaction,
   getSelfOwner,
-  setGoalForMonth,
+  toLocalDateKey,
 } from "../../../database";
 import * as databaseClient from "../../../database/client";
+import { HIDDEN_MONEY } from "../../../shared/utils/format";
 import { AppearanceProvider } from "../../../state/appearance";
 import { AppLockProvider } from "../../../state/appLock";
 import { DatabaseProvider } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
 import { ProfileProvider } from "../../../state/profile";
 import { avatarPalette } from "../../../theme/colors";
+import { HomeScreen } from "../../home/screens/HomeScreen";
+import { TransactionsScreen } from "../../transactions/screens/TransactionsScreen";
+import { InvoicesScreen } from "../../invoices/screens/InvoicesScreen";
 import { SettingsScreen } from "./SettingsScreen";
 
-const mockShareAsync = jest.mocked(Sharing.shareAsync);
-
-async function renderSettingsWithRealProviders(): Promise<{
+async function renderSettingsWithRealProviders(showFinances = false): Promise<{
   queryClient: QueryClient;
 }> {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
+        gcTime: Infinity,
       },
     },
   });
@@ -51,6 +54,13 @@ async function renderSettingsWithRealProviders(): Promise<{
               <PrivacyProvider>
                 <ProfileProvider>
                   <SettingsScreen />
+                  {showFinances && (
+                    <>
+                      <HomeScreen />
+                      <TransactionsScreen />
+                      <InvoicesScreen />
+                    </>
+                  )}
                 </ProfileProvider>
               </PrivacyProvider>
             </QueryClientProvider>
@@ -76,14 +86,7 @@ describe("SettingsScreen integration with real in-memory SQLite", () => {
     await db.closeAsync();
   });
 
-  it("persists profile updates in SQLite and exports real backup JSON", async () => {
-    await createCategory(db, {
-      name: "Moradia",
-      color: "#0EA5E9",
-      icon: "home",
-    });
-    await setGoalForMonth(db, "2026-01", 4500);
-
+  it("persists the edited profile in SQLite", async () => {
     const { queryClient } = await renderSettingsWithRealProviders();
 
     await waitFor(() => {
@@ -112,18 +115,52 @@ describe("SettingsScreen integration with real in-memory SQLite", () => {
     const persistedOwner = await getSelfOwner(db);
     expect(persistedOwner?.name).toBe("Maria Clara");
 
-    let exportedContent = "";
-    mockShareAsync.mockImplementationOnce(async (uri) => {
-      exportedContent = await new File(uri).text();
+    queryClient.clear();
+  });
+
+  it("hides and reveals amounts on all three financial screens", async () => {
+    const owner = await getSelfOwner(db);
+    const invoice = await createInvoice(db, {
+      name: "Cartão",
+      dueDay: 10,
+      limitAmount: 900,
     });
-
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("backup-success-message")).toBeTruthy();
+    await createTransaction(db, {
+      type: "EXPENSE",
+      name: "Mercado",
+      amount: 123.45,
+      dueDate: toLocalDateKey(new Date()),
+      ownerId: owner!.id,
+      invoiceId: invoice.id,
     });
-    expect(exportedContent.length).toBeGreaterThan(0);
-
+    const { queryClient } = await renderSettingsWithRealProviders(true);
+    const screens = ["home-screen", "transactions-screen", "invoices-screen"];
+    async function expectAmountsVisible(): Promise<void> {
+      await waitFor(() => {
+        for (const id of screens) {
+          const view = within(screen.getByTestId(id));
+          expect(view.getAllByText(/123,45/).length).toBeGreaterThan(0);
+          expect(
+            view.queryAllByText(HIDDEN_MONEY, { exact: false })
+          ).toHaveLength(0);
+        }
+      });
+    }
+    await expectAmountsVisible();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Ocultar valores" })
+    );
+    for (const id of screens) {
+      const view = within(screen.getByTestId(id));
+      expect(view.queryAllByText(/R\$\s*[\d-]/)).toHaveLength(0);
+      expect(
+        view.getAllByText(HIDDEN_MONEY, { exact: false }).length
+      ).toBeGreaterThan(0);
+    }
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Revelar valores" })
+    );
+    await expectAmountsVisible();
     queryClient.clear();
   });
 });

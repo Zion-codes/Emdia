@@ -23,8 +23,8 @@ export function PrivacyProvider({
   children,
 }: {
   children: ReactNode;
-}): JSX.Element {
-  const [isHidden, setIsHidden] = useState(false);
+}): JSX.Element | null {
+  const [isHidden, setIsHidden] = useState<boolean | null>(null);
 
   useEffect(() => {
     void getStored(HIDE_VALUES_KEY).then((value) => {
@@ -39,6 +39,10 @@ export function PrivacyProvider({
       return next;
     });
   }, []);
+
+  if (isHidden === null) {
+    return null;
+  }
 
   return (
     <PrivacyContext.Provider value={{ isHidden, toggle }}>

@@ -16,6 +16,9 @@ import {
   listInvoices,
   payInvoice,
 } from "../../../database";
+import * as appearance from "../../../state/appearance";
+import { HIDDEN_MONEY } from "../../../shared/utils/format";
+import { palettes } from "../../../theme/colors";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
 import { InvoicesScreen } from "./InvoicesScreen";
@@ -291,6 +294,85 @@ describe("InvoicesScreen", () => {
     await waitFor(() => {
       expect(mockCreateInvoice).toHaveBeenCalled();
     });
+  });
+
+  it.each(["light", "dark"] as const)(
+    "shows the selected month outstanding balance in the %s theme",
+    async (theme) => {
+      const preference = jest
+        .spyOn(appearance, "useAppearancePreference")
+        .mockReturnValue(theme);
+      try {
+        const invoice = createMockInvoice();
+        const nextInvoice = createMockInvoice({
+          monthTotal: 0,
+          monthPaid: 0,
+          monthPending: 0,
+        });
+        mockListInvoices
+          .mockResolvedValueOnce([invoice])
+          .mockResolvedValueOnce([nextInvoice]);
+        mockGetInvoiceMonthSummary
+          .mockResolvedValueOnce(createMockSummary(invoice))
+          .mockResolvedValueOnce(
+            createMockSummary(nextInvoice, {
+              totalAmount: 0,
+              paidAmount: 0,
+              pendingAmount: 0,
+              installments: [],
+              overdueCount: 0,
+            })
+          );
+        await renderWithQuery(<InvoicesScreen />);
+        const total = await screen.findByTestId("invoice-month-pending");
+        expect(total).toHaveTextContent("R$ 500,00");
+        expect(total).toHaveStyle({ color: palettes[theme].text });
+        await fireEvent.press(screen.getByLabelText("Próximo mês"));
+        await waitFor(() =>
+          expect(screen.getByTestId("invoice-month-pending")).toHaveTextContent(
+            "R$ 0,00"
+          )
+        );
+        expect(screen.getByTestId("invoice-available-limit")).toHaveTextContent(
+          "R$ 3800,00"
+        );
+        expect(screen.queryByTestId("invoice-pay-button")).toBeNull();
+      } finally {
+        preference.mockRestore();
+      }
+    }
+  );
+
+  it("shows a settled invoice separately from a month without purchases", async () => {
+    const invoice = createMockInvoice({ monthPaid: 600, monthPending: 0 });
+    mockListInvoices.mockResolvedValue([invoice]);
+    mockGetInvoiceMonthSummary.mockResolvedValue(
+      createMockSummary(invoice, {
+        overdueCount: 0,
+        paidAmount: 600,
+        pendingAmount: 0,
+      })
+    );
+    await renderWithQuery(<InvoicesScreen />);
+    expect(await screen.findByText("Fatura paga")).toBeTruthy();
+    expect(screen.getByTestId("invoice-month-pending")).toHaveTextContent(
+      "R$ 0,00"
+    );
+    expect(screen.queryByTestId("invoice-pay-button")).toBeNull();
+  });
+
+  it("conceals the limit usage indicators in privacy mode", async () => {
+    const invoice = createMockInvoice({ availableLimit: -200 });
+    mockListInvoices.mockResolvedValue([invoice]);
+    mockGetInvoiceMonthSummary.mockResolvedValue(createMockSummary(invoice));
+    mockUsePrivacy.mockReturnValue({ isHidden: true, toggle: jest.fn() });
+    mockUseMoney.mockReturnValue(() => HIDDEN_MONEY);
+    await renderWithQuery(<InvoicesScreen />);
+    expect(
+      await screen.findByTestId("invoice-month-pending")
+    ).toHaveTextContent(HIDDEN_MONEY);
+    expect(screen.queryByTestId("invoice-limit-progress")).toBeNull();
+    expect(screen.queryByTestId("invoice-over-limit")).toBeNull();
   });
 
   it("deletes a card from the edit modal without changing selection", async () => {

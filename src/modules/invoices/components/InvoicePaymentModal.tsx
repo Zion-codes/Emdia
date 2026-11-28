@@ -213,6 +213,7 @@ function InvoicePaymentContent({
             keyboardType="decimal-pad"
             placeholder="0,00"
             placeholderTextColor={colors.placeholder}
+            secureTextEntry={isHidden}
             testID="invoice-payment-amount-input"
             style={styles.input}
           />

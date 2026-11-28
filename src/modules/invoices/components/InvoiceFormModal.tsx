@@ -208,6 +208,7 @@ function InvoiceFormContent({
             isEditing && isHidden ? "Deixe vazio para manter" : "0,00"
           }
           placeholderTextColor={colors.placeholder}
+          secureTextEntry={isHidden}
           testID="invoice-limit-input"
           style={styles.input}
         />

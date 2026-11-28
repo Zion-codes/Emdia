@@ -219,6 +219,10 @@ describe("InvoiceFormModal", () => {
       />
     );
 
+    expect(screen.getByTestId("invoice-limit-input")).toHaveProp(
+      "secureTextEntry",
+      true
+    );
     expect(screen.getByTestId("invoice-limit-input").props.value).toBe("");
     await fireEvent.changeText(
       screen.getByTestId("invoice-name-input"),

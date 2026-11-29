@@ -1,6 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { DatabaseError } from "../errors";
+import { ensureRecurringInstallments } from "../recurrence";
 import {
   createCategory,
   deleteCategory,
@@ -166,6 +167,60 @@ describe("summary repository", () => {
       expenseChangePercent: 0,
       cashFlowChangePercent: 200,
     });
+  });
+
+  it("counts projected recurring amounts in forecasts and budgets exactly once when materialized", async () => {
+    const owner = (await getSelfOwner(db))!;
+    const category = await createCategory(db, {
+      name: "Assinaturas",
+      budget: 50,
+      month: "2026-11",
+    });
+    const recurring = {
+      ownerId: owner.id,
+      dueDate: "2026-11-20",
+      recurrence: true,
+    };
+    await createTransaction(db, {
+      ...recurring,
+      name: "Internet",
+      type: "EXPENSE",
+      amount: 24.95,
+      categoryId: category.id,
+    });
+    await createTransaction(db, {
+      ...recurring,
+      name: "Receita mensal",
+      type: "INCOME",
+      amount: 100.05,
+    });
+    const options = {
+      month: "2027-01",
+      ownerId: owner.id,
+      referenceDate: new Date(2026, 10, 15),
+    };
+    const forecast = await getMonthlySummary(db, options);
+    expect(forecast.totals).toEqual({
+      incomeTotal: 100.05,
+      expenseTotal: 24.95,
+      cashFlow: 75.1,
+      paidIncomeTotal: 0,
+      paidExpenseTotal: 0,
+      realizedCashFlow: 0,
+    });
+    expect(forecast.comparison).toMatchObject({
+      incomeTotal: 100.05,
+      expenseTotal: 24.95,
+      cashFlowDelta: 0,
+    });
+    expect(forecast.toPayAmount).toBe(24.95);
+    expect(forecast.categoryBudgets[0]).toMatchObject({
+      spentAmount: 24.95,
+      remainingAmount: 25.05,
+      percentage: 49.9,
+    });
+    await ensureRecurringInstallments(db, new Date(2027, 0, 1));
+    expect(await getMonthlySummary(db, options)).toEqual(forecast);
   });
 
   it("computes overdue and toPayAmount without double counting and respecting local date", async () => {

@@ -1,17 +1,33 @@
-import { type JSX, type ReactNode } from "react";
+import { type JSX, type ReactNode, useLayoutEffect, useRef } from "react";
 import {
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
+  StyleSheet,
   TouchableOpacity,
+  useAnimatedValue,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaFrame,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { useAndroidBackHandler } from "../hooks/useAndroidBackHandler";
+import { useReducedMotion } from "../hooks/useReducedMotion";
 import { createThemedStyles, useColors, useThemedStyles } from "../theme";
 import { layout } from "../../theme/layout";
-import { opacity, radii, spacing, typography } from "../../theme/tokens";
+import {
+  controlHeight,
+  motion,
+  opacity,
+  radii,
+  spacing,
+  typography,
+} from "../../theme/tokens";
 import { Icon } from "./Icon";
 import { Text } from "./Text";
 
@@ -35,6 +51,32 @@ export function ModalSheet({
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
 
+  const android = Platform.OS === "android";
+  const frame = useSafeAreaFrame();
+  const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const offset = useAnimatedValue(0);
+  const wasVisible = useRef(false);
+
+  useLayoutEffect(() => {
+    const opening = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (reduceMotion) {
+      offset.setValue(0);
+      return;
+    }
+    if (!opening) return;
+    offset.setValue(20);
+    const entrance = Animated.timing(offset, {
+      toValue: 0,
+      duration: motion.base,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    entrance.start();
+    return () => entrance.stop();
+  }, [offset, reduceMotion, visible]);
+
   useAndroidBackHandler((): boolean => {
     onClose();
     return true;
@@ -44,46 +86,67 @@ export function ModalSheet({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      statusBarTranslucent={android}
+      navigationBarTranslucent={android}
+      animationType={Platform.OS === "ios" && !reduceMotion ? "fade" : "none"}
       onRequestClose={onClose}
       onDismiss={onDismiss}
       testID={testID}
     >
-      <SafeAreaView style={styles.safeArea} edges={["bottom", "left", "right"]}>
+      <SafeAreaView
+        style={
+          android
+            ? { height: frame.height, width: frame.width }
+            : styles.safeArea
+        }
+        edges={android ? [] : ["bottom", "left", "right"]}
+      >
         <KeyboardAvoidingView
           style={styles.keyboardAvoiding}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           testID="modal-sheet-kav"
         >
-          <Pressable
-            style={styles.backdrop}
-            onPress={onClose}
-            accessibilityLabel="Fechar modal"
-            testID="modal-sheet-backdrop"
-          >
+          <View style={styles.stage}>
             <Pressable
-              style={styles.sheet}
-              onPress={() => undefined}
-              testID="modal-sheet-content"
+              style={styles.backdrop}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Fechar modal"
+              testID="modal-sheet-backdrop"
+            />
+            <Animated.View
+              style={[styles.position, { transform: [{ translateY: offset }] }]}
             >
-              {title ? (
-                <View style={styles.header}>
-                  <Text style={styles.title}>{title}</Text>
-                  <TouchableOpacity
-                    onPress={onClose}
-                    activeOpacity={opacity.pressed}
-                    style={styles.closeButton}
-                    accessibilityRole="button"
-                    accessibilityLabel="Fechar"
-                    testID="modal-sheet-close"
-                  >
-                    <Icon name="close" size={20} color={colors.textMuted} />
-                  </TouchableOpacity>
-                </View>
-              ) : null}
-              {children}
-            </Pressable>
-          </Pressable>
+              <View
+                style={[
+                  styles.sheet,
+                  android && {
+                    paddingBottom: spacing.s20 + insets.bottom,
+                    paddingLeft: layout.screenPadding + insets.left,
+                    paddingRight: layout.screenPadding + insets.right,
+                  },
+                ]}
+                testID="modal-sheet-content"
+              >
+                {title ? (
+                  <View style={styles.header}>
+                    <Text style={styles.title}>{title}</Text>
+                    <TouchableOpacity
+                      onPress={onClose}
+                      activeOpacity={opacity.pressed}
+                      style={styles.closeButton}
+                      accessibilityRole="button"
+                      accessibilityLabel="Fechar"
+                      testID="modal-sheet-close"
+                    >
+                      <Icon name="close" size={20} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+                {children}
+              </View>
+            </Animated.View>
+          </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
@@ -97,15 +160,22 @@ const themedStyles = createThemedStyles((colors) => ({
   keyboardAvoiding: {
     flex: 1,
   },
-  backdrop: {
+  stage: {
     flex: 1,
-    backgroundColor: colors.scrim,
     justifyContent: "flex-end",
   },
-  sheet: {
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: colors.scrim,
+  },
+  position: {
+    flexShrink: 1,
     width: "100%",
     maxWidth: layout.maxContentWidth,
     alignSelf: "center",
+  },
+  sheet: {
+    flexShrink: 1,
     backgroundColor: colors.surface,
     borderTopLeftRadius: radii.sheet,
     borderTopRightRadius: radii.sheet,
@@ -129,7 +199,11 @@ const themedStyles = createThemedStyles((colors) => ({
     flex: 1,
   },
   closeButton: {
-    padding: spacing.s6,
+    width: controlHeight.target,
+    height: controlHeight.target,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.hoverOverlay,
     borderRadius: radii.pill,
   },
 }));

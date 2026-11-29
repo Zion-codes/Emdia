@@ -21,6 +21,10 @@ type BillsProps = {
 };
 const visibleBillCount = 4;
 
+function isOverdueBill(bill: TransactionListItem) {
+  return !bill.isProjected && bill.isOverdue;
+}
+
 export function HomeBills({ bills, month, ownerName, onOpen }: BillsProps) {
   const styles = useThemedStyles(themedStyles);
   const colors = useColors();
@@ -29,18 +33,13 @@ export function HomeBills({ bills, month, ownerName, onOpen }: BillsProps) {
   const [paying, setPaying] = useState<TransactionListItem | null>(null);
   const monthName = formatMonth(new Date(month + "-01T12:00:00"));
   const pending = bills
-    .filter(
-      (bill) =>
-        bill.type === "EXPENSE" &&
-        bill.status === "PENDING" &&
-        !bill.isProjected
-    )
+    .filter((bill) => bill.type === "EXPENSE" && bill.status === "PENDING")
     .sort(
       (a, b) =>
-        Number(b.isOverdue) - Number(a.isOverdue) ||
+        Number(isOverdueBill(b)) - Number(isOverdueBill(a)) ||
         a.dueDate.localeCompare(b.dueDate)
     );
-  const overdue = pending.filter((bill) => bill.isOverdue).length;
+  const overdue = pending.filter(isOverdueBill).length;
   const hidden = Math.max(0, pending.length - visibleBillCount);
 
   return (
@@ -76,19 +75,29 @@ export function HomeBills({ bills, month, ownerName, onOpen }: BillsProps) {
           style={[
             styles.container,
             styles.row,
-            bill.isOverdue && styles.overdueContainer,
+            isOverdueBill(bill) && styles.overdueContainer,
           ]}
           key={bill.installmentId}
         >
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: false }}
-            accessibilityLabel={"Quitar " + bill.name}
-            style={styles.toggle}
-            onPress={() => setPaying(bill)}
-          >
-            <Icon name="radio-button-off" color={colors.textMuted} size={20} />
-          </Pressable>
+          {bill.isProjected ? (
+            <View style={styles.toggle}>
+              <Icon name="repeat" color={colors.textMuted} size={20} />
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: false }}
+              accessibilityLabel={"Quitar " + bill.name}
+              style={styles.toggle}
+              onPress={() => setPaying(bill)}
+            >
+              <Icon
+                name="radio-button-off"
+                color={colors.textMuted}
+                size={20}
+              />
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             onPress={() => onOpen(bill)}
@@ -99,11 +108,13 @@ export function HomeBills({ bills, month, ownerName, onOpen }: BillsProps) {
                 {bill.name}
               </Text>
               <Text numberOfLines={1} style={styles.meta}>
-                {bill.recurrence
-                  ? "Recorrente"
-                  : bill.installmentsCount > 1
-                    ? bill.number + "/" + bill.installmentsCount
-                    : "À vista"}{" "}
+                {bill.isProjected
+                  ? "Projetada"
+                  : bill.recurrence
+                    ? "Recorrente"
+                    : bill.installmentsCount > 1
+                      ? bill.number + "/" + bill.installmentsCount
+                      : "À vista"}{" "}
                 · {formatDate(bill.dueDate + "T12:00:00")}
               </Text>
             </View>
@@ -111,7 +122,9 @@ export function HomeBills({ bills, month, ownerName, onOpen }: BillsProps) {
               <Text style={[styles.amount, styles.expense]}>
                 - {money(bill.amount)}
               </Text>
-              {bill.isOverdue && <Text style={styles.overdue}>Atrasada</Text>}
+              {isOverdueBill(bill) && (
+                <Text style={styles.overdue}>Atrasada</Text>
+              )}
               {bill.paidAmount > 0 && (
                 <Text style={styles.partial}>
                   Falta {money(bill.remainingAmount)}

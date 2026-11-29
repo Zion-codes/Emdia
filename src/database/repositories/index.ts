@@ -4,5 +4,8 @@ export * from "./installments";
 export * from "./investments";
 export * from "./invoices";
 export * from "./owners";
+export * from "./purchaseDetails";
+export * from "./purchasePayments";
+export * from "./recurringExpenses";
 export * from "./summary";
 export * from "./transactions";

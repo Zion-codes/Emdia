@@ -8,6 +8,7 @@ import {
 import { CategoriesScreen } from "../modules/categories/screens/CategoriesScreen";
 import { HomeScreen } from "../modules/home/screens/HomeScreen";
 import { InvoicesScreen } from "../modules/invoices/screens/InvoicesScreen";
+import { RecurrencesScreen } from "../modules/recurrences/screens/RecurrencesScreen";
 import { ResponsiblesScreen } from "../modules/responsibles/screens/ResponsiblesScreen";
 import { SettingsScreen } from "../modules/settings/screens/SettingsScreen";
 import { TransactionsScreen } from "../modules/transactions/screens/TransactionsScreen";
@@ -21,7 +22,7 @@ import { useIsWide } from "../theme/breakpoints";
 import { layout } from "../theme/layout";
 import { spacing, typography } from "../theme/tokens";
 import { ActionMenuButton } from "./ActionMenuButton";
-import { type TabParamList } from "./types";
+import { type RootStackScreenProps, type TabParamList } from "./types";
 
 const Tab = createBottomTabNavigator<TabParamList>();
 
@@ -32,7 +33,9 @@ const tabIcons: Partial<Record<keyof TabParamList, [IconName, IconName]>> = {
   Settings: ["options-outline", "options-outline"],
 };
 
-export default function MainTabs(): JSX.Element {
+export default function MainTabs({
+  navigation: stack,
+}: RootStackScreenProps<"Main">): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const insets = useSafeAreaInsets();
@@ -45,6 +48,7 @@ export default function MainTabs(): JSX.Element {
       wide={wide}
       onSelect={(action) => {
         if (action === "invoices") navigation.navigate("Invoices");
+        else if (action === "recurrences") navigation.navigate("Recurrences");
         else
           navigation.navigate("Transactions", {
             create: action === "create",
@@ -110,6 +114,9 @@ export default function MainTabs(): JSX.Element {
         {({ route, navigation }) => (
           <TransactionsScreen
             key={route.params?.dashboard?.request ?? "menu"}
+            onOpenPurchase={(transactionId) =>
+              stack.push("PurchaseDetail", { transactionId })
+            }
             dashboard={route.params?.dashboard}
             creatingFromMenu={route.params?.create}
             onCloseCreate={() => navigation.setParams({ create: false })}
@@ -131,6 +138,15 @@ export default function MainTabs(): JSX.Element {
         component={InvoicesScreen}
         options={{
           title: "Faturas",
+          tabBarItemStyle: { display: "none" },
+          tabBarButton: () => null,
+        }}
+      />
+      <Tab.Screen
+        name="Recurrences"
+        component={RecurrencesScreen}
+        options={{
+          title: "Recorrências",
           tabBarItemStyle: { display: "none" },
           tabBarButton: () => null,
         }}

@@ -1,5 +1,5 @@
 import { type JSX, useRef, useState } from "react";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
 import {
   advanceRecurringInstallment,
   deleteTransaction,
@@ -38,6 +38,7 @@ type TransactionActionsModalProps = {
   onPay: (item: TransactionListItem) => void;
   onRevert: (item: TransactionListItem) => void;
   onEdit: (item: TransactionListItem) => void;
+  onOpenPurchase?: (item: TransactionListItem) => void;
   onMutated: () => void;
 };
 
@@ -48,6 +49,7 @@ export function TransactionActionsModal({
   onPay,
   onRevert,
   onEdit,
+  onOpenPurchase,
   onMutated,
 }: TransactionActionsModalProps): JSX.Element {
   const pendingAction = useRef<(() => void) | null>(null);
@@ -82,6 +84,9 @@ export function TransactionActionsModal({
           onPay={(next) => openNext(onPay, next)}
           onRevert={(next) => openNext(onRevert, next)}
           onEdit={(next) => openNext(onEdit, next)}
+          onOpenPurchase={
+            onOpenPurchase && ((next) => openNext(onOpenPurchase, next))
+          }
           onMutated={onMutated}
         />
       ) : null}
@@ -95,6 +100,7 @@ type TransactionActionsContentProps = {
   onPay: (item: TransactionListItem) => void;
   onRevert: (item: TransactionListItem) => void;
   onEdit: (item: TransactionListItem) => void;
+  onOpenPurchase?: (item: TransactionListItem) => void;
   onMutated: () => void;
 };
 
@@ -104,6 +110,7 @@ function TransactionActionsContent({
   onPay,
   onRevert,
   onEdit,
+  onOpenPurchase,
   onMutated,
 }: TransactionActionsContentProps): JSX.Element {
   const colors = useColors();
@@ -172,7 +179,7 @@ function TransactionActionsContent({
   const badge = getTransactionStatusBadge(item);
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       <View style={styles.summaryCard}>
         <Text style={styles.amountText}>{formatMoney(item.amount)}</Text>
         <Text style={styles.metaText}>
@@ -222,6 +229,20 @@ function TransactionActionsContent({
         </View>
       ) : (
         <View style={styles.actionsList}>
+          {onOpenPurchase &&
+            item.type === "EXPENSE" &&
+            !item.recurrence &&
+            (item.installmentsCount > 1 || item.groupId) && (
+              <TouchableOpacity
+                onPress={() => onOpenPurchase(item)}
+                accessibilityRole="button"
+                activeOpacity={opacity.pressed}
+                style={styles.actionRow}
+              >
+                <Icon name="receipt-outline" size={20} color={colors.accent} />
+                <Text style={styles.actionText}>Ver detalhes da compra</Text>
+              </TouchableOpacity>
+            )}
           {item.isProjected ? (
             <View style={styles.noticeBox} testID="actions-projected-notice">
               <Icon name="time-outline" size={18} color={colors.accent} />
@@ -341,11 +362,12 @@ function TransactionActionsContent({
           {errorMessage}
         </Text>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 const themedStyles = createThemedStyles((colors) => ({
+  scroll: { flexGrow: 0 },
   container: {
     gap: spacing.s16,
   },

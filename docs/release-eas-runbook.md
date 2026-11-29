@@ -1,15 +1,15 @@
 # Runbook de Release EAS e Lojas — Em Dia v2.0.0
 
-Este guia descreve o processo completo de build nativo via **Expo Application Services (EAS)**, gerenciamento seguro de credenciais e distribuição em faixa de teste (**Google Play Teste Interno** e **Apple TestFlight**) antes da liberação pública em produção.
+O workflow de produção gera um APK Android assinado para instalação direta. Este guia também documenta as etapas opcionais de distribuição pelas lojas.
 
 ---
 
 ## 1. Pré-requisitos
 
 1. Conta Expo/EAS com acesso ao projeto (`app.zioncodes.emdia`).
-2. Conta **Google Play Console** (com o app criado para o package `app.zioncodes.emdia`).
-3. Conta **Apple Developer Program** e **App Store Connect** (com o App ID `app.zioncodes.emdia` registrado).
-4. Política de Privacidade publicada em URL HTTPS pública a partir de [docs/privacy-policy/index.html](./privacy-policy/index.html) e preenchida nas duas lojas.
+2. Para distribuição pela Google Play, conta **Google Play Console** (com o app criado para o package `app.zioncodes.emdia`).
+3. Para distribuição iOS, conta **Apple Developer Program** e **App Store Connect** (com o App ID `app.zioncodes.emdia` registrado).
+4. Para publicação nas lojas, política de privacidade publicada em URL HTTPS pública a partir de [docs/privacy-policy/index.html](./privacy-policy/index.html) e preenchida nas duas lojas.
 5. Sessão autenticada no EAS CLI:
    ```bash
    npx eas-cli login
@@ -25,7 +25,7 @@ Este guia descreve o processo completo de build nativo via **Expo Application Se
 
 Todas as credenciais de assinatura devem ser gerenciadas remotamente pelo EAS. **Nunca** versione arquivos `.jks`, `.keystore`, `.p8`, `.p12`, `.mobileprovision` ou `google-play-service-account.json` no repositório (todos já estão listados no `.gitignore`).
 
-### Android (AAB)
+### Android (APK assinado)
 - O EAS gera e armazena o **Upload Keystore** automaticamente no primeiro build `production`, ou você pode configurar previamente via:
   ```bash
   npx eas-cli credentials --platform android
@@ -47,15 +47,15 @@ Todas as credenciais de assinatura devem ser gerenciadas remotamente pelo EAS. *
 | --- | --- | --- |
 | `development` | Dev Client para testes locais em dispositivo físico | APK (Android) / Ad-hoc (iOS) |
 | `preview` | Homologação interna rápida | APK (Android) / Internal (iOS) |
-| `production` | Distribuição nas lojas | AAB (Android) / Store IPA (iOS) |
+| `production` | Instalação direta no Android | APK Android assinado. A configuração iOS permite um IPA para a loja em execução separada. |
 
 ---
 
 ## 4. Geração dos Builds de Produção
 
-Abra os PRs de tarefa para `develop`. Para uma release, abra um PR da `develop` do próprio repositório para `main`. O merge desse PR dispara o workflow `Expo production build` no GitHub Actions. Ele usa o commit integrado e aguarda os builds de Android e iOS no perfil `production`. A submissão às lojas é uma etapa posterior.
+Abra os PRs de tarefa para `develop`. Para uma release, abra um PR da `develop` do próprio repositório para `main`. O merge desse PR dispara o workflow `Expo production build` no GitHub Actions. Ele usa o commit integrado e aguarda o build Android no perfil `production`. A submissão às lojas é uma etapa posterior.
 
-O projeto configurado em `app.json` é `@ze_fernando/emdia`. Cadastre um token Expo com acesso de build ao projeto como segredo de Actions chamado `EXPO_TOKEN` no repositório `Zion-codes/Emdia`. O modo não interativo exige que as credenciais de assinatura das duas plataformas já estejam configuradas no EAS.
+O projeto configurado em `app.json` é `@ze_fernando/emdia`. Cadastre um token Expo com acesso de build ao projeto como segredo de Actions chamado `EXPO_TOKEN` no repositório `Zion-codes/Emdia`. O modo não interativo exige que a keystore de upload do Android já esteja configurada no EAS.
 
 Antes de disparar os builds, valide a qualidade local:
 
@@ -63,25 +63,20 @@ Antes de disparar os builds, valide a qualidade local:
 npm run typecheck && npm run lint && npm run format:check && npm test
 ```
 
-Gerar builds de produção:
-
-```bash
-npm run eas:build:prod:android
-npm run eas:build:prod:ios
-```
-
-Ou ambos simultaneamente:
+O mesmo APK pode ser gerado manualmente com o comando abaixo.
 
 ```bash
 npm run eas:build:prod
 ```
+
+Quando o EAS indicar que o build terminou, abra o link do build no dispositivo Android, baixe o arquivo `.apk` e abra-o para instalar. Se o Android solicitar, permita a instalação pelo aplicativo que abriu o arquivo.
 
 ---
 
 ## 5. Distribuição Inicial em Faixa de Teste
 
 ### Google Play Console — Teste Interno (`internal`)
-O perfil `submit.production.android` em `eas.json` já aponta para `"track": "internal"` e `"releaseStatus": "draft"`:
+Para enviar esta versão à Google Play, gere separadamente um Android App Bundle (`.aab`) com `android.buildType` definido como `app-bundle` em um perfil de build dedicado à loja. Selecione esse AAB na submissão. O perfil `submit.production.android` em `eas.json` já aponta para `"track": "internal"` e `"releaseStatus": "draft"`:
 
 ```bash
 npm run eas:submit:android
@@ -151,9 +146,9 @@ O arquivo [netlify.toml](../netlify.toml) já aponta `publish = "docs/privacy-po
    - **Necessidade:** gera o Development Client (APK Android / ad-hoc iOS) para testar módulos nativos (`expo-sqlite`, `expo-local-authentication`, `expo-sharing`) em aparelho físico durante o desenvolvimento.
 5. `npm run eas:build:preview`
    - **Necessidade:** gera builds internos de homologação (APK no Android e distribuição interna no iOS) para validar o app compilado fora da loja.
-6. `npm run eas:build:prod:android` e `npm run eas:build:prod:ios`
-   - **Necessidade:** gera os artefatos finais de loja (`.aab` assinado para Play Store e `.ipa` para App Store) usando `"appVersionSource": "remote"` e `"autoIncrement": true` para incrementar `versionCode` e `buildNumber` automaticamente.
+6. `npm run eas:build:prod`
+   - Gera o APK assinado para instalação direta e incrementa o `versionCode` remoto do Android.
 7. `npm run eas:submit:android`
-   - **Necessidade:** envia o `.aab` gerado para a faixa `internal` (`draft`) da Google Play Console; exige conta Play Console ativa e chave Service Account JSON informada localmente ou via segredo do EAS.
+   - **Necessidade:** envia o `.aab` gerado separadamente para a loja para a faixa `internal` (`draft`) da Google Play Console; exige conta Play Console ativa e chave Service Account JSON informada localmente ou via segredo do EAS.
 8. `npm run eas:submit:ios`
    - **Necessidade:** envia o `.ipa` gerado para o **TestFlight** no App Store Connect; exige conta Apple Developer Program ativa e App ID `app.zioncodes.emdia` registrado.

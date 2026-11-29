@@ -133,3 +133,9 @@ export function toLocalDateKey(date: Date = new Date()): string {
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
+
+export function diffMonths(fromMonthKey: string, toMonthKey: string): number {
+  const [fromYear, fromMonth] = fromMonthKey.split("-").map(Number);
+  const [toYear, toMonth] = toMonthKey.split("-").map(Number);
+  return (toYear - fromYear) * 12 + (toMonth - fromMonth);
+}

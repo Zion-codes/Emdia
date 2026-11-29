@@ -272,3 +272,24 @@ describe("PaymentModal", () => {
     });
   });
 });
+
+it("starts partial payments empty and opens direct settlement at confirmation", async () => {
+  mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });
+  mockUseMoney.mockReturnValue((value) => String(value));
+  mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
+  const onClose = jest.fn();
+  const props = {
+    visible: true,
+    item: createItem(),
+    onClose,
+    onSuccess: jest.fn(),
+  };
+  const view = await render(<PaymentModal {...props} mode="partial" />);
+  expect(screen.getByTestId("payment-amount-input").props.value).toBe("");
+  expect(screen.queryByTestId("payment-settle-button")).toBeNull();
+  await view.rerender(<PaymentModal {...props} mode="settle" />);
+  expect(screen.queryByTestId("payment-amount-input")).toBeNull();
+  expect(screen.getByTestId("payment-confirm-settle-button")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("payment-cancel-settle-button"));
+  expect(onClose).toHaveBeenCalled();
+});

@@ -434,7 +434,7 @@ async function listGroupInstallmentRows(
 export async function settleTransactionGroup(
   db: SQLite.SQLiteDatabase,
   groupId: string,
-  options: GroupSettlementOptions
+  options: GroupSettlementOptions & { expectedRemainingAmount?: number }
 ): Promise<Installment[]> {
   assertConfirmed(
     options.confirmed === true,
@@ -472,6 +472,19 @@ export async function settleTransactionGroup(
         "NOT_FOUND",
         "Nenhuma parcela encontrada para os critérios informados."
       );
+    }
+
+    if (options.expectedRemainingAmount !== undefined) {
+      const remaining = matchingRows.reduce(
+        (sum, row) => sum + row.amount - row.paid_amount,
+        0
+      );
+      if (remaining !== toPositiveCents(options.expectedRemainingAmount)) {
+        throw new DatabaseError(
+          "CONFLICT",
+          "O saldo mudou. Confira o valor atualizado antes de confirmar."
+        );
+      }
     }
 
     const timestamp = nowIsoUtc();

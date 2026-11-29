@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 import {
   addMonthsToDateKey,
   assertMonthKey,
+  diffMonths,
   getMonthDateRange,
   normalizeDateKey,
   toLocalDateKey,
@@ -1133,12 +1134,6 @@ interface ProjectedRecurrenceRow {
   first_due_date: string | null;
   last_due_date: string | null;
   last_amount: number | null;
-}
-
-function diffMonths(fromMonthKey: string, toMonthKey: string): number {
-  const [fromYear, fromMonth] = fromMonthKey.split("-").map(Number);
-  const [toYear, toMonth] = toMonthKey.split("-").map(Number);
-  return (toYear - fromYear) * 12 + (toMonth - fromMonth);
 }
 
 function sortTransactionListItems(

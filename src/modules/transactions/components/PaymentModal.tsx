@@ -27,11 +27,16 @@ import {
 } from "../../../theme/tokens";
 import { extractErrorMessage } from "../utils/transactionHelpers";
 
-export type PaymentModalMode = "pay" | "revert";
+export type PaymentModalMode = "pay" | "partial" | "settle" | "revert";
+
+type PaymentItem = Pick<
+  TransactionListItem,
+  "installmentId" | "remainingAmount" | "paidAmount" | "type" | "name"
+>;
 
 type PaymentModalProps = {
   visible: boolean;
-  item: TransactionListItem | null;
+  item: PaymentItem | null;
   mode: PaymentModalMode;
   onClose: () => void;
   onSuccess: () => void;
@@ -72,7 +77,7 @@ export function PaymentModal({
 }
 
 type PaymentModalContentProps = {
-  item: TransactionListItem;
+  item: PaymentItem;
   mode: PaymentModalMode;
   onClose: () => void;
   onSuccess: () => void;
@@ -91,7 +96,9 @@ function PaymentModalContent({
   const { isHidden } = usePrivacy();
 
   const [amountInput, setAmountInput] = useState(() =>
-    isHidden ? "" : formatAmountInput(item.remainingAmount)
+    isHidden || mode === "partial"
+      ? ""
+      : formatAmountInput(item.remainingAmount)
   );
   const [paidAt, setPaidAt] = useState<Date>(() => new Date());
   const [confirmingSettle, setConfirmingSettle] = useState(false);
@@ -197,21 +204,23 @@ function PaymentModalContent({
         </Text>
       </View>
 
-      {mode === "pay" ? (
+      {mode !== "revert" ? (
         <>
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Valor (R$)</Text>
-            <TextInput
-              secureTextEntry={isHidden}
-              value={amountInput}
-              onChangeText={setAmountInput}
-              keyboardType="decimal-pad"
-              placeholder="0,00"
-              placeholderTextColor={colors.placeholder}
-              testID="payment-amount-input"
-              style={styles.input}
-            />
-          </View>
+          {mode !== "settle" && (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Valor (R$)</Text>
+              <TextInput
+                secureTextEntry={isHidden}
+                value={amountInput}
+                onChangeText={setAmountInput}
+                keyboardType="decimal-pad"
+                placeholder="0,00"
+                placeholderTextColor={colors.placeholder}
+                testID="payment-amount-input"
+                style={styles.input}
+              />
+            </View>
+          )}
 
           <DateField
             label={isIncome ? "Data do recebimento" : "Data do pagamento"}
@@ -220,14 +229,18 @@ function PaymentModalContent({
             testID="payment-date-field"
           />
 
-          {confirmingSettle ? (
+          {confirmingSettle || mode === "settle" ? (
             <View style={styles.confirmBox} testID="payment-settle-confirm-box">
               <Text style={styles.confirmText}>
                 Confirmar quitação total de {formatMoney(item.remainingAmount)}?
               </Text>
               <View style={styles.row}>
                 <TouchableOpacity
-                  onPress={() => setConfirmingSettle(false)}
+                  onPress={
+                    mode === "settle"
+                      ? onClose
+                      : () => setConfirmingSettle(false)
+                  }
                   disabled={isSubmitting}
                   activeOpacity={opacity.pressed}
                   accessibilityRole="button"
@@ -269,16 +282,18 @@ function PaymentModalContent({
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setConfirmingSettle(true)}
-                disabled={isSubmitting}
-                activeOpacity={opacity.pressed}
-                accessibilityRole="button"
-                testID="payment-settle-button"
-                style={styles.secondaryButton}
-              >
-                <Text style={styles.secondaryButtonText}>Quitar total</Text>
-              </TouchableOpacity>
+              {mode !== "partial" && (
+                <TouchableOpacity
+                  onPress={() => setConfirmingSettle(true)}
+                  disabled={isSubmitting}
+                  activeOpacity={opacity.pressed}
+                  accessibilityRole="button"
+                  testID="payment-settle-button"
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>Quitar total</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
         </>

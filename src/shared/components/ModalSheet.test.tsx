@@ -1,5 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
-import { BackHandler, Platform, Text } from "react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  BackHandler,
+  Platform,
+  Text,
+} from "react-native";
 import { ModalSheet } from "./ModalSheet";
 
 describe("ModalSheet", () => {
@@ -41,6 +47,10 @@ describe("ModalSheet", () => {
 
     expect(screen.getByText("Editar perfil")).toBeTruthy();
     expect(screen.getByText("Campos")).toBeTruthy();
+    expect(screen.getByTestId("sheet").props).toMatchObject({
+      statusBarTranslucent: true,
+      navigationBarTranslucent: true,
+    });
 
     expect(screen.getByTestId("modal-sheet-kav")).toBeTruthy();
 
@@ -76,5 +86,73 @@ describe("ModalSheet", () => {
     expect(screen.queryByTestId("modal-sheet-close")).toBeNull();
     expect(screen.getByText("Sem título")).toBeTruthy();
     expect(screen.getByTestId("modal-sheet-kav")).toBeTruthy();
+  });
+
+  it("animates only newly opened sheets and follows live motion preferences", async () => {
+    const close = jest.fn();
+    const surface = (visible: boolean) => (
+      <ModalSheet visible={visible} onClose={close} testID="motion-sheet">
+        <Text>Painel</Text>
+      </ModalSheet>
+    );
+    const listener = jest.mocked(
+      AccessibilityInfo.addEventListener as (
+        event: "reduceMotionChanged",
+        callback: (enabled: boolean) => void
+      ) => { remove: () => void }
+    );
+    listener.mockClear();
+    const timing = jest.spyOn(Animated, "timing");
+    try {
+      const view = await render(surface(false));
+      await view.rerender(surface(true));
+      expect(timing).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          useNativeDriver: true,
+          toValue: 0,
+        })
+      );
+      timing.mockClear();
+      const [, notify] = listener.mock.calls[0];
+      const sheet = screen.getByTestId("motion-sheet");
+      const content = screen.getByText("Painel");
+      expect(sheet.props.animationType).toBe("none");
+      await act(() => notify(true));
+      expect(screen.getByTestId("motion-sheet")).toBe(sheet);
+      expect(sheet.props.animationType).toBe("none");
+      expect(screen.getByText("Painel")).toBe(content);
+      await view.rerender(surface(false));
+      await view.rerender(surface(true));
+      expect(screen.getByText("Painel")).toBeTruthy();
+      expect(timing).not.toHaveBeenCalled();
+      await view.unmount();
+      expect(listener.mock.results[0].value.remove).toHaveBeenCalled();
+    } finally {
+      timing.mockRestore();
+    }
+  });
+
+  it("retains reduced motion when the initial preference is unavailable or stale", async () => {
+    const preference = jest.mocked(AccessibilityInfo.isReduceMotionEnabled);
+    let resolveInitial!: (enabled: boolean) => void;
+    preference
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockReturnValueOnce(
+        new Promise<boolean>((resolve) => {
+          resolveInitial = resolve;
+        })
+      );
+    const surface = (
+      <ModalSheet visible onClose={jest.fn()}>
+        <Text>Teste</Text>
+      </ModalSheet>
+    );
+    const unavailable = await render(surface);
+    expect(screen.getByText("Teste")).toBeTruthy();
+    await unavailable.unmount();
+    const pending = await render(surface);
+    await pending.unmount();
+    await act(() => resolveInitial(false));
   });
 });

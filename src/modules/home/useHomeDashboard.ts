@@ -3,11 +3,10 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import {
   addMonthsToMonthKey,
   DatabaseError,
-  getMonthlySummary,
+  getMonthlySummaryWithTransactions,
   getSelfOwner,
   listCategories,
   listSummaryMonths,
-  listTransactions,
 } from "../../database";
 import { toMonthKey } from "../../shared/utils/format";
 import { useDatabase } from "../../state/database";
@@ -20,19 +19,13 @@ export async function loadHomeDashboard(
   const owner = await getSelfOwner(db);
   if (!owner)
     throw new DatabaseError("NOT_FOUND", "Responsável local não encontrado.");
-  const [summary, categories, items, monthRows] = await Promise.all([
-    getMonthlySummary(db, {
+  const [{ summary, transactions }, categories, monthRows] = await Promise.all([
+    getMonthlySummaryWithTransactions(db, {
       month,
       ownerId: owner.id,
       categoryId: categoryId ?? undefined,
     }),
     listCategories(db),
-    listTransactions(db, {
-      month,
-      ownerId: owner.id,
-      type: "EXPENSE",
-      sortBy: "overdue_first",
-    }),
     listSummaryMonths(db, owner.id),
   ]);
   const colors = new Map(
@@ -43,9 +36,9 @@ export async function loadHomeDashboard(
     { id: string; name: string; color: string; cents: number }
   >();
   const bills = [];
-  for (const item of items) {
+  for (const item of transactions) {
+    if (item.type !== "EXPENSE") continue;
     const id = item.categoryId ?? "uncategorized";
-    if (item.isProjected || (categoryId && categoryId !== id)) continue;
     if (item.status === "PENDING") bills.push(item);
     const group = amounts.get(id) ?? {
       id,

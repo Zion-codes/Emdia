@@ -22,7 +22,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Build Android and iOS with EAS
+      - name: Build Android with EAS
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@27.11.0 build --platform all --profile production --non-interactive --wait
+        run: npx --yes eas-cli@27.11.0 build --platform android --profile production --non-interactive --wait

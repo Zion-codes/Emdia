@@ -53,6 +53,10 @@ Todas as credenciais de assinatura devem ser gerenciadas remotamente pelo EAS. *
 
 ## 4. Geração dos Builds de Produção
 
+Abra os PRs de tarefa para `develop`. Para uma release, abra um PR da `develop` do próprio repositório para `main`. O merge desse PR dispara o workflow `Expo production build` no GitHub Actions. Ele usa o commit integrado e aguarda os builds de Android e iOS no perfil `production`. A submissão às lojas é uma etapa posterior.
+
+O projeto configurado em `app.json` é `@ze_fernando/emdia`. Cadastre um token Expo com acesso de build ao projeto como segredo de Actions chamado `EXPO_TOKEN` no repositório `Zion-codes/Emdia`. O modo não interativo exige que as credenciais de assinatura das duas plataformas já estejam configuradas no EAS.
+
 Antes de disparar os builds, valide a qualidade local:
 
 ```bash

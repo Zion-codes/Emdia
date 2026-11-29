@@ -53,9 +53,9 @@ Todas as credenciais de assinatura devem ser gerenciadas remotamente pelo EAS. *
 
 ## 4. Geração dos Builds de Produção
 
-Abra os PRs de tarefa para `develop`. Para uma release, abra um PR da `develop` do próprio repositório para `main`. O merge desse PR dispara o workflow `Expo production build` no GitHub Actions. Ele usa o commit integrado e aguarda os builds de Android e iOS no perfil `production`. A submissão às lojas é uma etapa posterior.
+Abra os PRs de tarefa para `develop`. Para uma release, abra um PR da `develop` do próprio repositório para `main`. O merge desse PR dispara o workflow `Expo production build` no GitHub Actions. Ele usa o commit integrado e aguarda o build Android no perfil `production`. A submissão às lojas é uma etapa posterior.
 
-O projeto configurado em `app.json` é `@ze_fernando/emdia`. Cadastre um token Expo com acesso de build ao projeto como segredo de Actions chamado `EXPO_TOKEN` no repositório `Zion-codes/Emdia`. O modo não interativo exige que as credenciais de assinatura das duas plataformas já estejam configuradas no EAS.
+O projeto configurado em `app.json` é `@ze_fernando/emdia`. Cadastre um token Expo com acesso de build ao projeto como segredo de Actions chamado `EXPO_TOKEN` no repositório `Zion-codes/Emdia`. O modo não interativo exige que a keystore de upload do Android já esteja configurada no EAS.
 
 Antes de disparar os builds, valide a qualidade local:
 
@@ -63,14 +63,7 @@ Antes de disparar os builds, valide a qualidade local:
 npm run typecheck && npm run lint && npm run format:check && npm test
 ```
 
-Gerar builds de produção:
-
-```bash
-npm run eas:build:prod:android
-npm run eas:build:prod:ios
-```
-
-Ou ambos simultaneamente:
+Para gerar manualmente o AAB Android de produção:
 
 ```bash
 npm run eas:build:prod
@@ -151,8 +144,8 @@ O arquivo [netlify.toml](../netlify.toml) já aponta `publish = "docs/privacy-po
    - **Necessidade:** gera o Development Client (APK Android / ad-hoc iOS) para testar módulos nativos (`expo-sqlite`, `expo-local-authentication`, `expo-sharing`) em aparelho físico durante o desenvolvimento.
 5. `npm run eas:build:preview`
    - **Necessidade:** gera builds internos de homologação (APK no Android e distribuição interna no iOS) para validar o app compilado fora da loja.
-6. `npm run eas:build:prod:android` e `npm run eas:build:prod:ios`
-   - **Necessidade:** gera os artefatos finais de loja (`.aab` assinado para Play Store e `.ipa` para App Store) usando `"appVersionSource": "remote"` e `"autoIncrement": true` para incrementar `versionCode` e `buildNumber` automaticamente.
+6. `npm run eas:build:prod`
+   - Gera o AAB assinado para a Play Store e incrementa o versionCode remoto do Android.
 7. `npm run eas:submit:android`
    - **Necessidade:** envia o `.aab` gerado para a faixa `internal` (`draft`) da Google Play Console; exige conta Play Console ativa e chave Service Account JSON informada localmente ou via segredo do EAS.
 8. `npm run eas:submit:ios`

@@ -18,6 +18,7 @@ import {
   type Owner,
   type TransactionListItem,
 } from "../../../database";
+import type { DashboardTransactions } from "../../../navigation/types";
 import { Icon } from "../../../shared/components/Icon";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Text } from "../../../shared/components/Text";
@@ -59,9 +60,11 @@ const DEFAULT_FILTERS: TransactionFiltersValue = {
 };
 
 export function TransactionsScreen({
+  dashboard,
   creatingFromMenu = false,
   onCloseCreate,
 }: {
+  dashboard?: DashboardTransactions;
   creatingFromMenu?: boolean;
   onCloseCreate?: () => void;
 }): JSX.Element {
@@ -71,15 +74,29 @@ export function TransactionsScreen({
   const formatMoney = useMoney();
   const queryClient = useQueryClient();
 
-  const [month, setMonth] = useState<string>(() => toMonthKey(new Date()));
+  const [month, setMonth] = useState<string>(
+    () => dashboard?.month ?? toMonthKey(new Date())
+  );
   const [search, setSearch] = useState("");
-  const [filters, setFilters] =
-    useState<TransactionFiltersValue>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<TransactionFiltersValue>(() =>
+    dashboard
+      ? {
+          ...DEFAULT_FILTERS,
+          ownerId: dashboard.ownerId,
+          categoryId: dashboard.categoryId ?? undefined,
+          type: "EXPENSE",
+          status: "PENDING",
+        }
+      : DEFAULT_FILTERS
+  );
 
   const [filtersModalVisible, setFiltersModalVisible] = useState(false);
   const [formModalVisible, setFormModalVisible] = useState(false);
   const [editingItem, setEditingItem] = useState<TransactionListItem | null>(
     null
+  );
+  const [initialInstallmentId, setInitialInstallmentId] = useState(
+    dashboard?.installmentId
   );
   const [actionsItem, setActionsItem] = useState<TransactionListItem | null>(
     null
@@ -115,6 +132,17 @@ export function TransactionsScreen({
         sortBy: filters.sortBy,
       }),
   });
+
+  const selectedItem =
+    actionsItem ??
+    transactionsQuery.data?.find(
+      (item) => item.installmentId === initialInstallmentId
+    ) ??
+    null;
+  const closeActions = (): void => {
+    setInitialInstallmentId(undefined);
+    setActionsItem(null);
+  };
 
   const categoriesQuery = useQuery<Category[]>({
     queryKey: ["categories"],
@@ -157,8 +185,10 @@ export function TransactionsScreen({
       key: "categoryId",
       label:
         filters.categoryId &&
-        (categoriesQuery.data?.find((c) => c.id === filters.categoryId)?.name ??
-          "Categoria"),
+        (filters.categoryId === "uncategorized"
+          ? "Sem categoria"
+          : (categoriesQuery.data?.find((c) => c.id === filters.categoryId)
+              ?.name ?? "Categoria")),
     },
     {
       key: "ownerId",
@@ -191,19 +221,19 @@ export function TransactionsScreen({
   };
 
   const handleOpenEdit = (item: TransactionListItem): void => {
-    setActionsItem(null);
+    closeActions();
     setEditingItem(item);
     setFormModalVisible(true);
   };
 
   const handleOpenPay = (item: TransactionListItem): void => {
-    setActionsItem(null);
+    closeActions();
     setPaymentMode("pay");
     setPaymentItem(item);
   };
 
   const handleOpenRevert = (item: TransactionListItem): void => {
-    setActionsItem(null);
+    closeActions();
     setPaymentMode("revert");
     setPaymentItem(item);
   };
@@ -510,9 +540,9 @@ export function TransactionsScreen({
       />
 
       <TransactionActionsModal
-        visible={actionsItem !== null}
-        item={actionsItem}
-        onClose={() => setActionsItem(null)}
+        visible={selectedItem !== null}
+        item={selectedItem}
+        onClose={closeActions}
         onPay={handleOpenPay}
         onRevert={handleOpenRevert}
         onEdit={handleOpenEdit}

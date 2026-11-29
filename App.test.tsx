@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
 import App from "./App";
+import { palettes } from "./src/theme/colors";
 import { Icon } from "./src/shared/components/Icon";
 import { Text } from "./src/shared/components/Text";
 
@@ -29,6 +30,7 @@ describe("App", () => {
     expect(screen.getByText("Responsáveis")).toBeTruthy();
     expect(screen.getByText("Configurações")).toBeTruthy();
 
+    expect(screen.queryByTestId("desktop-actions")).toBeNull();
     const openMenu = () =>
       fireEvent.press(screen.getByLabelText("Abrir menu de ações"));
     await openMenu();
@@ -64,35 +66,62 @@ describe("App", () => {
     spy.mockRestore();
   });
 
-  it("uses a left sidebar at 900 logical pixels in light mode", async () => {
-    const dimensions = jest
-      .spyOn(ReactNative.Dimensions, "get")
-      .mockReturnValue({
-        width: 900,
-        height: 800,
-        scale: 1,
-        fontScale: 1,
+  it.each(["light", "dark"] as const)(
+    "keeps actions above the content with a left sidebar at 900 pixels in %s mode",
+    async (theme) => {
+      const dimensions = jest
+        .spyOn(ReactNative.Dimensions, "get")
+        .mockReturnValue({
+          width: 900,
+          height: 800,
+          scale: 1,
+          fontScale: 1,
+        });
+      const spy = jest
+        .spyOn(ReactNative, "useColorScheme")
+        .mockReturnValue(theme);
+
+      await render(<App />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("home-screen")).toBeTruthy();
       });
-    const spy = jest
-      .spyOn(ReactNative, "useColorScheme")
-      .mockReturnValue("light");
 
-    await render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("home-screen")).toBeTruthy();
-    });
-
-    let tabList = screen.getByLabelText("Abrir menu de ações").parent;
-    while (tabList && tabList.props.role !== "tablist")
-      tabList = tabList.parent;
-    expect(ReactNative.StyleSheet.flatten(tabList?.props.style)).toMatchObject({
-      flexDirection: "column",
-    });
-    expect(screen.getByLabelText("Abrir menu de ações")).toBeTruthy();
-    dimensions.mockRestore();
-    spy.mockRestore();
-  });
+      let tabList = screen.getByText("Categorias").parent;
+      while (tabList && tabList.props.role !== "tablist")
+        tabList = tabList.parent;
+      expect(
+        ReactNative.StyleSheet.flatten(tabList?.props.style)
+      ).toMatchObject({
+        flexDirection: "column",
+      });
+      const activeLabel = within(tabList!).getByText("Início");
+      expect(activeLabel).toHaveStyle({ color: palettes[theme].accent });
+      let activeBackground = activeLabel.parent;
+      while (
+        activeBackground &&
+        ReactNative.StyleSheet.flatten(activeBackground.props.style)
+          ?.backgroundColor !== palettes[theme].accentMuted
+      )
+        activeBackground = activeBackground.parent;
+      expect(activeBackground).toBeTruthy();
+      const menuLabel = "Abrir menu de ações";
+      expect(within(tabList!).queryByLabelText(menuLabel)).toBeNull();
+      const desktopMenu = () =>
+        within(screen.getByTestId("desktop-actions")).getByLabelText(menuLabel);
+      await fireEvent.press(desktopMenu());
+      await fireEvent.press(screen.getByRole("button", { name: "Faturas" }));
+      expect(await screen.findByTestId("invoices-screen")).toBeTruthy();
+      await fireEvent.press(desktopMenu());
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Novo lançamento" })
+      );
+      expect(await screen.findByTestId("transaction-form-modal")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Cancelar"));
+      dimensions.mockRestore();
+      spy.mockRestore();
+    }
+  );
 
   it("renders selectable Text and default Icon size", async () => {
     await render(

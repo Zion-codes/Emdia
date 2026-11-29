@@ -12,6 +12,7 @@ import { fromCents } from "../money";
 export interface MonthlySummaryOptions {
   month?: string;
   ownerId?: string;
+  categoryId?: string;
   referenceDate?: Date;
 }
 
@@ -118,17 +119,35 @@ async function assertActiveOwnerExists(
   }
 }
 
+type TransactionScope = { clause: string; params: string[] };
+
+function transactionScope(
+  ownerId: string | null,
+  categoryId?: string
+): TransactionScope {
+  const clauses: string[] = [];
+  const params: string[] = [];
+  if (ownerId) {
+    clauses.push("AND t.owner_id = ?");
+    params.push(ownerId);
+  }
+  if (categoryId === "uncategorized") {
+    clauses.push("AND t.category_id IS NULL");
+  } else if (categoryId) {
+    clauses.push("AND t.category_id = ?");
+    params.push(categoryId);
+  }
+  return { clause: clauses.join(" "), params };
+}
+
 async function getMonthTotalsCents(
   db: SQLite.SQLiteDatabase,
   month: string,
-  ownerId: string | null
+  scope: TransactionScope
 ): Promise<TotalsCentsRow> {
   const { start, end } = getMonthDateRange(month);
   const params: (string | number)[] = [start, end];
-  const ownerClause = ownerId ? "AND t.owner_id = ?" : "";
-  if (ownerId) {
-    params.push(ownerId);
-  }
+  params.push(...scope.params);
 
   const row = await db.getFirstAsync<TotalsCentsRow>(
     `SELECT
@@ -141,7 +160,7 @@ async function getMonthTotalsCents(
      WHERE t.deleted_at IS NULL
        AND i.deleted_at IS NULL
        AND substr(i.due_date, 1, 10) BETWEEN ? AND ?
-       ${ownerClause}`,
+       ${scope.clause}`,
     params
   );
 
@@ -151,13 +170,10 @@ async function getMonthTotalsCents(
 async function getOverdueSummary(
   db: SQLite.SQLiteDatabase,
   todayKey: string,
-  ownerId: string | null
+  scope: TransactionScope
 ): Promise<{ overdueCount: number; overdueAmount: number }> {
   const params: string[] = [todayKey];
-  const ownerClause = ownerId ? "AND t.owner_id = ?" : "";
-  if (ownerId) {
-    params.push(ownerId);
-  }
+  params.push(...scope.params);
 
   const row = await db.getFirstAsync<OverdueRow>(
     `SELECT
@@ -170,7 +186,7 @@ async function getOverdueSummary(
        AND t.deleted_at IS NULL
        AND i.deleted_at IS NULL
        AND substr(i.due_date, 1, 10) < ?
-       ${ownerClause}`,
+       ${scope.clause}`,
     params
   );
 
@@ -185,13 +201,10 @@ async function getToPayAmount(
   monthStart: string,
   monthEnd: string,
   todayKey: string,
-  ownerId: string | null
+  scope: TransactionScope
 ): Promise<number> {
   const params: string[] = [monthStart, monthEnd, todayKey];
-  const ownerClause = ownerId ? "AND t.owner_id = ?" : "";
-  if (ownerId) {
-    params.push(ownerId);
-  }
+  params.push(...scope.params);
 
   const row = await db.getFirstAsync<ToPayRow>(
     `SELECT
@@ -206,7 +219,7 @@ async function getToPayAmount(
          substr(i.due_date, 1, 10) BETWEEN ? AND ?
          OR substr(i.due_date, 1, 10) < ?
        )
-       ${ownerClause}`,
+       ${scope.clause}`,
     params
   );
 
@@ -329,6 +342,7 @@ export async function getMonthlySummary(
     await assertActiveOwnerExists(db, ownerId);
   }
 
+  const scope = transactionScope(ownerId, options?.categoryId);
   const previousMonth = addMonthsToMonthKey(month, -1);
   const todayKey = toLocalDateKey(referenceDate);
   const { start: monthStart, end: monthEnd } = getMonthDateRange(month);
@@ -341,10 +355,10 @@ export async function getMonthlySummary(
     categoryBudgets,
     goalAmount,
   ] = await Promise.all([
-    getMonthTotalsCents(db, month, ownerId),
-    getMonthTotalsCents(db, previousMonth, ownerId),
-    getOverdueSummary(db, todayKey, ownerId),
-    getToPayAmount(db, monthStart, monthEnd, todayKey, ownerId),
+    getMonthTotalsCents(db, month, scope),
+    getMonthTotalsCents(db, previousMonth, scope),
+    getOverdueSummary(db, todayKey, scope),
+    getToPayAmount(db, monthStart, monthEnd, todayKey, scope),
     getCategoryBudgetsProgress(db, month, monthStart, monthEnd, ownerId),
     getEffectiveGoalAmount(db, month),
   ]);
@@ -398,7 +412,23 @@ export async function getMonthlySummary(
     overdueCount: overdue.overdueCount,
     overdueAmount: overdue.overdueAmount,
     toPayAmount,
-    categoryBudgets,
+    categoryBudgets: options?.categoryId
+      ? categoryBudgets.filter(
+          (budget) => budget.categoryId === options.categoryId
+        )
+      : categoryBudgets,
     goalAmount,
   };
+}
+
+export function listSummaryMonths(
+  db: SQLite.SQLiteDatabase,
+  ownerId: string
+): Promise<{ month: string }[]> {
+  return db.getAllAsync<{ month: string }>(
+    `SELECT DISTINCT substr(i.due_date, 1, 7) AS month
+       FROM installments i JOIN transactions t ON t.id = i.transaction_id
+       WHERE t.owner_id = ? AND t.deleted_at IS NULL AND i.deleted_at IS NULL`,
+    ownerId
+  );
 }

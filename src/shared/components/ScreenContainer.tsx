@@ -14,6 +14,7 @@ import {
 } from "react-native-safe-area-context";
 import { createThemedStyles, useThemedStyles } from "../theme";
 import { layout, tabBarSpace } from "../../theme/layout";
+import { useIsWide } from "../../theme/breakpoints";
 
 type ScreenContainerProps = {
   children: ReactNode;
@@ -37,9 +38,11 @@ export function ScreenContainer({
   testID,
 }: ScreenContainerProps): JSX.Element {
   const insets = useSafeAreaInsets();
+  const wide = useIsWide();
   const styles = useThemedStyles(themedStyles);
   const bottomPadding =
-    insets.bottom + (includeTabBarSpace ? tabBarSpace : layout.screenPadding);
+    insets.bottom +
+    (includeTabBarSpace && !wide ? tabBarSpace : layout.screenPadding);
 
   return (
     <SafeAreaView

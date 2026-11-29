@@ -1,10 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
-import { FlatList, TextInput, TouchableOpacity, View } from "react-native";
+import {
+  FlatList,
+  Image,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import {
   addMonthsToMonthKey,
   type Category,
-  type InstallmentStatus,
   type Invoice,
   listCategories,
   listInvoices,
@@ -12,8 +17,8 @@ import {
   listTransactions,
   type Owner,
   type TransactionListItem,
-  type TransactionType,
 } from "../../../database";
+import type { DashboardTransactions } from "../../../navigation/types";
 import { Icon } from "../../../shared/components/Icon";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Text } from "../../../shared/components/Text";
@@ -23,6 +28,7 @@ import {
   useThemedStyles,
 } from "../../../shared/theme";
 import { toMonthKey } from "../../../shared/utils/format";
+import { images } from "../../../theme/images";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import {
@@ -45,9 +51,7 @@ import { TransactionFormModal } from "../components/TransactionFormModal";
 import {
   formatDueDateLabel,
   formatMonthLabel,
-  getActiveFiltersCount,
   getTransactionStatusBadge,
-  type TransactionBadgeTone,
 } from "../utils/transactionHelpers";
 
 const DEFAULT_FILTERS: TransactionFiltersValue = {
@@ -55,28 +59,44 @@ const DEFAULT_FILTERS: TransactionFiltersValue = {
   sortBy: "overdue_first",
 };
 
-export function TransactionsScreen(): JSX.Element {
+export function TransactionsScreen({
+  dashboard,
+  creatingFromMenu = false,
+  onCloseCreate,
+}: {
+  dashboard?: DashboardTransactions;
+  creatingFromMenu?: boolean;
+  onCloseCreate?: () => void;
+}): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
   const formatMoney = useMoney();
   const queryClient = useQueryClient();
 
-  const [month, setMonth] = useState<string>(() => toMonthKey(new Date()));
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<TransactionType | undefined>(
-    undefined
+  const [month, setMonth] = useState<string>(
+    () => dashboard?.month ?? toMonthKey(new Date())
   );
-  const [statusFilter, setStatusFilter] = useState<
-    InstallmentStatus | undefined
-  >(undefined);
-  const [filters, setFilters] =
-    useState<TransactionFiltersValue>(DEFAULT_FILTERS);
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<TransactionFiltersValue>(() =>
+    dashboard
+      ? {
+          ...DEFAULT_FILTERS,
+          ownerId: dashboard.ownerId,
+          categoryId: dashboard.categoryId ?? undefined,
+          type: "EXPENSE",
+          status: "PENDING",
+        }
+      : DEFAULT_FILTERS
+  );
 
   const [filtersModalVisible, setFiltersModalVisible] = useState(false);
   const [formModalVisible, setFormModalVisible] = useState(false);
   const [editingItem, setEditingItem] = useState<TransactionListItem | null>(
     null
+  );
+  const [initialInstallmentId, setInitialInstallmentId] = useState(
+    dashboard?.installmentId
   );
   const [actionsItem, setActionsItem] = useState<TransactionListItem | null>(
     null
@@ -93,8 +113,8 @@ export function TransactionsScreen(): JSX.Element {
       "transactions",
       month,
       trimmedSearch,
-      typeFilter,
-      statusFilter,
+      filters.type,
+      filters.status,
       filters.categoryId,
       filters.ownerId,
       filters.includeOverdue,
@@ -104,14 +124,25 @@ export function TransactionsScreen(): JSX.Element {
       listTransactions(db, {
         month,
         search: trimmedSearch || undefined,
-        type: typeFilter,
-        status: statusFilter,
+        type: filters.type,
+        status: filters.status,
         categoryId: filters.categoryId,
         ownerId: filters.ownerId,
         includeOverdue: filters.includeOverdue,
         sortBy: filters.sortBy,
       }),
   });
+
+  const selectedItem =
+    actionsItem ??
+    transactionsQuery.data?.find(
+      (item) => item.installmentId === initialInstallmentId
+    ) ??
+    null;
+  const closeActions = (): void => {
+    setInitialInstallmentId(undefined);
+    setActionsItem(null);
+  };
 
   const categoriesQuery = useQuery<Category[]>({
     queryKey: ["categories"],
@@ -132,19 +163,55 @@ export function TransactionsScreen(): JSX.Element {
     void queryClient.invalidateQueries({ queryKey: ["transactions"] });
     void queryClient.invalidateQueries({ queryKey: ["monthly-summary"] });
     void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    void queryClient.invalidateQueries({ queryKey: ["invoice-summary"] });
+    void queryClient.invalidateQueries({ queryKey: ["categories"] });
   };
 
-  const activeFiltersCount = getActiveFiltersCount(filters);
-  const hasActiveCriteria =
-    Boolean(trimmedSearch) ||
-    Boolean(typeFilter) ||
-    Boolean(statusFilter) ||
-    activeFiltersCount > 0;
-
+  const owner = ownersQuery.data?.find(
+    (option) => option.id === filters.ownerId
+  );
+  const activeFilters = [
+    {
+      key: "type",
+      label:
+        filters.type && (filters.type === "INCOME" ? "Receitas" : "Despesas"),
+    },
+    {
+      key: "status",
+      label:
+        filters.status && (filters.status === "PAID" ? "Pagas" : "Pendentes"),
+    },
+    {
+      key: "categoryId",
+      label:
+        filters.categoryId &&
+        (filters.categoryId === "uncategorized"
+          ? "Sem categoria"
+          : (categoriesQuery.data?.find((c) => c.id === filters.categoryId)
+              ?.name ?? "Categoria")),
+    },
+    {
+      key: "ownerId",
+      label:
+        filters.ownerId &&
+        (owner?.isSelf ? "Você" : (owner?.name ?? "Responsável")),
+    },
+    {
+      key: "includeOverdue",
+      label: filters.includeOverdue && "Atrasadas anteriores",
+    },
+    {
+      key: "sortBy",
+      label:
+        filters.sortBy !== "overdue_first" &&
+        (filters.sortBy === "name" ? "Nome" : "Vencimento"),
+    },
+  ] as const;
+  const visibleFilters = activeFilters.filter((filter) => filter.label);
+  const activeFiltersCount = visibleFilters.length;
+  const hasActiveCriteria = Boolean(trimmedSearch) || activeFiltersCount > 0;
   const handleClearAllCriteria = (): void => {
     setSearch("");
-    setTypeFilter(undefined);
-    setStatusFilter(undefined);
     setFilters(DEFAULT_FILTERS);
   };
 
@@ -154,53 +221,21 @@ export function TransactionsScreen(): JSX.Element {
   };
 
   const handleOpenEdit = (item: TransactionListItem): void => {
-    setActionsItem(null);
+    closeActions();
     setEditingItem(item);
     setFormModalVisible(true);
   };
 
   const handleOpenPay = (item: TransactionListItem): void => {
-    setActionsItem(null);
+    closeActions();
     setPaymentMode("pay");
     setPaymentItem(item);
   };
 
   const handleOpenRevert = (item: TransactionListItem): void => {
-    setActionsItem(null);
+    closeActions();
     setPaymentMode("revert");
     setPaymentItem(item);
-  };
-
-  const getBadgeColors = (
-    tone: TransactionBadgeTone
-  ): { backgroundColor: string; textColor: string } => {
-    switch (tone) {
-      case "success":
-        return {
-          backgroundColor: colors.successMuted,
-          textColor: colors.success,
-        };
-      case "danger":
-        return {
-          backgroundColor: colors.dangerMuted,
-          textColor: colors.danger,
-        };
-      case "warning":
-        return {
-          backgroundColor: colors.warningMuted,
-          textColor: colors.warning,
-        };
-      case "accent":
-        return {
-          backgroundColor: colors.accentMuted,
-          textColor: colors.accent,
-        };
-      case "muted":
-        return {
-          backgroundColor: colors.background,
-          textColor: colors.textMuted,
-        };
-    }
   };
 
   const renderTransactionItem = ({
@@ -208,80 +243,83 @@ export function TransactionsScreen(): JSX.Element {
   }: {
     item: TransactionListItem;
   }): JSX.Element => {
+    const paid = item.status === "PAID";
+    const income = item.type === "INCOME";
     const badge = getTransactionStatusBadge(item);
-    const badgeColors = getBadgeColors(badge.tone);
-
+    const tone = badge.tone === "muted" ? colors.textMuted : colors[badge.tone];
+    const progress = item.recurrence
+      ? "Recorrente"
+      : item.installmentsCount > 1
+        ? `${item.number}/${item.installmentsCount}`
+        : "À vista";
     return (
-      <TouchableOpacity
-        onPress={() => setActionsItem(item)}
-        activeOpacity={opacity.pressed}
-        accessibilityRole="button"
-        testID={`transaction-item-${item.installmentId}`}
-        style={styles.card}
-      >
-        <View style={styles.cardTopRow}>
-          <View style={styles.cardTitleGroup}>
-            <Text style={styles.itemName} numberOfLines={1}>
+      <View style={[styles.card, item.isOverdue && !paid && styles.overdue]}>
+        {item.isProjected ? (
+          <View style={styles.toggle}>
+            <Icon
+              name={income ? "arrow-down" : "arrow-up"}
+              color={income ? colors.income : colors.expense}
+              size={20}
+            />
+          </View>
+        ) : (
+          <TouchableOpacity
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: paid }}
+            accessibilityLabel={`${paid ? "Estornar" : "Quitar"} ${item.name}`}
+            style={styles.toggle}
+            onPress={() =>
+              paid ? handleOpenRevert(item) : handleOpenPay(item)
+            }
+          >
+            <Icon
+              name={paid ? "checkmark-circle" : "radio-button-off"}
+              color={paid ? colors.success : colors.textMuted}
+              size={24}
+            />
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          onPress={() => setActionsItem(item)}
+          accessibilityRole="button"
+          testID={`transaction-item-${item.installmentId}`}
+          style={styles.details}
+        >
+          <View style={styles.info}>
+            <Text numberOfLines={2} style={styles.itemName}>
               {item.name}
             </Text>
-            <View style={styles.badgesRow}>
-              <View
-                style={[
-                  styles.statusBadge,
-                  { backgroundColor: badgeColors.backgroundColor },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusBadgeText,
-                    { color: badgeColors.textColor },
-                  ]}
-                >
-                  {badge.label}
-                </Text>
-              </View>
-
-              {item.installmentsCount > 1 ? (
-                <View style={styles.metaBadge}>
-                  <Text style={styles.metaBadgeText}>
-                    {item.number}/{item.installmentsCount}
-                  </Text>
-                </View>
-              ) : null}
-
-              {item.recurrence ? (
-                <View style={styles.metaBadge}>
-                  <Icon name="repeat" size={12} color={colors.accent} />
-                  <Text style={styles.metaBadgeText}>Recorrente</Text>
-                </View>
-              ) : null}
-            </View>
+            <Text style={styles.metaText}>
+              {[progress, formatDueDateLabel(item.dueDate), item.invoiceName]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+            <Text style={styles.metaText}>
+              {[item.ownerName, item.categoryName].filter(Boolean).join(" · ")}
+            </Text>
           </View>
-
-          <Text
-            style={[
-              styles.amountText,
-              item.type === "INCOME" ? styles.incomeText : styles.expenseText,
-            ]}
-            testID={`transaction-amount-${item.installmentId}`}
-          >
-            {formatMoney(item.amount)}
-          </Text>
-        </View>
-
-        <View style={styles.metaListRow}>
-          <Text style={styles.metaText}>
-            Venc. {formatDueDateLabel(item.dueDate)}
-          </Text>
-          <Text style={styles.metaText}>• {item.ownerName}</Text>
-          {item.categoryName ? (
-            <Text style={styles.metaText}>• {item.categoryName}</Text>
-          ) : null}
-          {item.invoiceName ? (
-            <Text style={styles.metaText}>• {item.invoiceName}</Text>
-          ) : null}
-        </View>
-      </TouchableOpacity>
+          <View style={styles.values}>
+            <Text
+              testID={`transaction-amount-${item.installmentId}`}
+              style={[
+                styles.itemName,
+                { color: income ? colors.income : colors.expense },
+              ]}
+            >
+              {income ? "+ " : "− "}
+              {formatMoney(item.amount)}
+            </Text>
+            <Text style={[styles.metaText, { color: tone }]}>
+              {badge.label}
+            </Text>
+            {!paid && !item.isProjected && item.paidAmount > 0 && (
+              <Text style={styles.metaText}>
+                Falta {formatMoney(item.remainingAmount)}
+              </Text>
+            )}
+          </View>
+        </TouchableOpacity>
+      </View>
     );
   };
 
@@ -342,6 +380,7 @@ export function TransactionsScreen(): JSX.Element {
             <TextInput
               value={search}
               onChangeText={setSearch}
+              accessibilityLabel="Buscar por nome"
               placeholder="Buscar por nome..."
               placeholderTextColor={colors.placeholder}
               maxLength={120}
@@ -385,127 +424,27 @@ export function TransactionsScreen(): JSX.Element {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.chipsGroup}>
+        {activeFiltersCount > 0 && (
           <View style={styles.chipRow}>
-            <TouchableOpacity
-              onPress={() => setTypeFilter(undefined)}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="type-chip-all"
-              style={[
-                styles.chip,
-                typeFilter === undefined ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  typeFilter === undefined ? styles.chipTextSelected : null,
-                ]}
+            {visibleFilters.map(({ key, label }) => (
+              <TouchableOpacity
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={`Remover filtro ${label}`}
+                onPress={() =>
+                  setFilters((current) => ({
+                    ...current,
+                    [key]: DEFAULT_FILTERS[key],
+                  }))
+                }
+                style={styles.chip}
               >
-                Todos
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setTypeFilter("INCOME")}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="type-chip-income"
-              style={[
-                styles.chip,
-                typeFilter === "INCOME" ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  typeFilter === "INCOME" ? styles.chipTextSelected : null,
-                ]}
-              >
-                Receitas
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setTypeFilter("EXPENSE")}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="type-chip-expense"
-              style={[
-                styles.chip,
-                typeFilter === "EXPENSE" ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  typeFilter === "EXPENSE" ? styles.chipTextSelected : null,
-                ]}
-              >
-                Despesas
-              </Text>
-            </TouchableOpacity>
+                <Text style={styles.chipText}>{label}</Text>
+                <Icon name="close" size={14} color={colors.accent} />
+              </TouchableOpacity>
+            ))}
           </View>
-
-          <View style={styles.chipRow}>
-            <TouchableOpacity
-              onPress={() => setStatusFilter(undefined)}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="status-chip-all"
-              style={[
-                styles.chip,
-                statusFilter === undefined ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  statusFilter === undefined ? styles.chipTextSelected : null,
-                ]}
-              >
-                Todos
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setStatusFilter("PENDING")}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="status-chip-pending"
-              style={[
-                styles.chip,
-                statusFilter === "PENDING" ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  statusFilter === "PENDING" ? styles.chipTextSelected : null,
-                ]}
-              >
-                Pendentes
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setStatusFilter("PAID")}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="status-chip-paid"
-              style={[
-                styles.chip,
-                statusFilter === "PAID" ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  statusFilter === "PAID" ? styles.chipTextSelected : null,
-                ]}
-              >
-                Pagas
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        )}
 
         {transactionsQuery.isLoading ? (
           <View style={styles.stateCard} testID="transactions-loading">
@@ -530,10 +469,16 @@ export function TransactionsScreen(): JSX.Element {
           </View>
         ) : items.length === 0 ? (
           <View style={styles.stateCard} testID="transactions-empty">
+            <Image
+              accessible={false}
+              source={images.empty.installments}
+              resizeMode="contain"
+              style={styles.illustration}
+            />
             <Text style={styles.helperText}>
               {hasActiveCriteria
-                ? "Nenhuma transação encontrada para os filtros aplicados."
-                : "Nenhuma transação neste mês."}
+                ? "Nenhuma transação corresponde à busca ou aos filtros neste mês."
+                : "Nenhuma transação neste mês. Cadastre a primeira para acompanhar o vencimento."}
             </Text>
             {hasActiveCriteria ? (
               <TouchableOpacity
@@ -543,7 +488,9 @@ export function TransactionsScreen(): JSX.Element {
                 testID="transactions-empty-clear-button"
                 style={styles.retryButton}
               >
-                <Text style={styles.retryButtonText}>Limpar filtros</Text>
+                <Text style={styles.retryButtonText}>
+                  {trimmedSearch ? "Limpar busca e filtros" : "Limpar filtros"}
+                </Text>
               </TouchableOpacity>
             ) : (
               <TouchableOpacity
@@ -580,19 +527,22 @@ export function TransactionsScreen(): JSX.Element {
       />
 
       <TransactionFormModal
-        visible={formModalVisible}
-        onClose={() => setFormModalVisible(false)}
+        visible={formModalVisible || creatingFromMenu}
+        onClose={() => {
+          setFormModalVisible(false);
+          if (creatingFromMenu) onCloseCreate?.();
+        }}
         onSuccess={invalidateAll}
-        editingItem={editingItem}
+        editingItem={creatingFromMenu ? null : editingItem}
         categories={categoriesQuery.data ?? []}
         owners={ownersQuery.data ?? []}
         invoices={invoicesQuery.data ?? []}
       />
 
       <TransactionActionsModal
-        visible={actionsItem !== null}
-        item={actionsItem}
-        onClose={() => setActionsItem(null)}
+        visible={selectedItem !== null}
+        item={selectedItem}
+        onClose={closeActions}
         onPay={handleOpenPay}
         onRevert={handleOpenRevert}
         onEdit={handleOpenEdit}
@@ -712,104 +662,47 @@ const themedStyles = createThemedStyles((colors) => ({
     fontWeight: "700",
     color: colors.textOnPrimary,
   },
-  chipsGroup: {
-    gap: spacing.s6,
-  },
-  chipRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.s6,
-  },
+  illustration: { width: 120, height: 96 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.s6 },
   chip: {
+    maxWidth: "100%",
+    minHeight: controlHeight.target,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.s6,
     paddingHorizontal: spacing.s12,
-    paddingVertical: spacing.s6,
     borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  chipSelected: {
-    borderColor: colors.accent,
     backgroundColor: colors.accentMuted,
   },
-  chipText: {
-    ...typography.meta,
-    color: colors.textMuted,
-    fontWeight: "600",
-  },
-  chipTextSelected: {
-    color: colors.accent,
-  },
-  listContent: {
-    gap: spacing.s10,
-    paddingBottom: spacing.s16,
-  },
+  chipText: { flexShrink: 1, ...typography.meta, color: colors.accent },
+  listContent: { gap: spacing.s6, paddingBottom: spacing.s16 },
   card: {
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.control,
-    padding: spacing.s12,
-    gap: spacing.s6,
+    paddingHorizontal: spacing.s6,
   },
-  cardTopRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: spacing.s10,
+  overdue: { borderColor: colors.danger },
+  toggle: {
+    width: controlHeight.target,
+    minHeight: controlHeight.target,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  cardTitleGroup: {
+  details: {
     flex: 1,
-    gap: spacing.s6,
-  },
-  itemName: {
-    ...typography.label,
-    color: colors.text,
-  },
-  badgesRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.s6,
-    alignItems: "center",
-  },
-  statusBadge: {
-    paddingHorizontal: spacing.s6,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-  },
-  statusBadgeText: {
-    ...typography.meta,
-    fontWeight: "700",
-  },
-  metaBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.s4,
-    paddingHorizontal: spacing.s6,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  metaBadgeText: {
-    ...typography.meta,
-    color: colors.textMuted,
-  },
-  amountText: {
-    ...typography.label,
-  },
-  incomeText: {
-    color: colors.income,
-  },
-  expenseText: {
-    color: colors.expense,
-  },
-  metaListRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
     gap: spacing.s6,
+    paddingVertical: spacing.s12,
+    paddingRight: spacing.s6,
   },
+  info: { flex: 1, gap: spacing.s4 },
+  values: { maxWidth: "48%", alignItems: "flex-end", gap: spacing.s4 },
+  itemName: { ...typography.label, color: colors.text },
   metaText: {
     ...typography.meta,
     color: colors.textMuted,

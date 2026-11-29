@@ -1,5 +1,5 @@
-import { type JSX, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { type JSX, useRef, useState } from "react";
+import { Platform, TouchableOpacity, View } from "react-native";
 import {
   advanceRecurringInstallment,
   deleteTransaction,
@@ -50,8 +50,26 @@ export function TransactionActionsModal({
   onEdit,
   onMutated,
 }: TransactionActionsModalProps): JSX.Element {
+  const pendingAction = useRef<(() => void) | null>(null);
+  const afterDismiss = (): void => {
+    const action = pendingAction.current;
+    pendingAction.current = null;
+    action?.();
+  };
+  const openNext = (
+    action: (next: TransactionListItem) => void,
+    next: TransactionListItem
+  ): void => {
+    if (Platform.OS === "ios") {
+      pendingAction.current = () => action(next);
+      onClose();
+    } else {
+      action(next);
+    }
+  };
   return (
     <ModalSheet
+      onDismiss={afterDismiss}
       visible={visible}
       onClose={onClose}
       title={item?.name ?? "Ações"}
@@ -61,9 +79,9 @@ export function TransactionActionsModal({
         <TransactionActionsContent
           item={item}
           onClose={onClose}
-          onPay={onPay}
-          onRevert={onRevert}
-          onEdit={onEdit}
+          onPay={(next) => openNext(onPay, next)}
+          onRevert={(next) => openNext(onRevert, next)}
+          onEdit={(next) => openNext(onEdit, next)}
           onMutated={onMutated}
         />
       ) : null}

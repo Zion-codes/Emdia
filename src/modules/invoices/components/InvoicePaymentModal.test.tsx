@@ -148,6 +148,10 @@ describe("InvoicePaymentModal", () => {
     );
 
     await fireEvent.press(screen.getByTestId("invoice-payment-mode-partial"));
+    expect(screen.getByTestId("invoice-payment-amount-input")).toHaveProp(
+      "secureTextEntry",
+      true
+    );
     expect(screen.getByTestId("invoice-payment-amount-input").props.value).toBe(
       ""
     );

@@ -1,112 +1,157 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { type NavigationHelpers } from "@react-navigation/native";
 import { type JSX } from "react";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PlaceholderScreen } from "../modules/app/screens/PlaceholderScreen";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { CategoriesScreen } from "../modules/categories/screens/CategoriesScreen";
 import { HomeScreen } from "../modules/home/screens/HomeScreen";
 import { InvoicesScreen } from "../modules/invoices/screens/InvoicesScreen";
+import { ResponsiblesScreen } from "../modules/responsibles/screens/ResponsiblesScreen";
 import { SettingsScreen } from "../modules/settings/screens/SettingsScreen";
 import { TransactionsScreen } from "../modules/transactions/screens/TransactionsScreen";
-import { Icon, IconName } from "../shared/components/Icon";
+import { Icon, type IconName } from "../shared/components/Icon";
 import {
   createThemedStyles,
   useColors,
   useThemedStyles,
 } from "../shared/theme";
+import { useIsWide } from "../theme/breakpoints";
 import { layout } from "../theme/layout";
-import { fontFamily, typography } from "../theme/tokens";
-import { TabParamList } from "./types";
-
-const tabIcons: Record<
-  keyof TabParamList,
-  { focused: IconName; unfocused: IconName }
-> = {
-  Home: { focused: "home", unfocused: "home-outline" },
-  Transactions: { focused: "receipt", unfocused: "receipt-outline" },
-  Invoices: { focused: "card", unfocused: "card-outline" },
-  More: { focused: "grid", unfocused: "grid-outline" },
-  Settings: { focused: "options-outline", unfocused: "options-outline" },
-};
-
-const tabWeights: Record<keyof TabParamList, number> = {
-  Home: 1.2,
-  Transactions: 1.6,
-  Invoices: 1.2,
-  More: 1,
-  Settings: 1.4,
-};
+import { spacing, typography } from "../theme/tokens";
+import { ActionMenuButton } from "./ActionMenuButton";
+import { type TabParamList } from "./types";
 
 const Tab = createBottomTabNavigator<TabParamList>();
+
+const tabIcons: Partial<Record<keyof TabParamList, [IconName, IconName]>> = {
+  Home: ["home-outline", "home"],
+  Categories: ["grid-outline", "grid"],
+  Responsibles: ["people-outline", "people"],
+  Settings: ["options-outline", "options-outline"],
+};
 
 export default function MainTabs(): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const insets = useSafeAreaInsets();
+  const wide = useIsWide();
+
+  const renderActionMenu = (
+    navigation: Pick<NavigationHelpers<TabParamList>, "navigate">
+  ) => (
+    <ActionMenuButton
+      wide={wide}
+      onSelect={(action) => {
+        if (action === "invoices") navigation.navigate("Invoices");
+        else
+          navigation.navigate("Transactions", {
+            create: action === "create",
+            dashboard: undefined,
+          });
+      }}
+    />
+  );
 
   return (
     <Tab.Navigator
-      backBehavior="firstRoute"
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarHideOnKeyboard: true,
-        tabBarLabelPosition: "below-icon",
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.placeholder,
-        tabBarStyle: [
-          styles.tabBar,
-          { bottom: layout.tabBarBottomMargin + insets.bottom },
-        ],
-        tabBarItemStyle: [styles.tabBarItem, { flex: tabWeights[route.name] }],
-        tabBarLabelStyle: styles.tabBarLabel,
-        tabBarIcon: ({ focused, color, size }) => (
-          <Icon
-            name={
-              focused
-                ? tabIcons[route.name].focused
-                : tabIcons[route.name].unfocused
-            }
-            color={color}
-            size={size}
-          />
-        ),
-      })}
+      backBehavior="history"
+      screenOptions={({ route }) => {
+        const icons = tabIcons[route.name];
+        return {
+          headerShown: wide && route.name !== "Home",
+          header: ({ navigation }) => (
+            <SafeAreaView
+              edges={["top", "right"]}
+              style={styles.desktopActions}
+            >
+              {renderActionMenu(navigation)}
+            </SafeAreaView>
+          ),
+          tabBarPosition: wide ? "left" : "bottom",
+          tabBarHideOnKeyboard: !wide,
+          tabBarLabelPosition: wide ? "beside-icon" : "below-icon",
+          tabBarActiveTintColor: colors.accent,
+          tabBarActiveBackgroundColor: wide ? colors.accentMuted : undefined,
+          tabBarInactiveTintColor: colors.textMuted,
+          tabBarStyle: wide
+            ? styles.sidebar
+            : [styles.bottomBar, { bottom: insets.bottom }],
+          tabBarLabelStyle: typography.tabLabel,
+          tabBarIcon: icons
+            ? ({ focused, color, size }) => (
+                <Icon name={icons[focused ? 1 : 0]} color={color} size={size} />
+              )
+            : undefined,
+        };
+      }}
     >
+      <Tab.Screen name="Home" options={{ title: "Início" }}>
+        {({ navigation }) => (
+          <HomeScreen
+            desktopAction={wide ? renderActionMenu(navigation) : undefined}
+          />
+        )}
+      </Tab.Screen>
       <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{ title: "Início" }}
+        name="Categories"
+        component={CategoriesScreen}
+        options={{ title: "Categorias" }}
       />
       <Tab.Screen
         name="Transactions"
-        component={TransactionsScreen}
-        options={{ title: "Transações" }}
-      />
+        options={({ navigation }) => ({
+          title: "Transações",
+          tabBarItemStyle: wide ? { display: "none" } : undefined,
+          tabBarButton: () => (wide ? null : renderActionMenu(navigation)),
+        })}
+      >
+        {({ route, navigation }) => (
+          <TransactionsScreen
+            key={route.params?.dashboard?.request ?? "menu"}
+            dashboard={route.params?.dashboard}
+            creatingFromMenu={route.params?.create}
+            onCloseCreate={() => navigation.setParams({ create: false })}
+          />
+        )}
+      </Tab.Screen>
       <Tab.Screen
-        name="Invoices"
-        component={InvoicesScreen}
-        options={{ title: "Faturas" }}
-      />
-      <Tab.Screen
-        name="More"
-        component={PlaceholderScreen}
-        options={{ title: "Mais" }}
+        name="Responsibles"
+        component={ResponsiblesScreen}
+        options={{ title: "Responsáveis" }}
       />
       <Tab.Screen
         name="Settings"
         component={SettingsScreen}
         options={{ title: "Configurações" }}
       />
+      <Tab.Screen
+        name="Invoices"
+        component={InvoicesScreen}
+        options={{
+          title: "Faturas",
+          tabBarItemStyle: { display: "none" },
+          tabBarButton: () => null,
+        }}
+      />
     </Tab.Navigator>
   );
 }
 
 const themedStyles = createThemedStyles((colors) => ({
-  tabBar: {
+  desktopActions: {
+    alignItems: "flex-end",
+    backgroundColor: colors.background,
+    paddingHorizontal: layout.screenPadding,
+    paddingVertical: spacing.s6,
+  },
+  bottomBar: {
     position: "absolute",
     left: layout.tabBarSideMargin,
     right: layout.tabBarSideMargin,
     maxWidth: layout.maxContentWidth,
     marginHorizontal: "auto",
-    bottom: layout.tabBarBottomMargin,
     height: layout.tabBarHeight,
     paddingTop: 0,
     paddingBottom: 0,
@@ -118,11 +163,11 @@ const themedStyles = createThemedStyles((colors) => ({
     backgroundColor: colors.surface,
     elevation: 0,
   },
-  tabBarItem: {
-    paddingVertical: 10,
-  },
-  tabBarLabel: {
-    ...typography.tabLabel,
-    fontFamily: fontFamily.text,
+  sidebar: {
+    width: layout.sideBarWidth,
+    minWidth: layout.sideBarWidth,
+    backgroundColor: colors.surface,
+    borderRightColor: colors.border,
+    borderRightWidth: 1,
   },
 }));

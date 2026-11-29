@@ -5,11 +5,21 @@ import {
 } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 
+export type DashboardTransactions = {
+  month: string;
+  categoryId: string | null;
+  ownerId?: string;
+  installmentId?: string;
+  request: number;
+};
+
 export type TabParamList = {
   Home: undefined;
-  Transactions: undefined;
+  Categories: undefined;
+  Responsibles: undefined;
+  Transactions:
+    { create?: boolean; dashboard?: DashboardTransactions } | undefined;
   Invoices: undefined;
-  More: undefined;
   Settings: undefined;
 };
 

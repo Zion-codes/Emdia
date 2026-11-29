@@ -3,8 +3,11 @@ import { ScrollView, Switch, TouchableOpacity, View } from "react-native";
 import {
   type Category,
   type Owner,
+  type InstallmentStatus,
+  type TransactionType,
   type TransactionSortBy,
 } from "../../../database";
+import { TransactionSelect } from "./TransactionSelect";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { Text } from "../../../shared/components/Text";
 import {
@@ -21,6 +24,8 @@ import {
 } from "../../../theme/tokens";
 
 export interface TransactionFiltersValue {
+  type?: TransactionType;
+  status?: InstallmentStatus;
   categoryId?: string;
   ownerId?: string;
   includeOverdue: boolean;
@@ -103,44 +108,80 @@ function TransactionFiltersContent({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Ordenação</Text>
-          <View style={styles.chipRow}>
-            {SORT_OPTIONS.map((option) => {
-              const selected = draft.sortBy === option.value;
-              return (
-                <TouchableOpacity
-                  key={option.value}
-                  onPress={() =>
-                    setDraft((current) => ({
-                      ...current,
-                      sortBy: option.value,
-                    }))
-                  }
-                  activeOpacity={opacity.pressed}
-                  accessibilityRole="button"
-                  testID={`filter-sort-${option.value}`}
-                  style={[styles.chip, selected ? styles.chipSelected : null]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected ? styles.chipTextSelected : null,
-                    ]}
-                  >
-                    {option.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
+        <TransactionSelect
+          label="Tipo"
+          testID="filter-type"
+          options={[
+            { id: "", name: "Todos" },
+            { id: "INCOME", name: "Receitas" },
+            { id: "EXPENSE", name: "Despesas" },
+          ]}
+          value={draft.type ?? ""}
+          onChange={(id) =>
+            setDraft({
+              ...draft,
+              type: id ? (id as TransactionType) : undefined,
+            })
+          }
+        />
+        <TransactionSelect
+          label="Situação"
+          testID="filter-status"
+          options={[
+            { id: "", name: "Todas" },
+            { id: "PENDING", name: "Pendentes" },
+            { id: "PAID", name: "Pagas" },
+          ]}
+          value={draft.status ?? ""}
+          onChange={(id) =>
+            setDraft({
+              ...draft,
+              status: id ? (id as InstallmentStatus) : undefined,
+            })
+          }
+        />
+        <TransactionSelect
+          label="Ordenação"
+          testID="filter-sort"
+          options={SORT_OPTIONS.map(({ value, label }) => ({
+            id: value,
+            name: label,
+          }))}
+          value={draft.sortBy}
+          onChange={(id) =>
+            setDraft({ ...draft, sortBy: id as TransactionSortBy })
+          }
+        />
+        <TransactionSelect
+          label="Categoria"
+          testID="filter-category"
+          options={[
+            { id: "", name: "Todas" },
+            ...categories,
+            { id: "uncategorized", name: "Sem categoria" },
+          ]}
+          value={draft.categoryId ?? ""}
+          onChange={(id) => setDraft({ ...draft, categoryId: id || undefined })}
+        />
+        <TransactionSelect
+          label="Responsável"
+          testID="filter-owner"
+          options={[
+            { id: "", name: "Todos" },
+            ...owners.map((owner) => ({
+              ...owner,
+              name: owner.isSelf ? "Você" : owner.name,
+            })),
+          ]}
+          value={draft.ownerId ?? ""}
+          onChange={(id) => setDraft({ ...draft, ownerId: id || undefined })}
+        />
         <View style={styles.switchRow}>
           <Text style={styles.sectionTitle}>
             Incluir atrasadas de meses anteriores
           </Text>
           <Switch
+            accessibilityLabel="Incluir atrasadas de meses anteriores"
             value={draft.includeOverdue}
             onValueChange={(nextValue) =>
               setDraft((current) => ({
@@ -152,111 +193,6 @@ function TransactionFiltersContent({
             thumbColor={colors.surface}
             testID="filter-include-overdue-switch"
           />
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Categoria</Text>
-          <View style={styles.chipRow}>
-            <TouchableOpacity
-              onPress={() =>
-                setDraft((current) => ({ ...current, categoryId: undefined }))
-              }
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="filter-category-all"
-              style={[
-                styles.chip,
-                !draft.categoryId ? styles.chipSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  !draft.categoryId ? styles.chipTextSelected : null,
-                ]}
-              >
-                Todas
-              </Text>
-            </TouchableOpacity>
-            {categories.map((category) => {
-              const selected = draft.categoryId === category.id;
-              return (
-                <TouchableOpacity
-                  key={category.id}
-                  onPress={() =>
-                    setDraft((current) => ({
-                      ...current,
-                      categoryId: category.id,
-                    }))
-                  }
-                  activeOpacity={opacity.pressed}
-                  accessibilityRole="button"
-                  testID={`filter-category-${category.id}`}
-                  style={[styles.chip, selected ? styles.chipSelected : null]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected ? styles.chipTextSelected : null,
-                    ]}
-                  >
-                    {category.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Responsável</Text>
-          <View style={styles.chipRow}>
-            <TouchableOpacity
-              onPress={() =>
-                setDraft((current) => ({ ...current, ownerId: undefined }))
-              }
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="filter-owner-all"
-              style={[styles.chip, !draft.ownerId ? styles.chipSelected : null]}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  !draft.ownerId ? styles.chipTextSelected : null,
-                ]}
-              >
-                Todos
-              </Text>
-            </TouchableOpacity>
-            {owners.map((owner) => {
-              const selected = draft.ownerId === owner.id;
-              return (
-                <TouchableOpacity
-                  key={owner.id}
-                  onPress={() =>
-                    setDraft((current) => ({
-                      ...current,
-                      ownerId: owner.id,
-                    }))
-                  }
-                  activeOpacity={opacity.pressed}
-                  accessibilityRole="button"
-                  testID={`filter-owner-${owner.id}`}
-                  style={[styles.chip, selected ? styles.chipSelected : null]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selected ? styles.chipTextSelected : null,
-                    ]}
-                  >
-                    {owner.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
         </View>
       </ScrollView>
 
@@ -292,9 +228,6 @@ const themedStyles = createThemedStyles((colors) => ({
     gap: spacing.s16,
     paddingBottom: spacing.s6,
   },
-  section: {
-    gap: spacing.s10,
-  },
   sectionTitle: {
     ...typography.label,
     color: colors.text,
@@ -304,31 +237,6 @@ const themedStyles = createThemedStyles((colors) => ({
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.s12,
-  },
-  chipRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.s6,
-  },
-  chip: {
-    paddingHorizontal: spacing.s12,
-    paddingVertical: spacing.s6,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  chipSelected: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentMuted,
-  },
-  chipText: {
-    ...typography.meta,
-    color: colors.textMuted,
-    fontWeight: "600",
-  },
-  chipTextSelected: {
-    color: colors.accent,
   },
   footer: {
     flexDirection: "row",

@@ -1,11 +1,5 @@
 import { type JSX, useState } from "react";
 import { Switch, TextInput, TouchableOpacity, View } from "react-native";
-import { isDatabaseError } from "../../../database";
-import { exportBackupFile } from "../../../shared/backupFiles";
-import {
-  authenticateWithBiometrics,
-  type BiometricAuthResult,
-} from "../../../shared/biometrics";
 import { Icon } from "../../../shared/components/Icon";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
@@ -20,7 +14,6 @@ import {
   useAppearance,
 } from "../../../state/appearance";
 import { useAppLock } from "../../../state/appLock";
-import { useDatabase } from "../../../state/database";
 import { usePrivacy } from "../../../state/privacy";
 import { useProfile } from "../../../state/profile";
 import { avatarPalette } from "../../../theme/colors";
@@ -52,29 +45,12 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-interface BackupFeedbackState {
-  type: "success" | "error";
-  message: string;
-}
-
-function getBiometricFailureMessage(
-  authResult: Exclude<BiometricAuthResult, "authenticated">,
-  actionLabel: string
-): string {
-  if (authResult === "cancelled") {
-    return `Autenticação cancelada. ${actionLabel} abortada.`;
-  }
-  return `Falha na autenticação biométrica. ${actionLabel} abortada.`;
-}
-
 export function SettingsScreen(): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
-  const db = useDatabase();
   const { profile, updateProfile } = useProfile();
   const { preference, setPreference } = useAppearance();
   const { isHidden, toggle: togglePrivacy } = usePrivacy();
-  const appLock = useAppLock();
   const {
     isEnabled: isLockEnabled,
     isAvailable: isBiometricsAvailable,
@@ -82,17 +58,13 @@ export function SettingsScreen(): JSX.Element {
     errorMessage: lockErrorMessage,
     enable: enableLock,
     disable: disableLock,
-  } = appLock;
+  } = useAppLock();
 
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
   const [draftColor, setDraftColor] = useState(profile.avatarColor);
   const [nameError, setNameError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-  const [backupFeedback, setBackupFeedback] =
-    useState<BackupFeedbackState | null>(null);
-
   const openEditModal = (): void => {
     setDraftName(profile.name);
     setDraftColor(profile.avatarColor);
@@ -132,46 +104,6 @@ export function SettingsScreen(): JSX.Element {
       void enableLock();
     } else {
       void disableLock();
-    }
-  };
-
-  const handleExportBackup = async (): Promise<void> => {
-    if (appLock.isLocked) {
-      return;
-    }
-    setBackupFeedback(null);
-    if (isLockEnabled) {
-      const authResult = await authenticateWithBiometrics(
-        "Confirme sua identidade para exportar o backup"
-      );
-      if (authResult !== "authenticated") {
-        setBackupFeedback({
-          type: "error",
-          message: getBiometricFailureMessage(
-            authResult,
-            "Exportação de backup"
-          ),
-        });
-        return;
-      }
-    }
-
-    setIsExporting(true);
-    try {
-      const result = await exportBackupFile(db);
-      setBackupFeedback({
-        type: "success",
-        message: `Backup ${result.fileName} exportado e pronto para compartilhamento.`,
-      });
-    } catch (error) {
-      setBackupFeedback({
-        type: "error",
-        message: isDatabaseError(error)
-          ? error.message
-          : "Não foi possível exportar o backup.",
-      });
-    } finally {
-      setIsExporting(false);
     }
   };
 
@@ -244,24 +176,24 @@ export function SettingsScreen(): JSX.Element {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Privacidade</Text>
           <View style={styles.card}>
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleTextGroup}>
-                <Text style={styles.toggleTitle}>Ocultar valores</Text>
-                <Text style={styles.toggleSubtitle}>
-                  Substitui os valores monetários por marcadores na tela.
-                </Text>
-              </View>
-              <Switch
-                value={isHidden}
-                onValueChange={togglePrivacy}
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: colors.accent,
-                }}
-                thumbColor={colors.surface}
-                testID="privacy-toggle"
+            <TouchableOpacity
+              onPress={togglePrivacy}
+              activeOpacity={opacity.pressed}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isHidden ? "Revelar valores" : "Ocultar valores"
+              }
+              style={styles.privacyButton}
+              testID="privacy-toggle"
+            >
+              <Text style={styles.toggleTitle}>
+                {isHidden ? "Revelar valores" : "Ocultar valores"}
+              </Text>
+              <Icon
+                name={isHidden ? "eye-off-outline" : "eye-outline"}
+                color={colors.accent}
               />
-            </View>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -300,51 +232,6 @@ export function SettingsScreen(): JSX.Element {
             {lockErrorMessage ? (
               <Text style={styles.errorText} testID="biometric-lock-error">
                 {lockErrorMessage}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Dados e backup</Text>
-          <View style={styles.card}>
-            <Text style={styles.helperText} testID="backup-security-notice">
-              O arquivo de backup contém seus dados financeiros locais e não é
-              criptografado. Guarde-o em local seguro.
-            </Text>
-
-            <TouchableOpacity
-              onPress={() => {
-                void handleExportBackup();
-              }}
-              disabled={isExporting}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="export-backup-button"
-              style={[
-                styles.primaryButton,
-                isExporting ? styles.disabled : undefined,
-              ]}
-            >
-              <Text style={styles.primaryButtonText}>
-                {isExporting ? "Exportando..." : "Exportar backup"}
-              </Text>
-            </TouchableOpacity>
-
-            {backupFeedback ? (
-              <Text
-                style={
-                  backupFeedback.type === "error"
-                    ? styles.errorText
-                    : styles.successText
-                }
-                testID={
-                  backupFeedback.type === "error"
-                    ? "backup-error-message"
-                    : "backup-success-message"
-                }
-              >
-                {backupFeedback.message}
               </Text>
             ) : null}
           </View>
@@ -527,6 +414,12 @@ const themedStyles = createThemedStyles((colors) => ({
   segmentLabelSelected: {
     color: colors.textOnPrimary,
   },
+  privacyButton: {
+    minHeight: controlHeight.target,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
   toggleRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -552,10 +445,6 @@ const themedStyles = createThemedStyles((colors) => ({
   errorText: {
     ...typography.meta,
     color: colors.danger,
-  },
-  successText: {
-    ...typography.meta,
-    color: colors.success,
   },
   modalBody: {
     gap: spacing.s16,

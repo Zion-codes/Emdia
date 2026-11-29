@@ -1179,7 +1179,9 @@ export async function listTransactions(
   const sharedWhereClauses: string[] = ["t.deleted_at IS NULL"];
   const sharedWhereParams: (string | number)[] = [];
 
-  if (filter.categoryId !== undefined) {
+  if (filter.categoryId === "uncategorized") {
+    sharedWhereClauses.push("t.category_id IS NULL");
+  } else if (filter.categoryId !== undefined) {
     sharedWhereClauses.push("t.category_id = ?");
     sharedWhereParams.push(filter.categoryId);
   }

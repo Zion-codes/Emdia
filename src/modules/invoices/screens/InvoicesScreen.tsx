@@ -19,7 +19,7 @@ import {
 } from "../../../shared/theme";
 import { toMonthKey } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
-import { useMoney } from "../../../state/privacy";
+import { useMoney, usePrivacy } from "../../../state/privacy";
 import {
   controlHeight,
   opacity,
@@ -37,11 +37,20 @@ import {
   type InvoiceBadgeTone,
 } from "../utils/invoiceHelpers";
 
+function getInvoiceMonthStatus(
+  totalAmount: number,
+  pendingAmount: number
+): string {
+  if (totalAmount === 0) return "Nada lançado neste mês";
+  return pendingAmount > 0 ? "Em aberto" : "Fatura paga";
+}
+
 export function InvoicesScreen(): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
   const formatMoney = useMoney();
+  const { isHidden } = usePrivacy();
   const queryClient = useQueryClient();
 
   const [month, setMonth] = useState<string>(() => toMonthKey(new Date()));
@@ -141,7 +150,10 @@ export function InvoicesScreen(): JSX.Element {
       invoice.usedLimit
     );
     const isOverLimit = invoice.availableLimit < 0;
-    const summary = summaryQuery.data;
+    const summary = summaryQuery.isSuccess ? summaryQuery.data : undefined;
+
+    const totalAmount = summary?.totalAmount ?? invoice.monthTotal;
+    const pendingAmount = summary?.pendingAmount ?? invoice.monthPending;
 
     return (
       <View style={styles.detailsContainer}>
@@ -182,6 +194,57 @@ export function InvoicesScreen(): JSX.Element {
             </TouchableOpacity>
           </View>
 
+          <View style={styles.monthAmountGroup}>
+            <Text style={styles.metricLabel}>Fatura do mês</Text>
+            <Text style={styles.monthAmount} testID="invoice-month-pending">
+              {formatMoney(pendingAmount)}
+            </Text>
+          </View>
+          <View style={styles.limitRow}>
+            <View style={styles.limitMetric}>
+              <Text style={styles.metricLabel}>Pago</Text>
+              <Text style={[styles.metricValue, styles.metricSuccess]}>
+                {formatMoney(summary?.paidAmount ?? invoice.monthPaid)}
+              </Text>
+            </View>
+            <View style={styles.limitMetric}>
+              <Text style={styles.metricLabel}>Total lançado</Text>
+              <Text style={styles.metricValue}>{formatMoney(totalAmount)}</Text>
+            </View>
+          </View>
+
+          {summary && summary.overdueCount > 0 ? (
+            <View style={styles.overdueBanner} testID="invoice-overdue-banner">
+              <Icon
+                name="alert-circle-outline"
+                size={16}
+                color={colors.danger}
+              />
+              <Text style={styles.overdueBannerText}>
+                {summary.overdueCount}{" "}
+                {summary.overdueCount === 1
+                  ? "parcela vencida"
+                  : "parcelas vencidas"}
+              </Text>
+            </View>
+          ) : (
+            <Text style={styles.metricLabel}>
+              {getInvoiceMonthStatus(totalAmount, pendingAmount)}
+            </Text>
+          )}
+
+          {summary && summary.pendingAmount > 0 ? (
+            <TouchableOpacity
+              onPress={() => setPaymentModalVisible(true)}
+              activeOpacity={opacity.pressed}
+              accessibilityRole="button"
+              testID="invoice-pay-button"
+              style={styles.payButton}
+            >
+              <Text style={styles.payButtonText}>Pagar fatura</Text>
+            </TouchableOpacity>
+          ) : null}
+
           <View style={styles.limitSection}>
             <View style={styles.limitRow}>
               <View style={styles.limitMetric}>
@@ -201,7 +264,7 @@ export function InvoicesScreen(): JSX.Element {
                 <Text
                   style={[
                     styles.metricValue,
-                    isOverLimit && styles.metricDanger,
+                    !isHidden && isOverLimit && styles.metricDanger,
                   ]}
                   testID="invoice-available-limit"
                 >
@@ -210,21 +273,23 @@ export function InvoicesScreen(): JSX.Element {
               </View>
             </View>
 
-            <View style={styles.progressTrack}>
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    width: `${usagePercent}%`,
-                    backgroundColor: isOverLimit
-                      ? colors.danger
-                      : colors.accent,
-                  },
-                ]}
-                testID="invoice-limit-progress"
-              />
-            </View>
-            {isOverLimit ? (
+            {!isHidden && (
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${usagePercent}%`,
+                      backgroundColor: isOverLimit
+                        ? colors.danger
+                        : colors.accent,
+                    },
+                  ]}
+                  testID="invoice-limit-progress"
+                />
+              </View>
+            )}
+            {!isHidden && isOverLimit ? (
               <Text style={styles.overLimitText} testID="invoice-over-limit">
                 Limite excedido
               </Text>
@@ -233,11 +298,11 @@ export function InvoicesScreen(): JSX.Element {
         </View>
 
         <View style={styles.detailCard}>
-          <Text style={styles.sectionTitle}>Fatura do mês</Text>
+          <Text style={styles.sectionTitle}>Lançamentos</Text>
 
           {summaryQuery.isPending ? (
             <Text style={styles.helperText} testID="invoice-summary-loading">
-              Carregando fatura do mês...
+              Carregando lançamentos...
             </Text>
           ) : summaryQuery.isError || !summary ? (
             <View style={styles.inlineErrorBox} testID="invoice-summary-error">
@@ -257,75 +322,20 @@ export function InvoicesScreen(): JSX.Element {
               </TouchableOpacity>
             </View>
           ) : (
-            <>
-              <View style={styles.limitRow}>
-                <View style={styles.limitMetric}>
-                  <Text style={styles.metricLabel}>Total</Text>
-                  <Text style={styles.metricValue}>
-                    {formatMoney(summary.totalAmount)}
-                  </Text>
-                </View>
-                <View style={styles.limitMetric}>
-                  <Text style={styles.metricLabel}>Pago</Text>
-                  <Text style={[styles.metricValue, styles.metricSuccess]}>
-                    {formatMoney(summary.paidAmount)}
-                  </Text>
-                </View>
-                <View style={styles.limitMetric}>
-                  <Text style={styles.metricLabel}>Restante</Text>
-                  <Text style={styles.metricValue}>
-                    {formatMoney(summary.pendingAmount)}
-                  </Text>
-                </View>
-              </View>
-
-              {summary.overdueCount > 0 ? (
-                <View
-                  style={styles.overdueBanner}
-                  testID="invoice-overdue-banner"
+            <View style={styles.installmentsSection}>
+              {summary.installments.length === 0 ? (
+                <Text
+                  style={styles.helperText}
+                  testID="invoice-installments-empty"
                 >
-                  <Icon
-                    name="alert-circle-outline"
-                    size={16}
-                    color={colors.danger}
-                  />
-                  <Text style={styles.overdueBannerText}>
-                    {summary.overdueCount}{" "}
-                    {summary.overdueCount === 1
-                      ? "parcela vencida"
-                      : "parcelas vencidas"}
-                  </Text>
+                  Nenhum lançamento nesta fatura para este mês.
+                </Text>
+              ) : (
+                <View style={styles.installmentsList}>
+                  {summary.installments.map(renderInstallmentItem)}
                 </View>
-              ) : null}
-
-              {summary.pendingAmount > 0 ? (
-                <TouchableOpacity
-                  onPress={() => setPaymentModalVisible(true)}
-                  activeOpacity={opacity.pressed}
-                  accessibilityRole="button"
-                  testID="invoice-pay-button"
-                  style={styles.payButton}
-                >
-                  <Text style={styles.payButtonText}>Pagar fatura</Text>
-                </TouchableOpacity>
-              ) : null}
-
-              <View style={styles.installmentsSection}>
-                <Text style={styles.subsectionTitle}>Lançamentos</Text>
-                {summary.installments.length === 0 ? (
-                  <Text
-                    style={styles.helperText}
-                    testID="invoice-installments-empty"
-                  >
-                    Nenhum lançamento nesta fatura para este mês.
-                  </Text>
-                ) : (
-                  <View style={styles.installmentsList}>
-                    {summary.installments.map(renderInstallmentItem)}
-                  </View>
-                )}
-              </View>
-            </>
+              )}
+            </View>
           )}
         </View>
       </View>
@@ -435,6 +445,7 @@ export function InvoicesScreen(): JSX.Element {
                     onPress={() => setSelectedInvoiceId(item.id)}
                     activeOpacity={opacity.pressed}
                     accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     testID={`invoice-card-${item.id}`}
                     style={[
                       styles.cardChip,
@@ -463,7 +474,7 @@ export function InvoicesScreen(): JSX.Element {
                       Vence dia {item.dueDay}
                     </Text>
                     <Text style={styles.cardChipAmount}>
-                      {formatMoney(item.monthTotal)}
+                      {formatMoney(item.monthPending)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -663,15 +674,28 @@ const themedStyles = createThemedStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.background,
   },
+  monthAmountGroup: {
+    gap: spacing.s4,
+  },
+  monthAmount: {
+    fontVariant: ["tabular-nums"],
+    ...typography.headline,
+    color: colors.text,
+  },
   limitSection: {
+    paddingTop: spacing.s12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
     gap: spacing.s10,
   },
   limitRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     gap: spacing.s10,
   },
   limitMetric: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 80,
     gap: spacing.s4,
   },
   metricLabel: {
@@ -739,10 +763,6 @@ const themedStyles = createThemedStyles((colors) => ({
   },
   installmentsSection: {
     gap: spacing.s10,
-  },
-  subsectionTitle: {
-    ...typography.label,
-    color: colors.text,
   },
   installmentsList: {
     gap: spacing.s10,

@@ -1,5 +1,5 @@
 export const fontFamily = {
-  text: undefined as string | undefined,
+  text: "Manrope",
   mono: "monospace",
 } as const;
 
@@ -22,13 +22,48 @@ export const spacing = {
 } as const;
 
 export const typography = {
-  headline: { fontSize: 28, lineHeight: 34, fontWeight: "700" },
-  title: { fontSize: 20, lineHeight: 26, fontWeight: "700" },
-  body: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
-  label: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
-  meta: { fontSize: 12, lineHeight: 16, fontWeight: "400" },
-  button: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
-  tabLabel: { fontSize: 12, lineHeight: 16, fontWeight: "600" },
+  headline: {
+    fontFamily: fontFamily.text,
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: "700",
+  },
+  title: {
+    fontFamily: fontFamily.text,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: "700",
+  },
+  body: {
+    fontFamily: fontFamily.text,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "400",
+  },
+  label: {
+    fontFamily: fontFamily.text,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  meta: {
+    fontFamily: fontFamily.text,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "400",
+  },
+  button: {
+    fontFamily: fontFamily.text,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: "600",
+  },
+  tabLabel: {
+    fontFamily: fontFamily.text,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "600",
+  },
 } as const;
 
 export const opacity = {

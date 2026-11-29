@@ -1,0 +1,146 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { listCategories } from "../../../database/repositories/categories";
+import * as categories from "../../../database/repositories/categories";
+import { DatabaseError } from "../../../database/errors";
+import { useDatabase } from "../../../state/database";
+import { CategoriesScreen } from "./CategoriesScreen";
+
+const fs = jest.requireActual<{
+  mkdtempSync(prefix: string): string;
+  rmSync(path: string, options: { recursive: boolean; force: boolean }): void;
+}>("node:fs");
+
+jest.mock("../../../state/database", () => ({ useDatabase: jest.fn() }));
+jest.mock("../../../state/privacy", () => ({
+  useMoney: () => () => "R$ ••••",
+}));
+
+function openScreen() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <CategoriesScreen />
+    </QueryClientProvider>
+  );
+}
+
+async function press(label: string) {
+  await fireEvent.press(await screen.findByRole("button", { name: label }));
+}
+
+it("retries loading, prevents duplicate writes and preserves input across failed saves", async () => {
+  const db = await createTestDatabase();
+  try {
+    jest.mocked(useDatabase).mockReturnValue(db);
+    jest
+      .spyOn(categories, "listCategories")
+      .mockRejectedValueOnce(new Error("read"));
+    let fail!: (error: Error) => void;
+    const pending = new Promise<categories.Category>((_, reject) => {
+      fail = reject;
+    });
+    const save = jest
+      .spyOn(categories, "createCategory")
+      .mockReturnValueOnce(pending)
+      .mockRejectedValueOnce(
+        new DatabaseError("CONFLICT", "Categoria em conflito.")
+      );
+    await openScreen();
+    await press("Tentar novamente");
+    expect(
+      await screen.findByText("Nenhuma categoria cadastrada.")
+    ).toBeTruthy();
+    await press("Nova categoria");
+    await fireEvent.changeText(
+      screen.getByLabelText("Nome da categoria"),
+      "Saúde"
+    );
+    const button = screen.getByRole("button", { name: "Salvar" });
+    await act(async () => {
+      await Promise.all([fireEvent.press(button), fireEvent.press(button)]);
+    });
+    await press("Fechar");
+    expect(screen.getByLabelText("Nome da categoria")).toHaveDisplayValue(
+      "Saúde"
+    );
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error("write")));
+    expect(
+      await screen.findByText(
+        "Não foi possível concluir a operação. Tente novamente."
+      )
+    ).toBeTruthy();
+    await press("Salvar");
+    expect(await screen.findByText("Categoria em conflito.")).toBeTruthy();
+    await press("Salvar");
+    expect(await screen.findByText("Saúde")).toBeTruthy();
+  } finally {
+    jest.restoreAllMocks();
+    await db.closeAsync();
+  }
+});
+
+it("persists a category and its budget across SQLite connections and requires confirmation to delete", async () => {
+  const directory = fs.mkdtempSync(".categories-test-");
+  const path = `${directory}/local.sqlite`;
+  let db = await createTestDatabase(path);
+  try {
+    jest.mocked(useDatabase).mockReturnValue(db);
+    const first = await openScreen();
+    expect(
+      await screen.findByText("Nenhuma categoria cadastrada.")
+    ).toBeTruthy();
+    await press("Nova categoria");
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await fireEvent.changeText(
+      screen.getByLabelText("Nome da categoria"),
+      " Saúde "
+    );
+    await press("Salvar");
+    await press("Editar Saúde");
+    await fireEvent.changeText(
+      screen.getByLabelText("Nome da categoria"),
+      "Farmácia"
+    );
+    const input = screen.getByLabelText("Orçamento mensal");
+    await fireEvent.changeText(input, "-2");
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await fireEvent.changeText(input, "1.234,56");
+    await press("Salvar");
+    expect(await screen.findByText("Orçamento mensal · R$ ••••")).toBeTruthy();
+    await first.unmount();
+    await db.closeAsync();
+    db = await createTestDatabase(path);
+    jest.mocked(useDatabase).mockReturnValue(db);
+    await openScreen();
+    await press("Editar Farmácia");
+    expect(screen.getByLabelText("Orçamento mensal")).toHaveDisplayValue(
+      "1234,56"
+    );
+    await fireEvent.changeText(screen.getByLabelText("Orçamento mensal"), "");
+    await press("Salvar");
+    expect(await screen.findByText("Sem orçamento")).toBeTruthy();
+    await press("Excluir Farmácia");
+    await press("Cancelar");
+    expect(await listCategories(db)).toHaveLength(1);
+    await press("Excluir Farmácia");
+    await press("Confirmar exclusão");
+    await waitFor(() =>
+      expect(screen.getByText("Nenhuma categoria cadastrada.")).toBeTruthy()
+    );
+    expect(await listCategories(db)).toHaveLength(0);
+  } finally {
+    await db.closeAsync();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

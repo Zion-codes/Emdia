@@ -18,7 +18,7 @@ import { HomeBills } from "./HomeBills";
 
 jest.mock("../../../state/database", () => ({ useDatabase: jest.fn() }));
 
-it("shows the four earliest pending bills, excludes projected bills and records a local payment", async () => {
+it("shows the four earliest pending bills, opens projected bills without offering payment and records a local payment", async () => {
   const db = await createTestDatabase();
   try {
     jest.mocked(useDatabase).mockReturnValue(db);
@@ -57,6 +57,11 @@ it("shows the four earliest pending bills, excludes projected bills and records 
       installmentId: id,
       ...changes,
     });
+    const projected = extra("projeção", {
+      isProjected: true,
+      recurrence: true,
+      dueDate: "2026-11-26",
+    });
     await view.rerender(
       renderBills([
         extra("dezembro", { dueDate: "2026-11-30", isOverdue: false }),
@@ -69,17 +74,20 @@ it("shows the four earliest pending bills, excludes projected bills and records 
         }),
         extra("assinatura", { recurrence: true }),
         extra("corrente", { isOverdue: false }),
-        extra("projeção", { isProjected: true }),
+        projected,
         extra("paga", { status: "PAID" }),
         extra("receita", { type: "INCOME" }),
       ])
     );
     expect(screen.getByText("3 atrasadas")).toBeTruthy();
-    expect(screen.queryByText("projeção")).toBeNull();
+    expect(screen.getByText(/Projetada · 26 de nov/)).toBeTruthy();
+    expect(screen.queryByLabelText("Quitar projeção")).toBeNull();
+    await fireEvent.press(screen.getByText("projeção"));
+    expect(onOpen).toHaveBeenCalledWith(projected);
     expect(screen.queryByText("dezembro")).toBeNull();
     expect(screen.getByText(/2\/3 · 28 de nov/)).toBeTruthy();
     expect(screen.getByText(/Recorrente · 28 de nov/)).toBeTruthy();
-    await fireEvent.press(screen.getByText("Ver mais 1 em Transações"));
+    await fireEvent.press(screen.getByText("Ver mais 2 em Transações"));
     expect(onOpen).toHaveBeenCalledWith();
     await fireEvent.press(screen.getByText("Mercado"));
     expect(onOpen).toHaveBeenCalledWith(bill);

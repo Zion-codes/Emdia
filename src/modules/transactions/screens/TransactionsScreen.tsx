@@ -63,10 +63,12 @@ export function TransactionsScreen({
   dashboard,
   creatingFromMenu = false,
   onCloseCreate,
+  onOpenPurchase,
 }: {
   dashboard?: DashboardTransactions;
   creatingFromMenu?: boolean;
   onCloseCreate?: () => void;
+  onOpenPurchase?: (transactionId: string) => void;
 }): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
@@ -544,6 +546,13 @@ export function TransactionsScreen({
         item={selectedItem}
         onClose={closeActions}
         onPay={handleOpenPay}
+        onOpenPurchase={
+          onOpenPurchase &&
+          ((item) => {
+            closeActions();
+            onOpenPurchase(item.transactionId);
+          })
+        }
         onRevert={handleOpenRevert}
         onEdit={handleOpenEdit}
         onMutated={invalidateAll}

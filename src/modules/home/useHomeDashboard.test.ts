@@ -45,6 +45,13 @@ it("keeps filters, monthly charts and bills scoped to the local profile", async 
     await create("Antiga", 32, food.id, owner.id, "2025-11-10");
     await create("Mês anterior", 18, food.id, owner.id, "2026-10-10");
     await create("Outro gasto anterior", 27, undefined, owner.id, "2026-10-11");
+    await createTransaction(db, {
+      name: "Salário",
+      type: "INCOME",
+      amount: 130,
+      ownerId: owner.id,
+      dueDate: "2026-11-01",
+    });
     const all = await loadHomeDashboard(db, "2026-11", null);
     expect(all.summary.totals.expenseTotal).toBe(100);
     expect(all.months).toContain("2025-11");

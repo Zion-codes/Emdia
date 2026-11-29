@@ -1,3 +1,4 @@
+import { NavigationContainer } from "@react-navigation/native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -56,7 +57,9 @@ async function renderSettingsWithRealProviders(showFinances = false): Promise<{
                   <SettingsScreen />
                   {showFinances && (
                     <>
-                      <HomeScreen />
+                      <NavigationContainer>
+                        <HomeScreen />
+                      </NavigationContainer>
                       <TransactionsScreen />
                       <InvoicesScreen />
                     </>
@@ -148,7 +151,9 @@ describe("SettingsScreen integration with real in-memory SQLite", () => {
     }
     await expectAmountsVisible();
     await fireEvent.press(
-      screen.getByRole("button", { name: "Ocultar valores" })
+      within(screen.getByTestId("settings-screen")).getByRole("button", {
+        name: "Ocultar valores",
+      })
     );
     for (const id of screens) {
       const view = within(screen.getByTestId(id));

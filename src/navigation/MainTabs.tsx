@@ -1,6 +1,10 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { type NavigationHelpers } from "@react-navigation/native";
 import { type JSX } from "react";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { CategoriesScreen } from "../modules/categories/screens/CategoriesScreen";
 import { HomeScreen } from "../modules/home/screens/HomeScreen";
 import { InvoicesScreen } from "../modules/invoices/screens/InvoicesScreen";
@@ -15,7 +19,7 @@ import {
 } from "../shared/theme";
 import { useIsWide } from "../theme/breakpoints";
 import { layout } from "../theme/layout";
-import { typography } from "../theme/tokens";
+import { spacing, typography } from "../theme/tokens";
 import { ActionMenuButton } from "./ActionMenuButton";
 import { type TabParamList } from "./types";
 
@@ -34,17 +38,42 @@ export default function MainTabs(): JSX.Element {
   const insets = useSafeAreaInsets();
   const wide = useIsWide();
 
+  const renderActionMenu = (
+    navigation: Pick<NavigationHelpers<TabParamList>, "navigate">
+  ) => (
+    <ActionMenuButton
+      wide={wide}
+      onSelect={(action) => {
+        if (action === "invoices") navigation.navigate("Invoices");
+        else
+          navigation.navigate("Transactions", {
+            create: action === "create",
+            dashboard: undefined,
+          });
+      }}
+    />
+  );
+
   return (
     <Tab.Navigator
       backBehavior="history"
       screenOptions={({ route }) => {
         const icons = tabIcons[route.name];
         return {
-          headerShown: false,
+          headerShown: wide && route.name !== "Home",
+          header: ({ navigation }) => (
+            <SafeAreaView
+              edges={["top", "right"]}
+              style={styles.desktopActions}
+            >
+              {renderActionMenu(navigation)}
+            </SafeAreaView>
+          ),
           tabBarPosition: wide ? "left" : "bottom",
           tabBarHideOnKeyboard: !wide,
           tabBarLabelPosition: wide ? "beside-icon" : "below-icon",
           tabBarActiveTintColor: colors.accent,
+          tabBarActiveBackgroundColor: wide ? colors.accentMuted : undefined,
           tabBarInactiveTintColor: colors.textMuted,
           tabBarStyle: wide
             ? styles.sidebar
@@ -58,11 +87,13 @@ export default function MainTabs(): JSX.Element {
         };
       }}
     >
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{ title: "Início" }}
-      />
+      <Tab.Screen name="Home" options={{ title: "Início" }}>
+        {({ navigation }) => (
+          <HomeScreen
+            desktopAction={wide ? renderActionMenu(navigation) : undefined}
+          />
+        )}
+      </Tab.Screen>
       <Tab.Screen
         name="Categories"
         component={CategoriesScreen}
@@ -72,24 +103,14 @@ export default function MainTabs(): JSX.Element {
         name="Transactions"
         options={({ navigation }) => ({
           title: "Transações",
-          tabBarButton: () => (
-            <ActionMenuButton
-              wide={wide}
-              onSelect={(action) => {
-                if (action === "invoices") {
-                  navigation.navigate("Invoices");
-                } else {
-                  navigation.navigate("Transactions", {
-                    create: action === "create",
-                  });
-                }
-              }}
-            />
-          ),
+          tabBarItemStyle: wide ? { display: "none" } : undefined,
+          tabBarButton: () => (wide ? null : renderActionMenu(navigation)),
         })}
       >
         {({ route, navigation }) => (
           <TransactionsScreen
+            key={route.params?.dashboard?.request ?? "menu"}
+            dashboard={route.params?.dashboard}
             creatingFromMenu={route.params?.create}
             onCloseCreate={() => navigation.setParams({ create: false })}
           />
@@ -119,6 +140,12 @@ export default function MainTabs(): JSX.Element {
 }
 
 const themedStyles = createThemedStyles((colors) => ({
+  desktopActions: {
+    alignItems: "flex-end",
+    backgroundColor: colors.background,
+    paddingHorizontal: layout.screenPadding,
+    paddingVertical: spacing.s6,
+  },
   bottomBar: {
     position: "absolute",
     left: layout.tabBarSideMargin,
@@ -138,6 +165,7 @@ const themedStyles = createThemedStyles((colors) => ({
   },
   sidebar: {
     width: layout.sideBarWidth,
+    minWidth: layout.sideBarWidth,
     backgroundColor: colors.surface,
     borderRightColor: colors.border,
     borderRightWidth: 1,

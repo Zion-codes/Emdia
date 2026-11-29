@@ -155,7 +155,11 @@ function TransactionFiltersContent({
         <TransactionSelect
           label="Categoria"
           testID="filter-category"
-          options={[{ id: "", name: "Todas" }, ...categories]}
+          options={[
+            { id: "", name: "Todas" },
+            ...categories,
+            { id: "uncategorized", name: "Sem categoria" },
+          ]}
           value={draft.categoryId ?? ""}
           onChange={(id) => setDraft({ ...draft, categoryId: id || undefined })}
         />

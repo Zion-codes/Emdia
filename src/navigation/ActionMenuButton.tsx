@@ -39,13 +39,16 @@ export function ActionMenuButton({
   }
 
   return (
-    <View style={styles.slot}>
+    <View
+      testID={wide ? "desktop-actions" : undefined}
+      style={wide ? styles.desktopSlot : styles.slot}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Abrir menu de ações"
         accessibilityState={{ expanded: visible }}
         onPress={() => setVisible(true)}
-        style={[styles.button, !wide && styles.raised]}
+        style={[styles.button, wide ? styles.desktopButton : styles.raised]}
       >
         <Icon name="add" size={28} color={colors.textOnPrimary} />
       </Pressable>
@@ -84,6 +87,8 @@ const themedStyles = createThemedStyles((colors) => ({
     minHeight: actionDiameter,
     flexGrow: 1,
   },
+  desktopSlot: { alignItems: "center", justifyContent: "center" },
+  desktopButton: { width: 46, height: 46, borderRadius: 23 },
   button: {
     alignItems: "center",
     justifyContent: "center",

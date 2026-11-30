@@ -82,7 +82,19 @@ export default function MainTabs({
           tabBarStyle: wide
             ? styles.sidebar
             : [styles.bottomBar, { bottom: insets.bottom }],
-          tabBarLabelStyle: typography.tabLabel,
+          tabBarLabelStyle: wide ? typography.tabLabel : styles.mobileLabel,
+          tabBarItemStyle: wide
+            ? undefined
+            : {
+                flex:
+                  route.name === "Settings"
+                    ? 1.4
+                    : route.name === "Responsibles"
+                      ? 1.38
+                      : route.name === "Categories"
+                        ? 1.08
+                        : 0.67,
+              },
           tabBarIcon: icons
             ? ({ focused, color, size }) => (
                 <Icon name={icons[focused ? 1 : 0]} color={color} size={size} />
@@ -107,7 +119,7 @@ export default function MainTabs({
         name="Transactions"
         options={({ navigation }) => ({
           title: "Transações",
-          tabBarItemStyle: wide ? { display: "none" } : undefined,
+          tabBarItemStyle: wide ? { display: "none" } : { flexBasis: 56, minWidth: 56, maxWidth: 56 },
           tabBarButton: () => (wide ? null : renderActionMenu(navigation)),
         })}
       >
@@ -161,6 +173,12 @@ const themedStyles = createThemedStyles((colors) => ({
     backgroundColor: colors.background,
     paddingHorizontal: layout.screenPadding,
     paddingVertical: spacing.s6,
+  },
+  mobileLabel: {
+    ...typography.tabLabel,
+    fontSize: 11,
+    paddingHorizontal: 0,
+    marginHorizontal: 0,
   },
   bottomBar: {
     position: "absolute",

@@ -46,7 +46,7 @@ describe("App", () => {
       })
     );
     expect(await screen.findByTestId("transaction-form-modal")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Cancelar"));
+    await fireEvent.press(screen.getByRole("button", { name: "Fechar" }));
     await openMenu();
     await fireEvent.press(screen.getByRole("button", { name: "Faturas" }));
     await waitFor(() => {
@@ -117,7 +117,7 @@ describe("App", () => {
         screen.getByRole("button", { name: "Novo lançamento" })
       );
       expect(await screen.findByTestId("transaction-form-modal")).toBeTruthy();
-      await fireEvent.press(screen.getByText("Cancelar"));
+      await fireEvent.press(screen.getByRole("button", { name: "Fechar" }));
       dimensions.mockRestore();
       spy.mockRestore();
     }

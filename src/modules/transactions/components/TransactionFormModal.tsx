@@ -20,6 +20,7 @@ import {
   updateTransaction,
 } from "../../../database";
 import { DateField } from "../../../shared/components/DateField";
+import { Icon } from "../../../shared/components/Icon";
 import { TransactionSelect } from "./TransactionSelect";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { Text } from "../../../shared/components/Text";
@@ -67,7 +68,7 @@ export function TransactionFormModal({
     <ModalSheet
       visible={visible}
       onClose={onClose}
-      title={editingItem ? "Editar lançamento" : "Novo lançamento"}
+      title={editingItem ? "Editar lançamento" : undefined}
       testID="transaction-form-modal"
     >
       {visible ? (
@@ -132,6 +133,7 @@ function TransactionFormContent({
   const [duplicateConflict, setDuplicateConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [step, setStep] = useState(1);
   const isEditing = editingItem !== null;
 
   const parsedInstallments = Number(installmentsInput.trim() || "0");
@@ -141,6 +143,11 @@ function TransactionFormContent({
     parsedInstallments > 1 &&
     parsedInstallments <= 360;
 
+  const amountLabel = recurrence
+    ? "Valor mensal"
+    : isInstallmentsMultiple && amountMode === "per_installment"
+      ? "Valor de cada parcela"
+      : "Valor total";
   const parsedAmount = parseAmount(amountInput);
   const preview = getInstallmentPreview({
     amount: parsedAmount,
@@ -162,6 +169,48 @@ function TransactionFormContent({
     setRecurrence(nextValue);
   };
 
+  function validateAmount(): string | null {
+    const amountCents = Number.isFinite(parsedAmount)
+      ? Math.round((parsedAmount + Number.EPSILON) * 100)
+      : 0;
+    if (
+      !Number.isFinite(parsedAmount) ||
+      amountCents <= 0 ||
+      !Number.isSafeInteger(amountCents)
+    ) {
+      return "Informe um valor válido maior que zero.";
+    }
+
+    if (
+      !Number.isInteger(parsedInstallments) ||
+      parsedInstallments < 1 ||
+      parsedInstallments > 360
+    ) {
+      return "Informe entre 1 e 360 parcelas.";
+    }
+    return null;
+  }
+
+  function changeStep(next: number) {
+    setErrorMessage(null);
+    setDuplicateConflict(false);
+    setStep(next);
+  }
+
+  function advance() {
+    const error =
+      step === 1
+        ? !name.trim()
+          ? "Informe o nome do lançamento."
+          : null
+        : validateAmount();
+    if (error) {
+      setErrorMessage(error);
+      return;
+    }
+    changeStep(step + 1);
+  }
+
   const submitForm = async (allowDuplicate: boolean): Promise<void> => {
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -172,29 +221,6 @@ function TransactionFormContent({
     if (!ownerId) {
       setErrorMessage("Selecione um responsável.");
       return;
-    }
-
-    if (!isEditing) {
-      const amountCents = Number.isFinite(parsedAmount)
-        ? Math.round((parsedAmount + Number.EPSILON) * 100)
-        : 0;
-      if (
-        !Number.isFinite(parsedAmount) ||
-        amountCents <= 0 ||
-        !Number.isSafeInteger(amountCents)
-      ) {
-        setErrorMessage("Informe um valor válido maior que zero.");
-        return;
-      }
-
-      if (
-        !Number.isInteger(parsedInstallments) ||
-        parsedInstallments < 1 ||
-        parsedInstallments > 360
-      ) {
-        setErrorMessage("Informe entre 1 e 360 parcelas.");
-        return;
-      }
     }
 
     setErrorMessage(null);
@@ -249,106 +275,149 @@ function TransactionFormContent({
 
   return (
     <>
+      {!isEditing && (
+        <>
+          <View style={styles.wizardHeader}>
+            <View style={styles.heading}>
+              <Text style={styles.stepCounter}>Passo {step} de 3</Text>
+              <Text accessibilityRole="header" style={styles.stepTitle}>
+                {
+                  ["Dados da transação", "Valor e prazo", "Classificação"][
+                    step - 1
+                  ]
+                }
+              </Text>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Fechar"
+              onPress={onClose}
+              style={styles.close}
+            >
+              <Icon name="close" size={24} color={colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.progress}>
+            {[1, 2, 3].map((index) => (
+              <View
+                key={index}
+                style={[styles.bar, index <= step && styles.activeBar]}
+              />
+            ))}
+          </View>
+        </>
+      )}
       <ScrollView
+        key={step}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Tipo</Text>
-          <View style={styles.row}>
-            <TouchableOpacity
-              onPress={() => setType("EXPENSE")}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="tx-form-type-expense"
-              style={[
-                styles.segmentButton,
-                type === "EXPENSE" ? styles.segmentSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.segmentText,
-                  type === "EXPENSE" ? styles.segmentTextSelected : null,
-                ]}
-              >
-                Despesa
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setType("INCOME")}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="tx-form-type-income"
-              style={[
-                styles.segmentButton,
-                type === "INCOME" ? styles.segmentSelected : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.segmentText,
-                  type === "INCOME" ? styles.segmentTextSelected : null,
-                ]}
-              >
-                Receita
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Nome</Text>
-          <TextInput
-            value={name}
-            onChangeText={(value) => {
-              setName(value);
-              setDuplicateConflict(false);
-            }}
-            placeholder="Ex: Supermercado, Salário"
-            placeholderTextColor={colors.placeholder}
-            maxLength={120}
-            testID="tx-form-name-input"
-            style={styles.input}
-          />
-        </View>
-
-        {!isEditing ? (
+        {(isEditing || step === 1) && (
           <>
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Valor (R$)</Text>
+              <Text style={styles.label}>Nome</Text>
               <TextInput
-                secureTextEntry={isHidden}
-                value={amountInput}
+                value={name}
                 onChangeText={(value) => {
-                  setAmountInput(value);
+                  setName(value);
                   setDuplicateConflict(false);
                 }}
-                placeholder="0,00"
+                placeholder="Ex: Supermercado, Salário"
                 placeholderTextColor={colors.placeholder}
-                keyboardType="decimal-pad"
-                testID="tx-form-amount-input"
+                maxLength={120}
+                accessibilityLabel="Nome"
+                testID="tx-form-name-input"
                 style={styles.input}
               />
             </View>
 
-            <DateField
-              label="Vencimento"
-              value={dueDate}
-              onChange={setDueDate}
-              testID="tx-form-due-date"
-            />
-
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Parcelas (1 a 360)</Text>
+              <Text style={styles.label}>Tipo</Text>
+              <View style={styles.row}>
+                <TouchableOpacity
+                  onPress={() => setType("EXPENSE")}
+                  activeOpacity={opacity.pressed}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: type === "EXPENSE" }}
+                  testID="tx-form-type-expense"
+                  style={[
+                    styles.segmentButton,
+                    type === "EXPENSE" ? styles.segmentSelected : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      type === "EXPENSE" ? styles.segmentTextSelected : null,
+                    ]}
+                  >
+                    Saída
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setType("INCOME")}
+                  activeOpacity={opacity.pressed}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: type === "INCOME" }}
+                  testID="tx-form-type-income"
+                  style={[
+                    styles.segmentButton,
+                    type === "INCOME" ? styles.segmentSelected : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      type === "INCOME" ? styles.segmentTextSelected : null,
+                    ]}
+                  >
+                    Entrada
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {!isEditing && (
+              <Text style={styles.helperText}>
+                {type === "EXPENSE"
+                  ? "Conta ou compra que você paga."
+                  : "Dinheiro que entra, como salário."}
+              </Text>
+            )}
+          </>
+        )}
+        {!isEditing && step === 2 ? (
+          <>
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextGroup}>
+                <Text style={styles.label}>Repete todo mês</Text>
+                <Text style={styles.helperText}>
+                  {isInstallmentsMultiple
+                    ? "Indisponível para lançamentos parcelados."
+                    : "Gera automaticamente os próximos meses."}
+                </Text>
+              </View>
+              <Switch
+                value={recurrence}
+                onValueChange={handleRecurrenceToggle}
+                disabled={isInstallmentsMultiple}
+                trackColor={{ false: colors.border, true: colors.accent }}
+                thumbColor={colors.surface}
+                accessibilityLabel="Repete todo mês"
+                testID="tx-form-recurrence-switch"
+              />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Parcelas</Text>
               <TextInput
                 value={installmentsInput}
                 onChangeText={handleInstallmentsChange}
                 placeholder="1"
                 placeholderTextColor={colors.placeholder}
                 keyboardType="number-pad"
+                accessibilityLabel="Parcelas"
                 testID="tx-form-installments-input"
                 style={styles.input}
               />
@@ -365,6 +434,7 @@ function TransactionFormContent({
                     onPress={() => setAmountMode("total")}
                     activeOpacity={opacity.pressed}
                     accessibilityRole="button"
+                    accessibilityState={{ selected: amountMode === "total" }}
                     testID="tx-form-amount-mode-total"
                     style={[
                       styles.segmentButton,
@@ -386,6 +456,9 @@ function TransactionFormContent({
                     onPress={() => setAmountMode("per_installment")}
                     activeOpacity={opacity.pressed}
                     accessibilityRole="button"
+                    accessibilityState={{
+                      selected: amountMode === "per_installment",
+                    }}
                     testID="tx-form-amount-mode-per"
                     style={[
                       styles.segmentButton,
@@ -415,6 +488,9 @@ function TransactionFormContent({
                         onPress={() => setRemainderDistribution("last")}
                         activeOpacity={opacity.pressed}
                         accessibilityRole="button"
+                        accessibilityState={{
+                          selected: remainderDistribution === "last",
+                        }}
                         testID="tx-form-remainder-last"
                         style={[
                           styles.segmentButton,
@@ -438,6 +514,9 @@ function TransactionFormContent({
                         onPress={() => setRemainderDistribution("first")}
                         activeOpacity={opacity.pressed}
                         accessibilityRole="button"
+                        accessibilityState={{
+                          selected: remainderDistribution === "first",
+                        }}
                         testID="tx-form-remainder-first"
                         style={[
                           styles.segmentButton,
@@ -472,74 +551,90 @@ function TransactionFormContent({
               </View>
             ) : null}
 
-            <View style={styles.switchRow}>
-              <View style={styles.switchTextGroup}>
-                <Text style={styles.label}>Recorrência mensal</Text>
-                <Text style={styles.helperText}>
-                  {isInstallmentsMultiple
-                    ? "Indisponível para lançamentos parcelados."
-                    : "Gera automaticamente os próximos meses."}
-                </Text>
-              </View>
-              <Switch
-                value={recurrence}
-                onValueChange={handleRecurrenceToggle}
-                disabled={isInstallmentsMultiple}
-                trackColor={{ false: colors.border, true: colors.accent }}
-                thumbColor={colors.surface}
-                testID="tx-form-recurrence-switch"
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>{amountLabel}</Text>
+              <TextInput
+                secureTextEntry={isHidden}
+                value={amountInput}
+                onChangeText={(value) => {
+                  setAmountInput(value);
+                  setDuplicateConflict(false);
+                }}
+                placeholder="0,00"
+                placeholderTextColor={colors.placeholder}
+                keyboardType="decimal-pad"
+                accessibilityLabel={amountLabel}
+                testID="tx-form-amount-input"
+                style={styles.input}
               />
             </View>
+
+            <DateField
+              label="Primeiro vencimento"
+              value={dueDate}
+              onChange={setDueDate}
+              testID="tx-form-due-date"
+            />
           </>
         ) : null}
 
-        <TransactionSelect
-          label="Responsável"
-          testID="tx-form-owner"
-          value={ownerId}
-          options={owners.map((owner) => ({
-            ...owner,
-            name: owner.isSelf ? "Você" : owner.name,
-          }))}
-          onChange={(id) => {
-            setOwnerId(id);
-            setDuplicateConflict(false);
-          }}
-        />
-        <TransactionSelect
-          label="Categoria"
-          testID="tx-form-category"
-          value={categoryId ?? ""}
-          options={[{ id: "", name: "Sem categoria" }, ...categories]}
-          onChange={(id) => setCategoryId(id || null)}
-        />
-        {invoices.length > 0 && (
-          <View testID="tx-form-invoice-section">
+        {(isEditing || step === 3) && (
+          <>
             <TransactionSelect
-              label="Fatura (opcional)"
-              testID="tx-form-invoice"
-              value={invoiceId ?? ""}
-              options={[{ id: "", name: "Sem fatura" }, ...invoices]}
-              onChange={(id) => setInvoiceId(id || null)}
+              label="Responsável"
+              testID="tx-form-owner"
+              value={ownerId}
+              options={owners.map((owner) => ({
+                ...owner,
+                name: owner.isSelf ? "Você" : owner.name,
+              }))}
+              onChange={(id) => {
+                setOwnerId(id);
+                setDuplicateConflict(false);
+              }}
             />
-          </View>
+            <TransactionSelect
+              label="Categoria"
+              testID="tx-form-category"
+              value={categoryId ?? ""}
+              options={[{ id: "", name: "Sem categoria" }, ...categories]}
+              onChange={(id) => setCategoryId(id || null)}
+            />
+            {invoices.length > 0 && (
+              <View testID="tx-form-invoice-section">
+                <TransactionSelect
+                  label="Fatura (opcional)"
+                  testID="tx-form-invoice"
+                  value={invoiceId ?? ""}
+                  options={[{ id: "", name: "Sem fatura" }, ...invoices]}
+                  onChange={(id) => setInvoiceId(id || null)}
+                />
+              </View>
+            )}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Observações (opcional)</Text>
+              <TextInput
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="Detalhes adicionais"
+                placeholderTextColor={colors.placeholder}
+                maxLength={500}
+                accessibilityLabel="Observações (opcional)"
+                testID="tx-form-notes-input"
+                style={styles.input}
+              />
+            </View>
+          </>
         )}
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Observações (opcional)</Text>
-          <TextInput
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Detalhes adicionais"
-            placeholderTextColor={colors.placeholder}
-            maxLength={500}
-            testID="tx-form-notes-input"
-            style={styles.input}
-          />
-        </View>
-
         {errorMessage ? (
           <View style={styles.errorBox} testID="tx-form-error">
-            <Text style={styles.errorText}>{errorMessage}</Text>
+            <Text
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              style={styles.errorText}
+            >
+              {errorMessage}
+            </Text>
             {duplicateConflict ? (
               <TouchableOpacity
                 onPress={() => {
@@ -561,27 +656,38 @@ function TransactionFormContent({
       </ScrollView>
 
       <View style={styles.footer}>
-        <TouchableOpacity
-          onPress={onClose}
-          disabled={isSubmitting}
-          activeOpacity={opacity.pressed}
-          accessibilityRole="button"
-          testID="tx-form-cancel-button"
-          style={styles.secondaryButton}
-        >
-          <Text style={styles.secondaryButtonText}>Cancelar</Text>
-        </TouchableOpacity>
+        {(isEditing || step > 1) && (
+          <TouchableOpacity
+            onPress={isEditing ? onClose : () => changeStep(step - 1)}
+            disabled={isSubmitting}
+            activeOpacity={opacity.pressed}
+            accessibilityRole="button"
+            testID="tx-form-cancel-button"
+            style={styles.secondaryButton}
+          >
+            <Text style={styles.secondaryButtonText}>
+              {isEditing ? "Cancelar" : "Voltar"}
+            </Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           onPress={() => {
-            void submitForm(false);
+            if (!isEditing && step < 3) advance();
+            else void submitForm(false);
           }}
           disabled={isSubmitting}
           activeOpacity={opacity.pressed}
           accessibilityRole="button"
-          testID="tx-form-save-button"
+          testID={
+            !isEditing && step < 3
+              ? "tx-form-next-button"
+              : "tx-form-save-button"
+          }
           style={styles.primaryButton}
         >
-          <Text style={styles.primaryButtonText}>Salvar</Text>
+          <Text style={styles.primaryButtonText}>
+            {!isEditing && step < 3 ? "Continuar" : "Salvar"}
+          </Text>
         </TouchableOpacity>
       </View>
     </>
@@ -589,8 +695,25 @@ function TransactionFormContent({
 }
 
 const themedStyles = createThemedStyles((colors) => ({
+  wizardHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+  },
+  heading: { flex: 1 },
+  stepCounter: { ...typography.meta, fontWeight: "600", color: colors.accent },
+  stepTitle: { ...typography.title, color: colors.text, marginTop: 2 },
+  close: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  progress: { flexDirection: "row", gap: 6 },
+  bar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
+  activeBar: { backgroundColor: colors.accent },
   scroll: {
-    maxHeight: 460,
+    flexShrink: 1,
   },
   scrollContent: {
     gap: spacing.s16,
@@ -696,8 +819,8 @@ const themedStyles = createThemedStyles((colors) => ({
     gap: spacing.s10,
   },
   secondaryButton: {
-    flex: 1,
-    minHeight: controlHeight.dialogButton,
+    paddingHorizontal: 24,
+    minHeight: controlHeight.button,
     borderRadius: radii.button,
     borderWidth: 1,
     borderColor: colors.border,
@@ -710,7 +833,7 @@ const themedStyles = createThemedStyles((colors) => ({
   },
   primaryButton: {
     flex: 1,
-    minHeight: controlHeight.dialogButton,
+    minHeight: controlHeight.button,
     borderRadius: radii.button,
     backgroundColor: colors.primary,
     alignItems: "center",

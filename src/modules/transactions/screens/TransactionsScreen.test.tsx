@@ -247,7 +247,9 @@ describe("TransactionsScreen", () => {
     expect(screen.getByText("Vencida")).toBeTruthy();
     expect(screen.getByText("Parcial")).toBeTruthy();
     expect(screen.getAllByText("Projetada")).toHaveLength(2);
-    expect(screen.getByText("Pendente")).toBeTruthy();
+    expect(
+      screen.getByLabelText("Quitar Mercado").props.accessibilityState.checked
+    ).toBe(false);
     expect(screen.getByText(/2\/6/)).toBeTruthy();
     expect(screen.getByText(/Recorrente/)).toBeTruthy();
 
@@ -401,10 +403,12 @@ describe("TransactionsScreen", () => {
       screen.getByTestId("tx-form-name-input"),
       "Água"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
       "90"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
 
     await waitFor(() => {

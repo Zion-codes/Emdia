@@ -11,7 +11,7 @@ import { useThemedStyles } from "../../../shared/theme";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import { responsibleStyles } from "../styles";
-import { ResponsibleAction } from "./ResponsibleAction";
+import { CatalogAction } from "../../../shared/components/CatalogControls";
 
 export function ResponsibleStatement({
   owner,
@@ -49,7 +49,7 @@ export function ResponsibleStatement({
             <Text style={styles.body}>
               Não foi possível carregar o extrato.
             </Text>
-            <ResponsibleAction
+            <CatalogAction
               label="Tentar novamente"
               onPress={() => void statement.refetch()}
             />
@@ -100,12 +100,12 @@ export function ResponsibleStatement({
                   Página {page} de {data.totalPages}
                 </Text>
                 <View style={styles.actions}>
-                  <ResponsibleAction
+                  <CatalogAction
                     label="Anterior"
                     disabled={page === 1}
                     onPress={() => setPage(page - 1)}
                   />
-                  <ResponsibleAction
+                  <CatalogAction
                     label="Próxima"
                     disabled={page >= data.totalPages}
                     onPress={() => setPage(page + 1)}

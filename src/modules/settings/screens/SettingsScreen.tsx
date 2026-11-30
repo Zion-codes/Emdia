@@ -239,6 +239,7 @@ export function SettingsScreen(): JSX.Element {
       </View>
 
       <ModalSheet
+        scrollable
         visible={isEditOpen}
         onClose={closeEditModal}
         title="Editar perfil"

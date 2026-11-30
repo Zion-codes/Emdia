@@ -69,7 +69,7 @@ it("retries loading, prevents duplicate writes and preserves input across failed
     await act(async () => {
       await Promise.all([fireEvent.press(button), fireEvent.press(button)]);
     });
-    await press("Fechar");
+    await press("Cancelar");
     expect(screen.getByLabelText("Nome da categoria")).toHaveDisplayValue(
       "Saúde"
     );

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { TextInput, View } from "react-native";
+import { Image, Pressable, TextInput, View } from "react-native";
 import { DatabaseError } from "../../../database/errors";
 import {
   createOwner,
@@ -14,7 +14,11 @@ import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Text } from "../../../shared/components/Text";
 import { useThemedStyles } from "../../../shared/theme";
 import { useDatabase } from "../../../state/database";
-import { ResponsibleAction } from "../components/ResponsibleAction";
+import {
+  CatalogCreate,
+  CatalogAction,
+} from "../../../shared/components/CatalogControls";
+import { images } from "../../../theme/images";
 import { ResponsibleStatement } from "../components/ResponsibleStatement";
 import { responsibleStyles } from "../styles";
 
@@ -54,6 +58,7 @@ export function ResponsiblesScreen() {
   });
 
   function open(action: Dialog) {
+    if (submitting.current) return;
     mutation.reset();
     setName(action.kind === "edit" ? action.owner.name : "");
     setDialog(action);
@@ -74,10 +79,23 @@ export function ResponsiblesScreen() {
       <Text accessibilityRole="header" style={styles.heading}>
         Responsáveis
       </Text>
-      <ResponsibleAction
-        primary
+      <CatalogCreate
         label="Novo responsável"
-        onPress={() => open({ kind: "create" })}
+        fieldLabel="Nome do responsável"
+        editing={dialog?.kind === "create"}
+        name={name}
+        pending={mutation.isPending}
+        error={
+          mutation.isError
+            ? mutation.error instanceof DatabaseError
+              ? mutation.error.message
+              : "Não foi possível concluir a operação. Tente novamente."
+            : undefined
+        }
+        onChange={setName}
+        onOpen={() => open({ kind: "create" })}
+        onClose={close}
+        onSave={() => submit({ kind: "create" })}
       />
       {owners.isPending && (
         <Text style={styles.body}>Carregando responsáveis…</Text>
@@ -87,56 +105,86 @@ export function ResponsiblesScreen() {
           <Text style={styles.body}>
             Não foi possível carregar os responsáveis.
           </Text>
-          <ResponsibleAction
+          <CatalogAction
             label="Tentar novamente"
             onPress={() => void owners.refetch()}
           />
         </>
       )}
       {owners.data?.length === 0 && (
-        <Text style={styles.body}>Nenhum responsável cadastrado.</Text>
+        <View style={styles.empty}>
+          <Image
+            accessible={false}
+            source={images.empty.owners}
+            style={styles.emptyImage}
+            resizeMode="contain"
+          />
+          <Text style={styles.meta}>Nenhum responsável cadastrado.</Text>
+        </View>
       )}
-      {owners.data?.map((owner) => (
-        <View style={styles.card} key={owner.id}>
-          <Text style={styles.title}>{owner.name}</Text>
-          {owner.isSelf && <Text style={styles.meta}>Você</Text>}
-          <View style={styles.actions}>
-            <ResponsibleAction
-              label="Extrato"
+      <View style={styles.grid}>
+        {owners.data?.map((owner) => (
+          <View key={owner.id} style={styles.ownerCard}>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={`Abrir extrato de ${owner.name}`}
               onPress={() => open({ kind: "statement", owner })}
-            />
+              style={({ pressed }) => [
+                styles.ownerLink,
+                pressed && styles.dimmed,
+              ]}
+            >
+              <View style={styles.avatar}>
+                <Image
+                  accessible={false}
+                  source={images.avatars.default}
+                  style={styles.avatarImage}
+                  resizeMode="contain"
+                />
+              </View>
+              <Text numberOfLines={1} style={styles.itemName}>
+                {owner.name}
+              </Text>
+              <Text style={styles.hint}>
+                {owner.isSelf ? "Você" : "Ver extrato"}
+              </Text>
+            </Pressable>
             {!owner.isSelf && (
               <>
-                <ResponsibleAction
-                  label="Editar"
-                  accessibilityLabel={`Editar ${owner.name}`}
-                  onPress={() => open({ kind: "edit", owner })}
-                />
-                <ResponsibleAction
-                  destructive
-                  label="Excluir"
-                  accessibilityLabel={`Excluir ${owner.name}`}
-                  onPress={() => open({ kind: "delete", owner })}
-                />
+                <View style={styles.edit}>
+                  <CatalogAction
+                    compact
+                    icon="create-outline"
+                    label={`Editar ${owner.name}`}
+                    onPress={() => open({ kind: "edit", owner })}
+                  />
+                </View>
+                <View style={styles.remove}>
+                  <CatalogAction
+                    compact
+                    destructive
+                    icon="trash-outline"
+                    label={`Excluir ${owner.name}`}
+                    onPress={() => open({ kind: "delete", owner })}
+                  />
+                </View>
               </>
             )}
           </View>
-        </View>
-      ))}
+        ))}
+      </View>
       {dialog?.kind === "statement" && (
         <ResponsibleStatement owner={dialog.owner} onClose={close} />
       )}
-      {dialog && dialog.kind !== "statement" && (
+      {dialog && dialog.kind !== "create" && dialog.kind !== "statement" && (
         <ModalSheet
+          scrollable
           visible
           onClose={close}
           title={
             dialog.kind === "delete"
               ? "Excluir responsável"
-              : dialog.kind === "edit"
-                ? "Editar responsável"
-                : "Novo responsável"
+              : "Editar responsável"
           }
         >
           {dialog.kind === "delete" ? (
@@ -163,13 +211,13 @@ export function ResponsiblesScreen() {
                 : "Não foi possível concluir a operação. Tente novamente."}
             </Text>
           )}
-          <View style={styles.actions}>
-            <ResponsibleAction
+          <View style={[styles.actions, styles.dialogActions]}>
+            <CatalogAction
               label="Cancelar"
               disabled={mutation.isPending}
               onPress={close}
             />
-            <ResponsibleAction
+            <CatalogAction
               label={dialog.kind === "delete" ? "Confirmar exclusão" : "Salvar"}
               primary={dialog.kind !== "delete"}
               destructive={dialog.kind === "delete"}

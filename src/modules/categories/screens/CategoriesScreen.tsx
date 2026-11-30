@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { TextInput, View } from "react-native";
+import { Image, TextInput, View } from "react-native";
 import { DatabaseError } from "../../../database/errors";
 import {
   createCategory,
@@ -14,7 +14,11 @@ import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Text } from "../../../shared/components/Text";
 import { useThemedStyles } from "../../../shared/theme";
 import { useDatabase } from "../../../state/database";
-import { CategoryAction } from "../components/CategoryAction";
+import {
+  CatalogCreate,
+  CatalogAction,
+} from "../../../shared/components/CatalogControls";
+import { images } from "../../../theme/images";
 import {
   formatAmountInput,
   formatMonthYear,
@@ -78,6 +82,7 @@ export function CategoriesScreen() {
   });
 
   function open(action: Dialog) {
+    if (submitting.current) return;
     mutation.reset();
     setName(action.kind === "edit" ? action.category.name : "");
     setAmount(
@@ -107,10 +112,23 @@ export function CategoriesScreen() {
       <Text accessibilityRole="header" style={styles.heading}>
         Categorias
       </Text>
-      <CategoryAction
-        primary
+      <CatalogCreate
         label="Nova categoria"
-        onPress={() => open({ kind: "create" })}
+        fieldLabel="Nome da categoria"
+        editing={dialog?.kind === "create"}
+        name={name}
+        pending={mutation.isPending}
+        error={
+          mutation.isError
+            ? mutation.error instanceof DatabaseError
+              ? mutation.error.message
+              : "Não foi possível concluir a operação. Tente novamente."
+            : undefined
+        }
+        onChange={setName}
+        onOpen={() => open({ kind: "create" })}
+        onClose={close}
+        onSave={() => submit({ kind: "create" })}
       />
       {categories.isPending && (
         <Text style={styles.body}>Carregando categorias…</Text>
@@ -120,25 +138,36 @@ export function CategoriesScreen() {
           <Text style={styles.body}>
             Não foi possível carregar as categorias.
           </Text>
-          <CategoryAction
+          <CatalogAction
             label="Tentar novamente"
             onPress={() => void categories.refetch()}
           />
         </>
       )}
       {categories.data?.length === 0 && (
-        <Text style={styles.body}>Nenhuma categoria cadastrada.</Text>
+        <View style={styles.empty}>
+          <Image
+            accessible={false}
+            source={images.empty.categories}
+            style={styles.emptyImage}
+            resizeMode="contain"
+          />
+          <Text style={styles.meta}>Nenhuma categoria cadastrada.</Text>
+        </View>
       )}
       {categories.data?.map((category) => (
         <View style={styles.card} key={category.id}>
-          <Text style={styles.title}>{category.name}</Text>
-          <Text style={styles.meta}>
-            {category.budget === null
-              ? "Sem orçamento"
-              : `Orçamento mensal · ${money(category.budget)}`}
-          </Text>
+          <View style={styles.itemText}>
+            <Text style={styles.itemName}>{category.name}</Text>
+            <Text style={styles.meta}>
+              {category.budget === null
+                ? "Sem orçamento"
+                : `Orçamento mensal · ${money(category.budget)}`}
+            </Text>
+          </View>
           <View style={styles.actions}>
-            <CategoryAction
+            <CatalogAction
+              icon="create-outline"
               label="Editar"
               accessibilityLabel={`Editar ${category.name}`}
               onPress={() =>
@@ -150,7 +179,8 @@ export function CategoriesScreen() {
                 })
               }
             />
-            <CategoryAction
+            <CatalogAction
+              icon="trash-outline"
               label="Excluir"
               destructive
               accessibilityLabel={`Excluir ${category.name}`}
@@ -159,16 +189,13 @@ export function CategoriesScreen() {
           </View>
         </View>
       ))}
-      {dialog && (
+      {dialog && dialog.kind !== "create" && (
         <ModalSheet
+          scrollable
           visible
           onClose={close}
           title={
-            dialog.kind === "delete"
-              ? "Excluir categoria"
-              : dialog.kind === "edit"
-                ? "Editar categoria"
-                : "Nova categoria"
+            dialog.kind === "delete" ? "Excluir categoria" : "Editar categoria"
           }
         >
           {dialog.kind === "delete" ? (
@@ -218,13 +245,13 @@ export function CategoriesScreen() {
                 : "Não foi possível concluir a operação. Tente novamente."}
             </Text>
           )}
-          <View style={styles.actions}>
-            <CategoryAction
+          <View style={[styles.actions, styles.dialogActions]}>
+            <CatalogAction
               label="Cancelar"
               disabled={mutation.isPending}
               onPress={close}
             />
-            <CategoryAction
+            <CatalogAction
               label={dialog.kind === "delete" ? "Confirmar exclusão" : "Salvar"}
               primary={dialog.kind !== "delete"}
               destructive={dialog.kind === "delete"}

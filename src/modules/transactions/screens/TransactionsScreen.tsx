@@ -1,3 +1,4 @@
+import { useIsWide } from "../../../theme/breakpoints";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
 import {
@@ -70,6 +71,7 @@ export function TransactionsScreen({
   onCloseCreate?: () => void;
   onOpenPurchase?: (transactionId: string) => void;
 }): JSX.Element {
+  const wide = useIsWide();
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
@@ -269,13 +271,13 @@ export function TransactionsScreen({
             accessibilityRole="checkbox"
             accessibilityState={{ checked: paid }}
             accessibilityLabel={`${paid ? "Estornar" : "Quitar"} ${item.name}`}
-            style={styles.toggle}
+            style={[styles.toggle, paid && styles.settledToggle]}
             onPress={() =>
               paid ? handleOpenRevert(item) : handleOpenPay(item)
             }
           >
             <Icon
-              name={paid ? "checkmark-circle" : "radio-button-off"}
+              name={paid ? "checkmark" : "ellipse-outline"}
               color={paid ? colors.success : colors.textMuted}
               size={24}
             />
@@ -296,9 +298,6 @@ export function TransactionsScreen({
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
-            <Text style={styles.metaText}>
-              {[item.ownerName, item.categoryName].filter(Boolean).join(" · ")}
-            </Text>
           </View>
           <View style={styles.values}>
             <Text
@@ -311,9 +310,14 @@ export function TransactionsScreen({
               {income ? "+ " : "− "}
               {formatMoney(item.amount)}
             </Text>
-            <Text style={[styles.metaText, { color: tone }]}>
-              {badge.label}
-            </Text>
+            {(paid ||
+              item.isOverdue ||
+              item.isProjected ||
+              item.paidAmount > 0) && (
+              <Text style={[styles.metaText, { color: tone }]}>
+                {badge.label}
+              </Text>
+            )}
             {!paid && !item.isProjected && item.paidAmount > 0 && (
               <Text style={styles.metaText}>
                 Falta {formatMoney(item.remainingAmount)}
@@ -331,16 +335,22 @@ export function TransactionsScreen({
     <ScreenContainer testID="transactions-screen">
       <View style={styles.container}>
         <View style={styles.headerRow}>
-          <Text style={styles.headerTitle}>Transações</Text>
+          <View style={styles.heading}>
+            <Text style={styles.headerTitle}>Transações</Text>
+            <Text style={styles.subtitle}>
+              Parcelas do mês e pendências anteriores
+            </Text>
+          </View>
           <TouchableOpacity
             onPress={handleOpenCreate}
             activeOpacity={opacity.pressed}
             accessibilityRole="button"
+            accessibilityLabel="Novo lançamento"
             testID="add-transaction-button"
-            style={styles.addButton}
+            style={[styles.addButton, wide && styles.wideAddButton]}
           >
-            <Icon name="add" size={18} color={colors.textOnPrimary} />
-            <Text style={styles.addButtonText}>Novo</Text>
+            <Icon name="add" size={22} color={colors.accent} />
+            {wide && <Text style={styles.addLabel}>Novo lançamento</Text>}
           </TouchableOpacity>
         </View>
 
@@ -383,7 +393,7 @@ export function TransactionsScreen({
               value={search}
               onChangeText={setSearch}
               accessibilityLabel="Buscar por nome"
-              placeholder="Buscar por nome..."
+              placeholder="Buscar por nome"
               placeholderTextColor={colors.placeholder}
               maxLength={120}
               testID="transactions-search-input"
@@ -584,20 +594,27 @@ const themedStyles = createThemedStyles((colors) => ({
     ...typography.headline,
     color: colors.text,
   },
+  heading: { flex: 1 },
+  subtitle: { ...typography.body, color: colors.textMuted, marginTop: 2 },
   addButton: {
-    flexDirection: "row",
+    minWidth: 46,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
     alignItems: "center",
-    gap: spacing.s4,
-    paddingHorizontal: spacing.s12,
-    minHeight: controlHeight.target,
-    borderRadius: radii.pill,
-    backgroundColor: colors.primary,
+    justifyContent: "center",
   },
-  addButtonText: {
-    ...typography.label,
-    color: colors.textOnPrimary,
+  wideAddButton: {
+    flexDirection: "row",
+    gap: spacing.s6,
+    paddingHorizontal: spacing.s16,
   },
+  addLabel: { ...typography.label, color: colors.accent },
   monthSelector: {
+    marginTop: 12,
+    paddingVertical: 8,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -609,6 +626,8 @@ const themedStyles = createThemedStyles((colors) => ({
     minHeight: controlHeight.target,
   },
   monthButton: {
+    backgroundColor: colors.background,
+    borderRadius: 12,
     width: controlHeight.target,
     height: controlHeight.target,
     alignItems: "center",
@@ -631,8 +650,8 @@ const themedStyles = createThemedStyles((colors) => ({
     minHeight: controlHeight.input,
     borderRadius: radii.control,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.background,
     paddingHorizontal: spacing.s12,
   },
   searchInput: {
@@ -646,7 +665,7 @@ const themedStyles = createThemedStyles((colors) => ({
     borderRadius: radii.control,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.background,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -684,18 +703,27 @@ const themedStyles = createThemedStyles((colors) => ({
     backgroundColor: colors.accentMuted,
   },
   chipText: { flexShrink: 1, ...typography.meta, color: colors.accent },
-  listContent: { gap: spacing.s6, paddingBottom: spacing.s16 },
+  listContent: { gap: spacing.s10, paddingBottom: spacing.s16 },
   card: {
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.control,
-    paddingHorizontal: spacing.s6,
+    paddingHorizontal: spacing.s12,
   },
   overdue: { borderColor: colors.danger },
+  settledToggle: {
+    backgroundColor: colors.successMuted,
+    borderColor: colors.success,
+  },
   toggle: {
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginRight: 12,
     width: controlHeight.target,
     minHeight: controlHeight.target,
     alignItems: "center",
@@ -706,12 +734,12 @@ const themedStyles = createThemedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.s6,
-    paddingVertical: spacing.s12,
-    paddingRight: spacing.s6,
+    minHeight: 44,
+    flexWrap: "wrap",
   },
-  info: { flex: 1, gap: spacing.s4 },
-  values: { maxWidth: "48%", alignItems: "flex-end", gap: spacing.s4 },
-  itemName: { ...typography.label, color: colors.text },
+  info: { flexGrow: 1, flexShrink: 1, flexBasis: 128, gap: 2 },
+  values: { marginLeft: "auto", alignItems: "flex-end", gap: spacing.s4 },
+  itemName: { ...typography.label, fontSize: 15, color: colors.text },
   metaText: {
     ...typography.meta,
     color: colors.textMuted,

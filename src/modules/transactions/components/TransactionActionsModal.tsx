@@ -181,10 +181,16 @@ function TransactionActionsContent({
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       <View style={styles.summaryCard}>
-        <Text style={styles.amountText}>{formatMoney(item.amount)}</Text>
-        <Text style={styles.metaText}>
-          Vencimento: {formatDueDateLabel(item.dueDate)} • {badge.label}
-        </Text>
+        {[
+          ["Valor da parcela", formatMoney(item.amount)],
+          ["Vencimento", formatDueDateLabel(item.dueDate)],
+          ["Situação", badge.label],
+        ].map(([label, value]) => (
+          <View key={label} style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>{label}</Text>
+            <Text style={styles.amountText}>{value}</Text>
+          </View>
+        ))}
       </View>
 
       {confirmAction ? (
@@ -372,20 +378,21 @@ const themedStyles = createThemedStyles((colors) => ({
     gap: spacing.s16,
   },
   summaryCard: {
-    padding: spacing.s12,
-    borderRadius: radii.control,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    gap: spacing.s4,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 20,
+    rowGap: 12,
+    padding: 16,
+    borderRadius: 20,
+    backgroundColor: colors.primary,
   },
+  summaryItem: { flexGrow: 1, minWidth: 88 },
+  summaryLabel: { ...typography.meta, color: colors.textOnPrimaryMuted },
   amountText: {
-    ...typography.title,
-    color: colors.text,
-  },
-  metaText: {
-    ...typography.meta,
-    color: colors.textMuted,
+    ...typography.label,
+    fontSize: 15,
+    color: colors.textOnPrimary,
+    marginTop: 2,
   },
   noticeBox: {
     flexDirection: "row",

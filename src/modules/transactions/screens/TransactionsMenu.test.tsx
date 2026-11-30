@@ -40,13 +40,15 @@ it.each([
     try {
       await screen.findByTestId("home-screen");
       await selectAction("Novo lançamento");
-      const amountInput = screen.getByTestId("tx-form-amount-input");
-      expect(amountInput.props.secureTextEntry).toBe(hidden);
       await fireEvent.changeText(
         screen.getByTestId("tx-form-name-input"),
         "Luz"
       );
+      await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+      const amountInput = screen.getByTestId("tx-form-amount-input");
+      expect(amountInput.props.secureTextEntry).toBe(hidden);
       await fireEvent.changeText(amountInput, "47,50");
+      await fireEvent.press(screen.getByTestId("tx-form-next-button"));
       await fireEvent.press(screen.getByTestId("tx-form-save-button"));
       await screen.findByLabelText("Quitar Luz");
       await selectAction("Transações");

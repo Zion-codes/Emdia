@@ -10,7 +10,7 @@ appId: app.zioncodes.emdia
 - tapOn: "Cancelar"
 - tapOn: "Abrir menu de ações"
 - tapOn: "Novo lançamento"
-- assertVisible: "Novo lançamento"
+- assertVisible: "Dados da transação"
 - back
 - tapOn: "Abrir menu de ações"
 - tapOn: "Transações"

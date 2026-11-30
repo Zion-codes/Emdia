@@ -99,7 +99,7 @@ describe("ResponsiblesScreen", () => {
       const second = fireEvent.press(button);
       await Promise.all([first, second]);
     });
-    await press("Fechar");
+    await press("Cancelar");
     expect(screen.getByLabelText("Nome do responsável")).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
     await act(async () => fail(new Error("write")));

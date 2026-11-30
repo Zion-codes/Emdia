@@ -144,13 +144,19 @@ describe("TransactionFormModal", () => {
 
     expect(screen.queryByTestId("tx-form-invoice-section")).toBeNull();
 
-    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(screen.getByText("Informe o nome do lançamento.")).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByTestId("tx-form-name-input"),
       "Aluguel"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "12"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     expect(screen.getByText("Selecione um responsável.")).toBeTruthy();
   });
@@ -172,11 +178,12 @@ describe("TransactionFormModal", () => {
       screen.getByTestId("tx-form-name-input"),
       "Notebook"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
       "0,001"
     );
-    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(
       screen.getByText("Informe um valor válido maior que zero.")
     ).toBeTruthy();
@@ -185,7 +192,7 @@ describe("TransactionFormModal", () => {
       screen.getByTestId("tx-form-amount-input"),
       "abc"
     );
-    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(
       screen.getByText("Informe um valor válido maior que zero.")
     ).toBeTruthy();
@@ -202,7 +209,7 @@ describe("TransactionFormModal", () => {
       screen.getByTestId("tx-form-installments-input"),
       "0"
     );
-    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(screen.getByText("Informe entre 1 e 360 parcelas.")).toBeTruthy();
 
     await fireEvent(
@@ -225,6 +232,7 @@ describe("TransactionFormModal", () => {
     await fireEvent.press(screen.getByTestId("tx-form-amount-mode-total"));
 
     mockCreateTransaction.mockResolvedValueOnce({} as never);
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     await waitFor(() => {
       expect(mockCreateTransaction).toHaveBeenCalledWith(
@@ -265,10 +273,12 @@ describe("TransactionFormModal", () => {
       screen.getByTestId("tx-form-name-input"),
       "Mercado"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
       "250,50"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-owner"));
     await fireEvent.press(screen.getByTestId("tx-form-owner-owner-2"));
     await fireEvent.press(screen.getByTestId("tx-form-category"));

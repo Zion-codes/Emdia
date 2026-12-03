@@ -102,6 +102,7 @@ export interface BackupTransactionRow {
   recurrence: number;
   active: number;
   notes: string | null;
+  purchase_date: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -189,7 +190,16 @@ export type BackupPayloadMigrationStep = (
   tables: BackupTablesV1
 ) => BackupTablesV1;
 
-const BACKUP_SCHEMA_MIGRATIONS: Record<number, BackupPayloadMigrationStep> = {};
+const BACKUP_SCHEMA_MIGRATIONS: Record<number, BackupPayloadMigrationStep> = {
+  // v2 adicionou transactions.purchase_date; backups v1 não têm a data da compra.
+  2: (tables) => ({
+    ...tables,
+    transactions: tables.transactions.map((row) => ({
+      ...row,
+      purchase_date: row.purchase_date ?? null,
+    })),
+  }),
+};
 
 const BACKUP_TABLE_NAMES: readonly (keyof BackupTablesV1)[] = [
   "categories",
@@ -528,6 +538,11 @@ function validateTransactionRow(
       `${prefix}.notes`,
       MAX_BACKUP_NOTES_LENGTH
     ),
+    // Ausente em backups anteriores ao schema v2.
+    purchase_date:
+      row.purchase_date === undefined || row.purchase_date === null
+        ? null
+        : assertBoundedDateKey(row.purchase_date, `${prefix}.purchase_date`),
     created_at: assertIsoTimestamp(row.created_at, `${prefix}.created_at`),
     updated_at: assertIsoTimestamp(row.updated_at, `${prefix}.updated_at`),
     deleted_at: assertNullableIsoTimestamp(
@@ -824,7 +839,7 @@ export async function exportDatabaseBackup(
        FROM category_budgets`
     );
     transactions = await db.getAllAsync<BackupTransactionRow>(
-      `SELECT id, name, type, amount, category_id, owner_id, invoice_id, group_id, installments_count, recurrence, active, notes, created_at, updated_at, deleted_at
+      `SELECT id, name, type, amount, category_id, owner_id, invoice_id, group_id, installments_count, recurrence, active, notes, purchase_date, created_at, updated_at, deleted_at
        FROM transactions`
     );
     installments = await db.getAllAsync<BackupInstallmentRow>(
@@ -1120,8 +1135,8 @@ export async function restoreDatabaseBackup(
 
     for (const row of data.transactions) {
       await txn.runAsync(
-        `INSERT INTO transactions (id, name, type, amount, category_id, owner_id, invoice_id, group_id, installments_count, recurrence, active, notes, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO transactions (id, name, type, amount, category_id, owner_id, invoice_id, group_id, installments_count, recurrence, active, notes, purchase_date, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         row.id,
         row.name,
         row.type,
@@ -1134,6 +1149,7 @@ export async function restoreDatabaseBackup(
         row.recurrence,
         row.active,
         row.notes,
+        row.purchase_date,
         row.created_at,
         row.updated_at,
         row.deleted_at

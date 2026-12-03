@@ -151,6 +151,7 @@ Este documento define o contrato técnico entre o armazenamento local SQLite do 
 | `recurrence` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` (SQLite `0 \| 1`) |
 | `active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` (SQLite `0 \| 1`) |
 | `notes` | `TEXT` | `NULL` |
+| `purchase_date` | `DATE` | `NULL` (data da compra em cartão com `closing_day`; SQLite `TEXT` AAAA-MM-DD) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` |
 | `deleted_at` | `TIMESTAMPTZ` | `NULL` |

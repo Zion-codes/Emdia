@@ -144,7 +144,7 @@ describe("invoices repository", () => {
       name: "Nubank",
       limitAmount: 500,
       dueDay: 10,
-      closingDay: 3,
+      closingDay: null,
     });
 
     await createTransaction(db, {

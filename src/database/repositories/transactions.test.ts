@@ -29,16 +29,20 @@ import {
 
 async function insertInvoice(
   db: SQLite.SQLiteDatabase,
-  name: string
+  name: string,
+  closingDay: number | null = null,
+  dueDay = 10
 ): Promise<string> {
   const id = generateUuid();
   const timestamp = nowIsoUtc();
   await db.runAsync(
     `INSERT INTO invoices (
        id, name, limit_amount, color, due_day, closing_day, created_at, updated_at, deleted_at
-     ) VALUES (?, ?, 500000, '#2563EB', 10, 3, ?, ?, NULL)`,
+     ) VALUES (?, ?, 500000, '#2563EB', ?, ?, ?, ?, NULL)`,
     id,
     name,
+    dueDay,
+    closingDay,
     timestamp,
     timestamp
   );

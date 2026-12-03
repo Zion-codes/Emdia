@@ -29,6 +29,12 @@ export {
   type RestoreBackupOptions,
   type RestoreBackupResult,
 } from "./backup";
+export {
+  computeCardFirstDueDate,
+  computeCardInstallmentDueDates,
+  isValidCardDay,
+  type CardInstallmentDueDatesInput,
+} from "./cardInstallments";
 export { closeDatabase, DATABASE_NAME, openDatabase } from "./client";
 export {
   addMonthsToDateKey,

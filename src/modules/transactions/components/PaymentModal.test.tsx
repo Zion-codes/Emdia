@@ -135,6 +135,10 @@ describe("PaymentModal", () => {
       "0,001"
     );
     await fireEvent.press(screen.getByTestId("payment-submit-button"));
+    expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId("payment-amount-input"), "0");
+    await fireEvent.press(screen.getByTestId("payment-submit-button"));
     expect(
       screen.getByText("Informe um valor válido maior que zero.")
     ).toBeTruthy();
@@ -144,9 +148,7 @@ describe("PaymentModal", () => {
       "abc"
     );
     await fireEvent.press(screen.getByTestId("payment-submit-button"));
-    expect(
-      screen.getByText("Informe um valor válido maior que zero.")
-    ).toBeTruthy();
+    expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByTestId("payment-amount-input"),

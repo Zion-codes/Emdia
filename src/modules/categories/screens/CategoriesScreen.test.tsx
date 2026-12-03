@@ -177,7 +177,10 @@ it("persists a category and its budget across SQLite connections and requires co
     const input = screen.getByLabelText("Orçamento mensal");
     await fireEvent.changeText(input, "-2");
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
-    await fireEvent.changeText(input, "1.234,56");
+    await fireEvent.changeText(input, "1.234");
+    expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    await fireEvent.changeText(input, "1234.56");
     await press("Salvar");
     expect(await screen.findByText("Orçamento mensal · R$ ••••")).toBeTruthy();
     await first.unmount();

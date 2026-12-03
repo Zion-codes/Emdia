@@ -29,7 +29,11 @@ import {
   useColors,
   useThemedStyles,
 } from "../../../shared/theme";
-import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
+import {
+  formatAmountInput,
+  INVALID_AMOUNT_FORMAT_MESSAGE,
+  parseAmount,
+} from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
 import {
@@ -170,14 +174,12 @@ function TransactionFormContent({
   };
 
   function validateAmount(): string | null {
-    const amountCents = Number.isFinite(parsedAmount)
-      ? Math.round((parsedAmount + Number.EPSILON) * 100)
-      : 0;
-    if (
-      !Number.isFinite(parsedAmount) ||
-      amountCents <= 0 ||
-      !Number.isSafeInteger(amountCents)
-    ) {
+    if (!Number.isFinite(parsedAmount)) {
+      return INVALID_AMOUNT_FORMAT_MESSAGE;
+    }
+
+    const amountCents = Math.round((parsedAmount + Number.EPSILON) * 100);
+    if (amountCents <= 0 || !Number.isSafeInteger(amountCents)) {
       return "Informe um valor válido maior que zero.";
     }
 

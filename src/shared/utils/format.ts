@@ -47,13 +47,20 @@ export function toMonthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-export function parseAmount(value: string): number {
-  const normalized = value
-    .replace(/\s/g, "")
-    .replace(/\./g, "")
-    .replace(",", ".");
+export const INVALID_AMOUNT_FORMAT_MESSAGE =
+  "Use até duas casas decimais, como 12,50 ou 12.50. Para milhares, digite 1234 ou 1.234,00.";
 
-  return Number(normalized);
+export function parseAmount(value: string): number {
+  const input = value.trim();
+  if (/^-?(?:\d+(?:[.,]\d{1,2})?|[.,]\d{1,2})$/.test(input)) {
+    return Number(input.replace(",", "."));
+  }
+
+  if (/^-?\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(input)) {
+    return Number(input.replace(/\./g, "").replace(",", "."));
+  }
+
+  return NaN;
 }
 
 export function formatAmountInput(value: number): string {

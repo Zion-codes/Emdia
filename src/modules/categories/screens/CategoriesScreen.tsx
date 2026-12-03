@@ -22,6 +22,7 @@ import { images } from "../../../theme/images";
 import {
   formatAmountInput,
   formatMonthYear,
+  INVALID_AMOUNT_FORMAT_MESSAGE,
   parseAmount,
   toMonthKey,
 } from "../../../shared/utils/format";
@@ -50,7 +51,7 @@ export function CategoriesScreen() {
   const budget = amount.trim() ? parseAmount(amount.trim()) : null;
   const invalidBudget =
     budget !== null &&
-    (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(amount.trim()) ||
+    (!Number.isFinite(budget) ||
       budget <= 0 ||
       !Number.isSafeInteger(Math.round(budget * 100)));
   const submitting = useRef(false);
@@ -98,7 +99,7 @@ export function CategoriesScreen() {
   }
 
   function submit(action: Dialog) {
-    if (submitting.current) return;
+    if (submitting.current || (action.kind === "edit" && invalidBudget)) return;
     submitting.current = true;
     mutation.mutate(action);
   }
@@ -231,7 +232,9 @@ export function CategoriesScreen() {
                   </Text>
                   {invalidBudget && (
                     <Text accessibilityRole="alert" style={styles.danger}>
-                      Informe um valor positivo com até duas casas decimais.
+                      {Number.isFinite(budget)
+                        ? "Informe um orçamento positivo dentro do limite permitido."
+                        : INVALID_AMOUNT_FORMAT_MESSAGE}
                     </Text>
                   )}
                 </>

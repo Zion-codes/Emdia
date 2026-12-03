@@ -157,8 +157,8 @@ describe("InvoicePaymentModal", () => {
     );
 
     await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
-    expect(screen.getByTestId("invoice-payment-error").props.children).toBe(
-      "Informe um valor válido maior que zero."
+    expect(screen.getByTestId("invoice-payment-error").props.children).toMatch(
+      /Use até duas casas decimais/
     );
 
     await fireEvent.changeText(
@@ -172,11 +172,20 @@ describe("InvoicePaymentModal", () => {
 
     await fireEvent.changeText(
       screen.getByTestId("invoice-payment-amount-input"),
+      "0"
+    );
+    await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
+    expect(
+      screen.getByText("Informe um valor válido maior que zero.")
+    ).toBeTruthy();
+
+    await fireEvent.changeText(
+      screen.getByTestId("invoice-payment-amount-input"),
       "abc"
     );
     await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
-    expect(screen.getByTestId("invoice-payment-error").props.children).toBe(
-      "Informe um valor válido maior que zero."
+    expect(screen.getByTestId("invoice-payment-error").props.children).toMatch(
+      /Use até duas casas decimais/
     );
 
     await fireEvent.changeText(

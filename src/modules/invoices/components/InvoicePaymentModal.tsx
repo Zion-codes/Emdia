@@ -9,7 +9,11 @@ import {
   useColors,
   useThemedStyles,
 } from "../../../shared/theme";
-import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
+import {
+  formatAmountInput,
+  INVALID_AMOUNT_FORMAT_MESSAGE,
+  parseAmount,
+} from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
 import {
@@ -97,15 +101,14 @@ function InvoicePaymentContent({
 
     if (mode === "partial") {
       const parsedAmount = parseAmount(amountInput);
-      const paymentCents = Number.isFinite(parsedAmount)
-        ? Math.round((parsedAmount + Number.EPSILON) * 100)
-        : 0;
+      if (!Number.isFinite(parsedAmount)) {
+        setErrorMessage(INVALID_AMOUNT_FORMAT_MESSAGE);
+        return;
+      }
 
-      if (
-        !Number.isFinite(parsedAmount) ||
-        paymentCents <= 0 ||
-        !Number.isSafeInteger(paymentCents)
-      ) {
+      const paymentCents = Math.round((parsedAmount + Number.EPSILON) * 100);
+
+      if (paymentCents <= 0 || !Number.isSafeInteger(paymentCents)) {
         setErrorMessage("Informe um valor válido maior que zero.");
         return;
       }
@@ -228,7 +231,12 @@ function InvoicePaymentContent({
       />
 
       {errorMessage ? (
-        <Text style={styles.errorText} testID="invoice-payment-error">
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={styles.errorText}
+          testID="invoice-payment-error"
+        >
           {errorMessage}
         </Text>
       ) : null}

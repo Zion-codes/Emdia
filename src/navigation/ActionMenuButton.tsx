@@ -66,6 +66,7 @@ export function ActionMenuButton({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Abrir menu de ações"
+        testID="action-menu-button"
         accessibilityState={{ expanded: visible }}
         onPress={() => setVisible(true)}
         onPressIn={() => animatePress(0.85)}
@@ -94,6 +95,7 @@ export function ActionMenuButton({
             key={action}
             accessibilityRole="button"
             accessibilityLabel={label}
+            testID={`action-menu-${action}`}
             style={({ pressed }) => [
               styles.row,
               action === "create" && styles.createRow,

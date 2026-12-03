@@ -73,6 +73,7 @@ export default function MainTabs({
               {renderActionMenu(navigation)}
             </SafeAreaView>
           ),
+          tabBarButtonTestID: `tab-${route.name.toLowerCase()}`,
           tabBarPosition: wide ? "left" : "bottom",
           tabBarHideOnKeyboard: !wide,
           tabBarLabelPosition: wide ? "beside-icon" : "below-icon",

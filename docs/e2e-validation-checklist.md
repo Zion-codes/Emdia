@@ -15,27 +15,46 @@
 
 ## 2. Execução dos Flows Maestro
 
-Execute os dois flows em `.maestro/` após instalar o app no emulador/simulador alvo:
+Todos os flows em `.maestro/` usam `appId: app.zioncodes.emdia` e os `testID` reais do app. Os que precisam de banco vazio usam `launchApp` com `clearState: true`. Não ligue o bloqueio biométrico nos flows (o padrão é desligado).
+
+### Localmente (Android)
+
+1. Gere o projeto nativo e o APK sem Metro (a pasta `android/` não é versionada):
 
 ```bash
+npx expo prebuild --platform android --no-install
+(cd android && ./gradlew assembleRelease -PreactNativeArchitectures=x86_64)
+```
+
+2. Inicie um emulador (API 34, x86_64, `google_apis`) e instale o APK:
+
+```bash
+adb install -r android/app/build/outputs/apk/release/app-release.apk
+```
+
+3. Instale o Maestro (versão usada no CI: `2.13.0`) e rode:
+
+```bash
+curl -fsSL "https://get.maestro.mobile.dev" | MAESTRO_VERSION=2.13.0 bash
 maestro test .maestro/
 ```
 
-Ou individualmente:
+Ou individualmente: `maestro test .maestro/smoke-navigation.yaml`.
 
-```bash
-maestro test .maestro/smoke-navigation.yaml
-maestro test .maestro/settings-profile-theme-privacy.yaml
-```
+### Flows
 
-Flows cobertos:
-- `.maestro/smoke-navigation.yaml`: inicialização do app, abertura do cadastro de categoria e acesso a Novo lançamento, Transações e Faturas pelo menu `+`, além de Responsáveis e Configurações.
-- `.maestro/settings-profile-theme-privacy.yaml`: abertura da aba `Configurações`, edição do nome do perfil, alternância de tema (`Escuro` / `Automático`) e alternância do modo privacidade.
+- `smoke-navigation.yaml`: primeiro uso na Início, Categorias, opções do menu `+` (Novo lançamento, Transações, Faturas, Recorrências), Responsáveis e Configurações, todos com `assertVisible`.
+- `settings-profile-theme-privacy.yaml`: edição do nome do perfil, tema e modo privacidade, com persistência após `stopApp`/`launchApp`.
+- `transaction-pay-balance.yaml`: cria categoria e despesa de R$ 50,00, confere pendente e "Falta pagar", paga, confere "Tudo pago" e a persistência após reiniciar o app.
+
+### No CI
+
+O workflow `.github/workflows/e2e-android.yml` roda os flows em um emulador Android (API 34, x86_64) nos pull requests para `main` (ou seja, `develop` → `main`) e manualmente (`workflow_dispatch`). Ele gera o APK release com a assinatura debug do template do Expo (sem keystore de produção nem segredos), grava o resultado em JUnit e publica screenshots e logs do Maestro como artefato `maestro-resultados`.
 
 ## 3. Checklist Manual — Android (Emulador / Aparelho)
 
 - [ ] App inicializa sem crash após splash screen e cria/migra o banco SQLite (`PRAGMA user_version = 1`) com owner `Você`.
-- [ ] A navegação exibe Início, Categorias, +, Responsáveis e Configurações. O menu + abre Novo lançamento, Transações e Faturas. A barra inferior respeita a área segura (`edgeToEdgeEnabled: true`).
+- [ ] A navegação exibe Início, Categorias, +, Responsáveis e Configurações. O menu + abre Novo lançamento, Transações, Faturas e Recorrências. A barra inferior respeita a área segura (`edgeToEdgeEnabled: true`).
 - [ ] Edição de perfil (`Nome` e cor do avatar) persiste após fechar e reabrir o app.
 - [ ] Alternância de tema (`Automático`, `Claro`, `Escuro`) atualiza imediatamente a interface e a barra de status e persiste entre sessões.
 - [ ] Modo privacidade (`Ocultar valores`) persiste entre sessões.
@@ -44,7 +63,7 @@ Flows cobertos:
 ## 4. Checklist Manual — iOS (Simulador / Aparelho)
 
 - [ ] App inicializa com `bundleIdentifier` `app.zioncodes.emdia` sem crash e cria/migra o banco SQLite com owner `Você`.
-- [ ] A navegação exibe Início, Categorias, +, Responsáveis e Configurações, respeitando o indicador de início. O menu + abre Novo lançamento, Transações e Faturas.
+- [ ] A navegação exibe Início, Categorias, +, Responsáveis e Configurações, respeitando o indicador de início. O menu + abre Novo lançamento, Transações, Faturas e Recorrências.
 - [ ] Edição de perfil (`Nome` e cor do avatar) persiste após encerrar e reabrir o app.
 - [ ] Alternância de tema (`Automático`, `Claro`, `Escuro`) atualiza UI e status bar corretamente.
 - [ ] Modo privacidade persiste entre sessões.

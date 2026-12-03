@@ -174,7 +174,7 @@ Este documento define o contrato técnico entre o armazenamento local SQLite do 
 | `amount` | `BIGINT` | `NOT NULL CHECK (amount >= 0)` |
 | `paid_amount` | `BIGINT` | `NOT NULL DEFAULT 0 CHECK (paid_amount >= 0 AND paid_amount <= amount)` |
 | `due_date` | `TEXT` | `NOT NULL` (formato `YYYY-MM-DD`) |
-| `paid_at` | `TIMESTAMPTZ` | `NULL` |
+| `paid_at` | `DATE` | `NULL` (data local do pagamento; SQLite `TEXT` AAAA-MM-DD) |
 | `status` | `TEXT` | `NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PAID'))` |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` |

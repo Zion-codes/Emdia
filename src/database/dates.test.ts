@@ -6,6 +6,8 @@ import {
   isValidDateKey,
   isValidMonthKey,
   normalizeDateKey,
+  normalizePaidAtToLocalDate,
+  resolvePaidAt,
   toLocalDateKey,
 } from "./dates";
 import { DatabaseError } from "./errors";
@@ -125,6 +127,54 @@ describe("dates utilities", () => {
     it("uses current date when omitted", () => {
       jest.setSystemTime(new Date(2026, 10, 26, 10, 0, 0));
       expect(toLocalDateKey()).toBe("2026-11-26");
+    });
+  });
+
+  describe("resolvePaidAt & normalizePaidAtToLocalDate", () => {
+    const previousTz = process.env.TZ;
+
+    afterEach(() => {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    });
+
+    it("resolves 22:00 on 30/11 in UTC-3 as 2026-11-30 when omitted or timestamp", () => {
+      process.env.TZ = "America/Sao_Paulo";
+      jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
+
+      expect(resolvePaidAt()).toBe("2026-11-30");
+      expect(resolvePaidAt("2026-12-01T01:00:00.000Z")).toBe("2026-11-30");
+      expect(resolvePaidAt(" 2026-11-30 ")).toBe("2026-11-30");
+    });
+
+    it("throws VALIDATION_ERROR for invalid paidAt inputs", () => {
+      expect(() => resolvePaidAt("invalid")).toThrow(DatabaseError);
+      expect(() => resolvePaidAt("2026-05-10T25:00:00Z")).toThrow(
+        "Data inválida. Use o formato AAAA-MM-DD."
+      );
+    });
+
+    it("normalizes ISO timestamps to local date key while preserving date keys, null, and invalid values", () => {
+      process.env.TZ = "America/Sao_Paulo";
+
+      expect(normalizePaidAtToLocalDate(null)).toBeNull();
+      expect(normalizePaidAtToLocalDate(" 2026-11-30 ")).toBe("2026-11-30");
+      expect(normalizePaidAtToLocalDate("2026-12-01T01:00:00.000Z")).toBe(
+        "2026-11-30"
+      );
+      expect(normalizePaidAtToLocalDate("2026-11-30T22:00:00-03:00")).toBe(
+        "2026-11-30"
+      );
+      expect(normalizePaidAtToLocalDate("2026-05-10T25:00:00Z")).toBe(
+        "2026-05-10T25:00:00Z"
+      );
+      expect(normalizePaidAtToLocalDate("2026-02-30T10:00:00Z")).toBe(
+        "2026-02-30T10:00:00Z"
+      );
+      expect(normalizePaidAtToLocalDate("nao-data")).toBe("nao-data");
     });
   });
 });

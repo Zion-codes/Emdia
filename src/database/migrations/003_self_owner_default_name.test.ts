@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 import { createInMemorySqliteAdapter } from "../../../tests/helpers/inMemorySqlite";
 import { migration001InitialSchema } from "./001_initial_schema";
 import { migration002TransactionPurchaseDate } from "./002_transaction_purchase_date";
+import { migration003SelfOwnerDefaultName } from "./003_self_owner_default_name";
 import { getDatabaseVersion, runMigrations } from "./index";
 
 describe("003_self_owner_default_name", () => {
@@ -32,7 +33,13 @@ describe("003_self_owner_default_name", () => {
     await db.execAsync(
       `INSERT INTO owners (id, name, is_self, created_at, updated_at) VALUES ('o1', 'EU', 1, '${ts}', '${ts}')`
     );
-    expect(await runMigrations(db)).toBe(3);
+    expect(
+      await runMigrations(db, [
+        migration001InitialSchema,
+        migration002TransactionPurchaseDate,
+        migration003SelfOwnerDefaultName,
+      ])
+    ).toBe(3);
     expect(await getDatabaseVersion(db)).toBe(3);
     expect(await selfName()).toBe("Você");
   });

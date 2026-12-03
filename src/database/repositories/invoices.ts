@@ -3,7 +3,7 @@ import { toMonthKey } from "../../shared/utils/format";
 import {
   assertMonthKey,
   getMonthDateRange,
-  normalizeDateKey,
+  resolvePaidAt,
   toLocalDateKey,
 } from "../dates";
 import { DatabaseError } from "../errors";
@@ -306,16 +306,6 @@ function validateRequiredInvoiceId(invoiceId: string): string {
     );
   }
 
-  return trimmed;
-}
-
-function resolvePaidAt(paidAt?: string): string {
-  if (paidAt === undefined) {
-    return nowIsoUtc();
-  }
-
-  const trimmed = paidAt.trim();
-  normalizeDateKey(trimmed);
   return trimmed;
 }
 

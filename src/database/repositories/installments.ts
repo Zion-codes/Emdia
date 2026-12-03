@@ -2,7 +2,7 @@ import * as SQLite from "expo-sqlite";
 import {
   assertMonthKey,
   getMonthDateRange,
-  normalizeDateKey,
+  resolvePaidAt,
   toLocalDateKey,
 } from "../dates";
 import { DatabaseError } from "../errors";
@@ -78,16 +78,6 @@ function mapInstallmentRow(row: InstallmentRow, todayKey: string): Installment {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-function resolvePaidAt(paidAt?: string): string {
-  if (paidAt === undefined) {
-    return nowIsoUtc();
-  }
-
-  const trimmed = paidAt.trim();
-  normalizeDateKey(trimmed);
-  return trimmed;
 }
 
 function validateRequiredId(id: string, message: string): string {

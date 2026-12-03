@@ -569,4 +569,43 @@ describe("invoices repository", () => {
       partiallyPaidCount: 0,
     });
   });
+
+  it("records local date key paidAt when payInvoice omits paidAt at 22:00 UTC-3", async () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = "America/Sao_Paulo";
+    jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
+
+    try {
+      const owner = await requireSelfOwner(db);
+      const invoice = await createInvoice(db, {
+        name: "Nubank",
+        limitAmount: 1000,
+        dueDay: 10,
+      });
+
+      await createTransaction(db, {
+        name: "Mercado",
+        type: "EXPENSE",
+        amount: 80,
+        dueDate: "2026-12-10",
+        ownerId: owner.id,
+        invoiceId: invoice.id,
+      });
+
+      await payInvoice(db, {
+        invoiceId: invoice.id,
+        month: "2026-12",
+        expectedPendingAmount: 80,
+      });
+
+      const summary = await getInvoiceMonthSummary(db, invoice.id, "2026-12");
+      expect(summary.installments[0].paidAt).toBe("2026-11-30");
+    } finally {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    }
+  });
 });

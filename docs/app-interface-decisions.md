@@ -63,3 +63,19 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
 
 - Alterar o `closing_day` ou o `due_day` de um cartão não remaneja lançamentos já criados; as parcelas em aberto são recalculadas apenas na próxima edição de valor, data ou parcelas do lançamento.
 - O contrato de sincronização (`docs/postgres-sync-contract.md`) ganha a coluna opcional `transactions.purchase_date`.
+
+## ZIO-38: Padronizar `paid_at` como data local
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+`purchasePayments.ts` e o fallback sem parâmetro de `resolvePaidAt` em `installments.ts` e `invoices.ts` gravavam `paid_at` com `nowIsoUtc()`, enquanto os modais de pagamento enviavam `toLocalDateKey`. Um pagamento registrado às 22h de 30/11 em UTC-3 ficava salvo com data UTC de 01/12.
+
+### Decisão
+
+- **Formato único (`YYYY-MM-DD` local):** `installments.paid_at` passa a ser sempre uma date key local `YYYY-MM-DD`, gerada por `toLocalDateKey` e centralizada no helper `resolvePaidAt` (`src/database/dates.ts`), usado em todos os caminhos de pagamento (parcela, fatura, compra e recorrência). `created_at`, `updated_at` e `deleted_at` continuam em ISO-8601 UTC (`nowIsoUtc()`).
+- **Migração `004_paid_at_local_date`:** registros existentes em `installments` com `paid_at` em formato de timestamp ISO (contendo `"T"`) são convertidos em JavaScript para a date key local **usando o fuso horário atual do aparelho no momento da migração**; valores que já estão em `YYYY-MM-DD` ou `NULL` permanecem inalterados.
+- **Backup e restauração:** o passo `v4` em `BACKUP_SCHEMA_MIGRATIONS` e a inserção em `restoreDatabaseBackup` normalizam `paid_at` com a mesma função (`normalizePaidAtToLocalDate`), convertendo timestamps de backups antigos para a date key local no fuso do aparelho no momento da restauração.
+- **Contrato de sincronização:** `installments.paid_at` em `docs/postgres-sync-contract.md` passa a ser documentado como `DATE` (`TEXT` `AAAA-MM-DD` no SQLite).

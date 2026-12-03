@@ -61,7 +61,7 @@ async function seedFullSample(db: SQLite.SQLiteDatabase): Promise<void> {
 
     INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, created_at, updated_at, deleted_at)
     VALUES
-      ('inst-1', 'tx-1', 1, 180000, 180000, '2026-01-10', '2026-01-10T12:00:00.000Z', 'PAID', '${ts}', '${ts}', NULL),
+      ('inst-1', 'tx-1', 1, 180000, 180000, '2026-01-10', '2026-01-10', 'PAID', '${ts}', '${ts}', NULL),
       ('inst-deleted', 'tx-1', 1, 180000, 0, '2026-01-10', NULL, 'PENDING', '${ts}', '${ts}', '${ts}');
 
     INSERT INTO investment_contributions (id, investment_id, amount, contributed_at, notes, created_at, updated_at, deleted_at)
@@ -93,7 +93,7 @@ describe("database backup", () => {
     expect(payload.app).toBe(BACKUP_APP);
     expect(payload.format).toBe(BACKUP_FORMAT);
     expect(payload.backupVersion).toBe(BACKUP_VERSION);
-    expect(payload.schemaVersion).toBe(3);
+    expect(payload.schemaVersion).toBe(4);
     expect(payload.exportedAt).toBeTruthy();
 
     expect(payload.data.categories).toHaveLength(2);
@@ -111,7 +111,7 @@ describe("database backup", () => {
     expect(payload.data.investment_contributions).toHaveLength(1);
 
     const summary = summarizeBackup(payload);
-    expect(summary.schemaVersion).toBe(3);
+    expect(summary.schemaVersion).toBe(4);
     expect(summary.backupVersion).toBe(1);
     expect(summary.totalRecords).toBe(17);
     expect(summary.counts.transactions).toBe(2);
@@ -162,11 +162,11 @@ describe("database backup", () => {
       parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 0 }))
     );
     expectValidationError(() =>
-      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 3 }), 2)
+      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 4 }), 2)
     );
     expect(() =>
-      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 3 }), 2)
-    ).toThrow("Versão de schema do backup (v3) é maior que a suportada (v2).");
+      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 4 }), 2)
+    ).toThrow("Versão de schema do backup (v4) é maior que a suportada (v2).");
     expectValidationError(() =>
       parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 1.5 }))
     );
@@ -423,13 +423,13 @@ describe("database backup", () => {
     await seedFullSample(db);
     const backup = await exportDatabaseBackup(db);
 
-    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 4);
-    expect(parsedOlder.schemaVersion).toBe(4);
+    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 5);
+    expect(parsedOlder.schemaVersion).toBe(5);
 
-    expect(migrateBackupPayload(backup).schemaVersion).toBe(3);
+    expect(migrateBackupPayload(backup).schemaVersion).toBe(4);
 
-    const migrated = migrateBackupPayload(backup, 4, {
-      4: (tables) => ({
+    const migrated = migrateBackupPayload(backup, 5, {
+      5: (tables) => ({
         ...tables,
         categories: tables.categories.map((cat) => ({
           ...cat,
@@ -437,12 +437,12 @@ describe("database backup", () => {
         })),
       }),
     });
-    expect(migrated.schemaVersion).toBe(4);
+    expect(migrated.schemaVersion).toBe(5);
     expect(migrated.data.categories[1].icon).toBe("tag");
 
     expect(() =>
-      migrateBackupPayload({ ...backup, schemaVersion: 5 }, 4)
-    ).toThrow("Versão de schema do backup (v5) é maior que a suportada (v4).");
+      migrateBackupPayload({ ...backup, schemaVersion: 6 }, 5)
+    ).toThrow("Versão de schema do backup (v6) é maior que a suportada (v5).");
   });
 
   it("rolls back entire restore when recurring installment step fails inside transaction", async () => {
@@ -500,7 +500,7 @@ describe("database backup", () => {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
 
-    expect(result.schemaVersion).toBe(3);
+    expect(result.schemaVersion).toBe(4);
     expect(result.restoredCounts.categories).toBe(2);
     expect(result.restoredCounts.transactions).toBe(2);
     expect(result.recurrence.createdInstallmentsCount).toBe(2);
@@ -523,6 +523,7 @@ describe("database backup", () => {
   it("migrates and restores backup when payload schemaVersion is older than database version", async () => {
     await seedFullSample(db);
     const backup = await exportDatabaseBackup(db);
+    const olderBackup: BackupPayloadV1 = { ...backup, schemaVersion: 3 };
 
     await db.execAsync(`
       DELETE FROM investment_contributions;
@@ -534,14 +535,14 @@ describe("database backup", () => {
       DELETE FROM goals;
       DELETE FROM invoices;
       DELETE FROM categories;
-      PRAGMA user_version = 3;
+      PRAGMA user_version = 4;
     `);
 
-    const result = await restoreDatabaseBackup(db, backup, {
+    const result = await restoreDatabaseBackup(db, olderBackup, {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
 
-    expect(result.schemaVersion).toBe(3);
+    expect(result.schemaVersion).toBe(4);
     expect(result.restoredCounts.categories).toBe(2);
   });
 
@@ -550,7 +551,7 @@ describe("database backup", () => {
     const backup = await exportDatabaseBackup(db);
     const mismatchedPayload: BackupPayloadV1 = {
       ...backup,
-      schemaVersion: 4,
+      schemaVersion: 5,
     };
 
     await expect(
@@ -645,7 +646,7 @@ describe("database backup", () => {
     });
 
     const parsed = parseAndValidateBackup(v1Json);
-    expect(parsed.schemaVersion).toBe(3);
+    expect(parsed.schemaVersion).toBe(4);
     expect(parsed.data.transactions.map((row) => row.purchase_date)).toEqual([
       null,
       null,
@@ -661,7 +662,7 @@ describe("database backup", () => {
     const result = await restoreDatabaseBackup(db, v1Payload, {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
-    expect(result.schemaVersion).toBe(3);
+    expect(result.schemaVersion).toBe(4);
     expect(result.restoredCounts.transactions).toBe(2);
 
     const restored = await db.getAllAsync<{ purchase_date: string | null }>(
@@ -687,5 +688,60 @@ describe("database backup", () => {
     expect(() => parseAndValidateBackup(JSON.stringify(broken))).toThrow(
       "Data inválida em transactions[0].purchase_date."
     );
+  });
+
+  it("normalizes legacy ISO timestamp paid_at values when parsing and restoring a v3 backup", async () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = "America/Sao_Paulo";
+
+    try {
+      await seedFullSample(db);
+      const current = await exportDatabaseBackup(db);
+      const v3Payload: BackupPayloadV1 = {
+        ...current,
+        schemaVersion: 3,
+        data: {
+          ...current.data,
+          installments: [
+            {
+              ...current.data.installments[0],
+              paid_at: "2026-12-01T01:00:00.000Z",
+            },
+            {
+              ...current.data.installments[1],
+              paid_at: null,
+            },
+          ],
+        },
+      };
+
+      const parsed = parseAndValidateBackup(JSON.stringify(v3Payload));
+      expect(parsed.schemaVersion).toBe(4);
+      expect(parsed.data.installments.map((row) => row.paid_at)).toEqual([
+        "2026-11-30",
+        null,
+      ]);
+
+      await restoreDatabaseBackup(db, v3Payload, {
+        referenceDate: new Date("2026-03-15T12:00:00.000Z"),
+      });
+
+      const restoredRows = await db.getAllAsync<{
+        id: string;
+        paid_at: string | null;
+      }>(
+        "SELECT id, paid_at FROM installments WHERE id IN ('inst-1', 'inst-deleted') ORDER BY id"
+      );
+      expect(restoredRows).toEqual([
+        { id: "inst-1", paid_at: "2026-11-30" },
+        { id: "inst-deleted", paid_at: null },
+      ]);
+    } finally {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    }
   });
 });

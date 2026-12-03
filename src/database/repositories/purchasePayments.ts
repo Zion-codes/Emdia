@@ -1,4 +1,5 @@
 import type { SQLiteDatabase } from "expo-sqlite";
+import { resolvePaidAt } from "../dates";
 import { DatabaseError } from "../errors";
 import { toPositiveCents } from "../money";
 import { nowIsoUtc } from "../utils";
@@ -9,6 +10,7 @@ export async function settlePurchaseBalance(
   expectedRemainingAmount: number
 ): Promise<void> {
   const expectedCents = toPositiveCents(expectedRemainingAmount);
+  const paidAt = resolvePaidAt();
   const timestamp = nowIsoUtc();
   const result = await db.runAsync(
     `UPDATE installments
@@ -18,7 +20,7 @@ export async function settlePurchaseBalance(
                               WHERE id = ? AND recurrence = 0 AND deleted_at IS NULL)
        AND (SELECT SUM(amount - paid_amount) FROM installments
             WHERE transaction_id = ? AND status = 'PENDING' AND deleted_at IS NULL) = ?`,
-    timestamp,
+    paidAt,
     timestamp,
     transactionId,
     transactionId,

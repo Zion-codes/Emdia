@@ -9,6 +9,8 @@ import {
   type Category,
   createTransaction,
   DatabaseError,
+  getTransactionById,
+  getTransactionDeletionSummary,
   type Invoice,
   type Owner,
   type TransactionListItem,
@@ -24,6 +26,8 @@ jest.mock("../../../database", () => {
   return {
     ...actual,
     createTransaction: jest.fn(),
+    getTransactionById: jest.fn(),
+    getTransactionDeletionSummary: jest.fn(),
     updateTransaction: jest.fn(),
   };
 });
@@ -36,6 +40,10 @@ jest.mock("../../../state/privacy", () => ({
 }));
 
 const mockCreateTransaction = jest.mocked(createTransaction);
+const mockGetTransactionById = jest.mocked(getTransactionById);
+const mockGetTransactionDeletionSummary = jest.mocked(
+  getTransactionDeletionSummary
+);
 const mockUpdateTransaction = jest.mocked(updateTransaction);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
@@ -127,6 +135,20 @@ describe("TransactionFormModal", () => {
     jest.clearAllMocks();
     mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
     mockUseMoney.mockReturnValue((value: number) => `R$ ${value.toFixed(2)}`);
+    mockGetTransactionDeletionSummary.mockResolvedValue({
+      paidInstallments: 2,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 2,
+      totalInstallments: 4,
+    });
+    mockGetTransactionById.mockResolvedValue({
+      amount: 120,
+      installments: [
+        { status: "PAID", amount: 30, paidAmount: 30, dueDate: "2026-01-10" },
+        { status: "PAID", amount: 30, paidAmount: 30, dueDate: "2026-02-10" },
+        { status: "PENDING", amount: 30, paidAmount: 0, dueDate: "2026-03-10" },
+      ],
+    } as never);
   });
 
   it("validates required fields and invalid numbers", async () => {
@@ -424,5 +446,271 @@ describe("TransactionFormModal", () => {
 
     await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows recurring scope choices and a before-save summary", async () => {
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    expect(screen.getByText("Só esta")).toBeTruthy();
+    expect(screen.getByText("Esta e as próximas")).toBeTruthy();
+    expect(screen.getByText("Todas")).toBeTruthy();
+    expect(screen.getByTestId("tx-form-edit-summary")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Esta e as próximas"));
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() =>
+      expect(mockUpdateTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        "tx-1",
+        expect.objectContaining({
+          recurrenceScope: "this_and_future",
+          occurrenceNumber: 1,
+        })
+      )
+    );
+  });
+
+  it("disables protected edit fields and explains why for paid and split entries", async () => {
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false, status: "PAID" })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    expect(screen.getByTestId("tx-form-amount-input").props.editable).toBe(
+      false
+    );
+    expect(
+      screen.getByTestId("tx-form-due-date").props.accessibilityState?.disabled
+    ).toBe(true);
+    expect(
+      screen.getByText("Estorne o pagamento para alterar valor ou data.")
+    ).toBeTruthy();
+
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({
+          groupId: "group-1",
+          recurrence: false,
+        })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    expect(screen.getByTestId("tx-form-amount-input").props.editable).toBe(
+      false
+    );
+    expect(
+      screen.getByText(
+        "Valor, data e parcelas não podem ser alterados em lançamentos divididos entre responsáveis."
+      )
+    ).toBeTruthy();
+  });
+
+  it("falls back to the selected payment when summary loading fails", async () => {
+    mockGetTransactionDeletionSummary.mockRejectedValueOnce(
+      new Error("offline")
+    );
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({
+          recurrence: false,
+          installmentsCount: 1,
+          status: "PAID",
+          paidAmount: 120,
+        })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/1 parcela paga mantida/)).toBeTruthy()
+    );
+  });
+
+  it("shows the singular recurring summary", async () => {
+    mockGetTransactionDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 1,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 1,
+      totalInstallments: 2,
+    });
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/1 ocorrência paga mantida/)).toBeTruthy()
+    );
+  });
+
+  it("explains the minimum installments and the recurring reason", async () => {
+    const view = await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(screen.getByText("2 parcelas já pagas: mínimo 3.")).toBeTruthy()
+    );
+    await view.unmount();
+
+    mockGetTransactionDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 1,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 1,
+      totalInstallments: 2,
+    });
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(screen.getByText("1 parcela já paga: mínimo 2.")).toBeTruthy()
+    );
+  });
+
+  it("shows why recurring entries have no installments", async () => {
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    expect(
+      screen.getByText(/Lançamentos recorrentes não têm parcelas/)
+    ).toBeTruthy();
+  });
+
+  it("keeps defaults when the transaction is missing or has no open installment", async () => {
+    mockGetTransactionById.mockResolvedValueOnce(null);
+    const view = await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(mockGetTransactionById).toHaveBeenCalledTimes(1)
+    );
+    await view.unmount();
+
+    mockGetTransactionById.mockResolvedValueOnce({
+      amount: 60,
+      installments: [
+        { status: "PAID", amount: 60, paidAmount: 60, dueDate: "2026-01-10" },
+      ],
+    } as never);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(mockGetTransactionById).toHaveBeenCalledTimes(2)
+    );
+  });
+
+  it("ignores late loads after unmount and non-paid load failures", async () => {
+    let resolveSummary: (value: never) => void = () => undefined;
+    mockGetTransactionDeletionSummary.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSummary = resolve as never;
+      })
+    );
+    const view = await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await view.unmount();
+    resolveSummary({
+      paidInstallments: 1,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 1,
+      totalInstallments: 2,
+    } as never);
+
+    mockGetTransactionDeletionSummary.mockRejectedValueOnce(new Error("x"));
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({
+          recurrence: false,
+          status: "PENDING",
+        })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(mockGetTransactionDeletionSummary).toHaveBeenCalledTimes(2)
+    );
   });
 });

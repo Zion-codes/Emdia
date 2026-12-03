@@ -1,4 +1,4 @@
-import { type JSX, useState } from "react";
+import { type JSX, useEffect, useState } from "react";
 import {
   ScrollView,
   Switch,
@@ -10,6 +10,8 @@ import {
   type AmountMode,
   type Category,
   createTransaction,
+  getTransactionDeletionSummary,
+  getTransactionById,
   type Invoice,
   isDatabaseError,
   type Owner,
@@ -136,13 +138,60 @@ function TransactionFormContent({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [duplicateConflict, setDuplicateConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [paidInstallmentCount, setPaidInstallmentCount] = useState(0);
+  const [paidAmountTotal, setPaidAmountTotal] = useState(0);
+  const [recurrenceScope, setRecurrenceScope] = useState<
+    "this" | "this_and_future" | "all"
+  >("this");
 
   const [step, setStep] = useState(1);
   const isEditing = editingItem !== null;
 
+  useEffect(() => {
+    if (!editingItem) return;
+    let isActive = true;
+    void Promise.all([
+      getTransactionDeletionSummary(db, editingItem.transactionId),
+      getTransactionById(db, editingItem.transactionId),
+    ])
+      .then(([summary, transaction]) => {
+        if (isActive) {
+          setPaidInstallmentCount(summary.paidInstallments);
+          if (transaction) {
+            setAmountInput(formatAmountInput(transaction.amount));
+            if (!editingItem.recurrence) {
+              const firstOpenInstallment = transaction.installments.find(
+                (installment) =>
+                  installment.status !== "PAID" && installment.paidAmount === 0
+              );
+              if (firstOpenInstallment) {
+                setDueDate(
+                  parseDateKeyToLocalDate(firstOpenInstallment.dueDate)
+                );
+              }
+            }
+          }
+          setPaidAmountTotal(
+            transaction?.installments
+              .filter((installment) => installment.status === "PAID")
+              .reduce((total, installment) => total + installment.amount, 0) ??
+              0
+          );
+        }
+      })
+      .catch(() => {
+        if (isActive && editingItem.status === "PAID") {
+          setPaidInstallmentCount(1);
+          setPaidAmountTotal(editingItem.paidAmount);
+        }
+      });
+    return () => {
+      isActive = false;
+    };
+  }, [db, editingItem]);
+
   const parsedInstallments = Number(installmentsInput.trim() || "0");
   const isInstallmentsMultiple =
-    !isEditing &&
     Number.isInteger(parsedInstallments) &&
     parsedInstallments > 1 &&
     parsedInstallments <= 360;
@@ -240,6 +289,13 @@ function TransactionFormContent({
           invoiceId,
           recurrence: editingItem.installmentsCount > 1 ? false : recurrence,
           notes: normalizedNotes,
+          amount: parsedAmount,
+          dueDate: toLocalDateKey(dueDate),
+          installmentsCount: parsedInstallments,
+          recurrenceScope: editingItem.recurrence ? recurrenceScope : undefined,
+          occurrenceNumber: editingItem.recurrence
+            ? editingItem.number
+            : undefined,
         });
       } else {
         await createTransaction(db, {
@@ -390,32 +446,49 @@ function TransactionFormContent({
             )}
           </>
         )}
-        {!isEditing && step === 2 ? (
+        {(!isEditing && step === 2) || isEditing ? (
           <>
-            <View style={styles.switchRow}>
-              <View style={styles.switchTextGroup}>
-                <Text style={styles.label}>Repete todo mês</Text>
-                <Text style={styles.helperText}>
-                  {isInstallmentsMultiple
-                    ? "Indisponível para lançamentos parcelados."
-                    : "Gera automaticamente os próximos meses."}
-                </Text>
+            {!isEditing && (
+              <View style={styles.switchRow}>
+                <View style={styles.switchTextGroup}>
+                  <Text style={styles.label}>Repete todo mês</Text>
+                  <Text style={styles.helperText}>
+                    {isInstallmentsMultiple
+                      ? "Indisponível para lançamentos parcelados."
+                      : "Gera automaticamente os próximos meses."}
+                  </Text>
+                </View>
+                <Switch
+                  value={recurrence}
+                  onValueChange={handleRecurrenceToggle}
+                  disabled={isInstallmentsMultiple}
+                  trackColor={{ false: colors.border, true: colors.accent }}
+                  thumbColor={colors.surface}
+                  accessibilityLabel="Repete todo mês"
+                  testID="tx-form-recurrence-switch"
+                />
               </View>
-              <Switch
-                value={recurrence}
-                onValueChange={handleRecurrenceToggle}
-                disabled={isInstallmentsMultiple}
-                trackColor={{ false: colors.border, true: colors.accent }}
-                thumbColor={colors.surface}
-                accessibilityLabel="Repete todo mês"
-                testID="tx-form-recurrence-switch"
-              />
-            </View>
+            )}
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Parcelas</Text>
               <TextInput
                 value={installmentsInput}
                 onChangeText={handleInstallmentsChange}
+                editable={
+                  !isEditing ||
+                  (!editingItem?.recurrence &&
+                    editingItem?.groupId === null &&
+                    (editingItem?.installmentsCount !== 1 ||
+                      editingItem?.status !== "PAID"))
+                }
+                accessibilityState={{
+                  disabled:
+                    isEditing &&
+                    (editingItem?.recurrence ||
+                      editingItem?.groupId !== null ||
+                      (editingItem?.installmentsCount === 1 &&
+                        editingItem?.status === "PAID")),
+                }}
                 placeholder="1"
                 placeholderTextColor={colors.placeholder}
                 keyboardType="number-pad"
@@ -423,9 +496,29 @@ function TransactionFormContent({
                 testID="tx-form-installments-input"
                 style={styles.input}
               />
+              {isEditing &&
+              !editingItem?.recurrence &&
+              editingItem?.groupId === null &&
+              paidInstallmentCount > 0 &&
+              !(
+                editingItem?.installmentsCount === 1 &&
+                editingItem?.status === "PAID"
+              ) ? (
+                <Text
+                  style={styles.helperText}
+                  testID="tx-form-min-installments"
+                >
+                  {`${paidInstallmentCount} parcela${paidInstallmentCount === 1 ? " já paga" : "s já pagas"}: mínimo ${paidInstallmentCount + 1}.`}
+                </Text>
+              ) : null}
+              {isEditing && editingItem?.recurrence ? (
+                <Text style={styles.helperText}>
+                  Lançamentos recorrentes não têm parcelas: use o escopo abaixo.
+                </Text>
+              ) : null}
             </View>
 
-            {isInstallmentsMultiple ? (
+            {isInstallmentsMultiple && !isEditing ? (
               <View
                 style={styles.previewBox}
                 testID="tx-form-installment-options"
@@ -558,6 +651,21 @@ function TransactionFormContent({
               <TextInput
                 secureTextEntry={isHidden}
                 value={amountInput}
+                editable={
+                  !isEditing ||
+                  (editingItem?.groupId === null &&
+                    (editingItem?.recurrence ||
+                      editingItem?.installmentsCount !== 1 ||
+                      editingItem?.status !== "PAID"))
+                }
+                accessibilityState={{
+                  disabled:
+                    isEditing &&
+                    (editingItem?.groupId !== null ||
+                      (!editingItem?.recurrence &&
+                        editingItem?.installmentsCount === 1 &&
+                        editingItem?.status === "PAID")),
+                }}
                 onChangeText={(value) => {
                   setAmountInput(value);
                   setDuplicateConflict(false);
@@ -575,8 +683,71 @@ function TransactionFormContent({
               label="Primeiro vencimento"
               value={dueDate}
               onChange={setDueDate}
+              disabled={
+                isEditing &&
+                (editingItem?.groupId !== null ||
+                  (!editingItem?.recurrence &&
+                    editingItem?.installmentsCount === 1 &&
+                    editingItem?.status === "PAID"))
+              }
               testID="tx-form-due-date"
             />
+            {isEditing && editingItem?.groupId !== null ? (
+              <Text style={styles.helperText}>
+                Valor, data e parcelas não podem ser alterados em lançamentos
+                divididos entre responsáveis.
+              </Text>
+            ) : null}
+            {isEditing &&
+            !editingItem?.recurrence &&
+            editingItem?.installmentsCount === 1 &&
+            editingItem.status === "PAID" ? (
+              <Text style={styles.helperText}>
+                Estorne o pagamento para alterar valor ou data.
+              </Text>
+            ) : null}
+            {isEditing && editingItem?.recurrence ? (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Aplicar alteração a</Text>
+                {(
+                  [
+                    ["this", "Só esta"],
+                    ["this_and_future", "Esta e as próximas"],
+                    ["all", "Todas"],
+                  ] as const
+                ).map(([scope, label]) => (
+                  <TouchableOpacity
+                    key={scope}
+                    onPress={() => setRecurrenceScope(scope)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: recurrenceScope === scope }}
+                    testID={`tx-form-scope-${scope}`}
+                    style={[
+                      styles.segmentButton,
+                      recurrenceScope === scope ? styles.segmentSelected : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        recurrenceScope === scope
+                          ? styles.segmentTextSelected
+                          : null,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
+            {isEditing && parsedAmount > 0 && parsedInstallments > 0 ? (
+              <Text style={styles.helperText} testID="tx-form-edit-summary">
+                {editingItem?.recurrence
+                  ? `${paidInstallmentCount} ocorrência${paidInstallmentCount === 1 ? " paga" : "s pagas"} mantida${paidInstallmentCount === 1 ? "" : "s"}; ${formatMoney(parsedAmount)} por ocorrência.`
+                  : `${paidInstallmentCount} parcela${paidInstallmentCount === 1 ? " paga" : "s pagas"} mantida${paidInstallmentCount === 1 ? "" : "s"}; restante ${formatMoney(Math.max(0, parsedAmount - paidAmountTotal))} em ${Math.max(0, parsedInstallments - paidInstallmentCount)} parcelas.`}
+              </Text>
+            ) : null}
           </>
         ) : null}
 

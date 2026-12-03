@@ -548,6 +548,311 @@ describe("transactions repository", () => {
     );
   });
 
+  it("redistributes an edited purchase around paid installments and preserves the paid rows", async () => {
+    const owner = await getSelfOwner(db);
+    const purchase = await createTransaction(db, {
+      name: "Compra",
+      type: "EXPENSE",
+      amount: 120,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      installmentsCount: 12,
+    });
+    for (const installment of purchase.installments.slice(0, 3)) {
+      await settleInstallment(db, installment.id, { confirmed: true });
+    }
+    const paidBefore = purchase.installments.slice(0, 3).map((item) => ({
+      id: item.id,
+      amount: item.amount,
+      dueDate: item.dueDate,
+    }));
+
+    const edited = await updateTransaction(db, purchase.id, {
+      amount: 100,
+      installmentsCount: 10,
+      dueDate: "2026-04-15",
+    });
+    expect(edited.installments).toHaveLength(10);
+    expect(
+      edited.installments
+        .slice(0, 3)
+        .map(({ id, amount, dueDate }) => ({ id, amount, dueDate }))
+    ).toEqual(paidBefore);
+    expect(
+      edited.installments.reduce(
+        (sum, item) => sum + Math.round(item.amount * 100),
+        0
+      )
+    ).toBe(10000);
+    expect(edited.installments.map((item) => item.dueDate)).toEqual([
+      "2026-01-10",
+      "2026-02-10",
+      "2026-03-10",
+      "2026-04-15",
+      "2026-05-15",
+      "2026-06-15",
+      "2026-07-15",
+      "2026-08-15",
+      "2026-09-15",
+      "2026-10-15",
+    ]);
+  });
+
+  it("supports adding installments and rejects a total below paid installments", async () => {
+    const owner = await getSelfOwner(db);
+    const purchase = await createTransaction(db, {
+      name: "Notebook",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      installmentsCount: 2,
+    });
+    await settleInstallment(db, purchase.installments[0].id, {
+      confirmed: true,
+    });
+    const expanded = await updateTransaction(db, purchase.id, {
+      amount: 150,
+      installmentsCount: 4,
+    });
+    expect(expanded.installments).toHaveLength(4);
+    expect(
+      expanded.installments.reduce(
+        (sum, item) => sum + Math.round(item.amount * 100),
+        0
+      )
+    ).toBe(15000);
+    await expect(
+      updateTransaction(db, purchase.id, { amount: 40 })
+    ).rejects.toThrow(
+      "O novo valor não pode ser menor que a soma das parcelas pagas."
+    );
+  });
+
+  it("applies recurring edits to this occurrence, future occurrences, or all open occurrences", async () => {
+    const owner = await getSelfOwner(db);
+    const recurring = await createTransaction(db, {
+      name: "Aluguel",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      recurrence: true,
+    });
+    await db.runAsync(
+      `INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, created_at, updated_at, deleted_at)
+       VALUES ('future-2', ?, 2, 10000, 0, '2026-02-10', NULL, 'PENDING', 't', 't', NULL),
+              ('future-3', ?, 3, 10000, 0, '2026-03-10', NULL, 'PENDING', 't', 't', NULL)`,
+      recurring.id,
+      recurring.id
+    );
+    await updateTransaction(db, recurring.id, {
+      amount: 120,
+      dueDate: "2026-02-12",
+      recurrenceScope: "this",
+      occurrenceNumber: 2,
+    });
+    let current = await getTransactionById(db, recurring.id);
+    expect(current!.installments.map((item) => item.dueDate)).toEqual([
+      "2026-01-10",
+      "2026-02-12",
+      "2026-03-10",
+    ]);
+    await updateTransaction(db, recurring.id, {
+      amount: 130,
+      dueDate: "2026-02-14",
+      recurrenceScope: "this_and_future",
+      occurrenceNumber: 2,
+    });
+    current = await getTransactionById(db, recurring.id);
+    expect(current!.installments.map((item) => item.dueDate)).toEqual([
+      "2026-01-10",
+      "2026-02-14",
+      "2026-03-14",
+    ]);
+    await settleInstallment(db, current!.installments[0].id, {
+      confirmed: true,
+    });
+    await updateTransaction(db, recurring.id, {
+      amount: 140,
+      recurrenceScope: "all",
+      occurrenceNumber: 2,
+    });
+    current = await getTransactionById(db, recurring.id);
+    expect(current!.installments.map((item) => item.amount)).toEqual([
+      100, 140, 140,
+    ]);
+  });
+
+  it("rejects protected changes for split, paid, partially paid, and invalid recurrence edits", async () => {
+    const owner = await getSelfOwner(db);
+    const split = await createSplitTransaction(db, {
+      name: "Dividida",
+      type: "EXPENSE",
+      totalAmount: 20,
+      dueDate: "2026-01-10",
+      parts: [
+        { ownerId: owner!.id, amount: 10 },
+        { ownerId: (await createOwner(db, { name: "Bia" })).id, amount: 10 },
+      ],
+    });
+    await expect(
+      updateTransaction(db, split[0].id, { amount: 30 })
+    ).rejects.toThrow("Valor, data e parcelas não podem ser alterados");
+    const renamedSplit = await updateTransaction(db, split[0].id, {
+      name: "Dividida renomeada",
+      amount: 10,
+      dueDate: "2026-01-10",
+    });
+    expect(renamedSplit.name).toBe("Dividida renomeada");
+
+    const simple = await createTransaction(db, {
+      name: "Quitada",
+      type: "EXPENSE",
+      amount: 10,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      invoiceId: await insertInvoice(db, "Cartão quitado"),
+    });
+    await settleInstallment(db, simple.installments[0].id, { confirmed: true });
+    await expect(
+      updateTransaction(db, simple.id, { amount: 11 })
+    ).rejects.toThrow("Estorne o pagamento para alterar valor ou data.");
+    const renamedPaid = await updateTransaction(db, simple.id, {
+      name: "Quitada renomeada",
+      amount: 10,
+      dueDate: "2026-01-10",
+    });
+    expect(renamedPaid.name).toBe("Quitada renomeada");
+    await expect(
+      updateTransaction(db, simple.id, { invoiceId: null })
+    ).rejects.toThrow("A fatura de parcelas pagas não pode ser alterada.");
+
+    const partial = await createTransaction(db, {
+      name: "Parcial",
+      type: "EXPENSE",
+      amount: 20,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      installmentsCount: 2,
+    });
+    await db.runAsync(
+      "UPDATE installments SET paid_amount = 100 WHERE id = ?",
+      partial.installments[0].id
+    );
+    await expect(
+      updateTransaction(db, partial.id, { amount: 21 })
+    ).rejects.toThrow("Estorne os pagamentos parciais");
+    await expect(
+      updateTransaction(db, partial.id, { dueDate: "2026-03-10" })
+    ).rejects.toThrow("Estorne os pagamentos parciais");
+    await expect(
+      updateTransaction(db, partial.id, { installmentsCount: 3 })
+    ).rejects.toThrow("Estorne os pagamentos parciais");
+
+    const recurring = await createTransaction(db, {
+      name: "Mensal",
+      type: "EXPENSE",
+      amount: 10,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      recurrence: true,
+    });
+    await expect(
+      updateTransaction(db, recurring.id, { amount: 12 })
+    ).rejects.toThrow("Escolha o escopo da alteração recorrente.");
+    await expect(
+      updateTransaction(db, recurring.id, {
+        amount: 12,
+        recurrenceScope: "this",
+        occurrenceNumber: 8,
+      })
+    ).rejects.toThrow("Ocorrência não encontrada.");
+    await expect(
+      updateTransaction(db, recurring.id, { installmentsCount: 2 })
+    ).rejects.toThrow(
+      "A quantidade de parcelas não pode ser alterada em lançamentos recorrentes."
+    );
+    await updateTransaction(db, recurring.id, { recurrenceScope: "all" });
+    const savedRecurring = await getTransactionById(db, recurring.id);
+    await settleInstallment(db, savedRecurring!.installments[0].id, {
+      confirmed: true,
+    });
+    await expect(
+      updateTransaction(db, recurring.id, { recurrenceScope: "this" })
+    ).rejects.toThrow("Não há ocorrências em aberto neste escopo.");
+  });
+
+  it("enforces installment minimums and handles edits with no remaining balance", async () => {
+    const owner = await getSelfOwner(db);
+    const purchase = await createTransaction(db, {
+      name: "À vista parcelada",
+      type: "EXPENSE",
+      amount: 30,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      installmentsCount: 3,
+    });
+    await settleInstallment(db, purchase.installments[0].id, {
+      confirmed: true,
+    });
+    await expect(
+      updateTransaction(db, purchase.id, { amount: 40, installmentsCount: 1 })
+    ).rejects.toThrow("O número de parcelas precisa ser maior");
+    const updated = await updateTransaction(db, purchase.id, {
+      amount: 10,
+      installmentsCount: 1,
+    });
+    expect(updated.installments).toHaveLength(1);
+    expect(updated.installmentsCount).toBe(1);
+    expect(updated.installments[0].status).toBe("PAID");
+  });
+
+  it("calculates the first open date when a purchase has no paid installments", async () => {
+    const owner = await getSelfOwner(db);
+    const purchase = await createTransaction(db, {
+      name: "Sem pagamentos",
+      type: "EXPENSE",
+      amount: 90,
+      dueDate: "2026-01-31",
+      ownerId: owner!.id,
+      installmentsCount: 3,
+    });
+    const updated = await updateTransaction(db, purchase.id, {
+      amount: 120,
+      installmentsCount: 4,
+    });
+    expect(updated.installments.map((item) => item.dueDate)).toEqual([
+      "2026-01-31",
+      "2026-02-28",
+      "2026-03-31",
+      "2026-04-30",
+    ]);
+  });
+
+  it("adds open installments when every existing installment is paid", async () => {
+    const owner = await getSelfOwner(db);
+    const purchase = await createTransaction(db, {
+      name: "Quitada toda",
+      type: "EXPENSE",
+      amount: 20,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      installmentsCount: 2,
+    });
+    for (const installment of purchase.installments) {
+      await settleInstallment(db, installment.id, { confirmed: true });
+    }
+    const updated = await updateTransaction(db, purchase.id, {
+      amount: 30,
+      installmentsCount: 3,
+    });
+    expect(updated.installments).toHaveLength(3);
+    expect(
+      updated.installments.filter((item) => item.status === "PAID")
+    ).toHaveLength(2);
+  });
+
   it("preserves paid installment history when deleting a partially paid transaction", async () => {
     const owner = (await getSelfOwner(db))!;
     const purchase = await createTransaction(db, {

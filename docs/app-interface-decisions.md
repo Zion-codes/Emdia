@@ -30,3 +30,36 @@ Adotar a **Opção 1**:
 - Usuários conseguem migrar de aparelho ou recuperar dados localmente sem depender de servidores externos.
 - A política de privacidade e a ficha das lojas permanecem consistentes com o comportamento real do aplicativo.
 - Novas migrações de banco em `src/database/migrations` deverão registrar, quando adicionarem ou alterarem colunas obrigatórias, o respectivo passo de migração em `BACKUP_SCHEMA_MIGRATIONS` (`src/database/backup.ts`).
+
+## ZIO-36: Fechamento do cartão na competência da fatura
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+O `closing_day` do cartão era salvo e exibido, mas nunca usado: as parcelas eram agrupadas pelo mês de `installments.due_date`, que era simplesmente a data digitada no lançamento. Num cartão que fecha dia 25 e vence dia 5, uma compra de 28/11 caía na fatura errada.
+
+### Opções Avaliadas
+
+1. **Opção 1 (Escolhida):** em lançamento de cartão com `closing_day`, a data informada é a **data da compra** e o vencimento de cada parcela é calculado a partir dela.
+2. **Opção 2:** manter a data informada como vencimento e apenas explicar isso na interface.
+
+### Decisão
+
+- **Data da compra:** com um cartão que tenha `closing_day` selecionado (e lançamento não recorrente), o rótulo da data vira "Data da compra" e o formulário mostra "1ª parcela na fatura que vence em DD/MM" (com o ano quando o vencimento cai em outro ano), calculado ao vivo. A data fica guardada em `transactions.purchase_date` (migração 002), incluída no backup (schema v2; backups v1 são aceitos e ficam com `purchase_date` nulo).
+- **Regra do ciclo** (helper puro `computeCardInstallmentDueDates`, em `src/database/cardInstallments.ts`): compra até o `closing_day` (inclusive) fecha no mês da compra; depois dele, no mês seguinte. O vencimento fica no mês do fechamento quando `due_day > closing_day`; caso contrário, no mês seguinte ao fechamento. Dias inexistentes no mês (ex.: 31 em fevereiro) vão para o último dia do mês. A parcela _k_ vence _k−1_ meses depois da primeira. Exemplo (fecha 25, vence 5): compra em 20/11 vence em 05/12; compra em 28/11 vence em 05/01.
+- **Agrupamento da fatura:** continua pelo mês de `installments.due_date`; nada mudou nas consultas de fatura.
+- **Sem `closing_day` válido, lançamento recorrente ou sem cartão:** a data informada continua sendo o vencimento (comportamento anterior), e a interface informa isso quando um cartão é escolhido. Recorrentes não usam o ciclo porque a data é o dia de vencimento repetido a cada mês.
+- **Edição:** alterar valor, data ou parcelas de um lançamento de cartão recalcula só as parcelas em aberto com a configuração atual do cartão (parcelas pagas não mudam). Trocar para um cartão com fechamento passa a tratar a data exibida como data da compra; trocar para um cartão sem fechamento limpa `purchase_date` e mantém os vencimentos. Em lançamentos divididos entre responsáveis, a troca de cartão não recalcula vencimentos.
+- **Duplicidade:** a verificação de lançamento duplicado compara o vencimento calculado da 1ª parcela.
+- **Formulário:** a escolha da fatura passou para o passo 2 (junto da data), para que o rótulo e o texto auxiliar reajam à escolha do cartão.
+
+### Dados existentes
+
+Lançamentos criados antes desta mudança **não são migrados nem remanejados**: não há como saber se a data antiga era a da compra ou o vencimento. Eles ficam com `purchase_date` nulo, mantêm os vencimentos atuais e só passam a usar o ciclo se a data for alterada na edição ou se o lançamento for movido para outro cartão com fechamento.
+
+### Consequências
+
+- Alterar o `closing_day` ou o `due_day` de um cartão não remaneja lançamentos já criados; as parcelas em aberto são recalculadas apenas na próxima edição de valor, data ou parcelas do lançamento.
+- O contrato de sincronização (`docs/postgres-sync-contract.md`) ganha a coluna opcional `transactions.purchase_date`.

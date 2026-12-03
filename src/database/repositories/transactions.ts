@@ -1,5 +1,9 @@
 import * as SQLite from "expo-sqlite";
 import {
+  computeCardInstallmentDueDates,
+  isValidCardDay,
+} from "../cardInstallments";
+import {
   addMonthsToDateKey,
   assertMonthKey,
   diffMonths,
@@ -73,6 +77,11 @@ export interface TransactionListItem {
   recurrence: boolean;
   active: boolean;
   notes: string | null;
+  /**
+   * Data da compra, preservada em lançamentos de cartão com dia de fechamento.
+   * `null` quando a data informada é o próprio vencimento.
+   */
+  purchaseDate: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -81,6 +90,10 @@ export interface CreateTransactionInput {
   name: string;
   type: TransactionType;
   amount: number;
+  /**
+   * Vencimento da 1ª parcela. Em lançamento vinculado a cartão com dia de
+   * fechamento (e não recorrente), é a data da compra.
+   */
   dueDate: string;
   ownerId: string;
   categoryId?: string | null;
@@ -135,6 +148,8 @@ export interface DuplicateCheckInput {
   amount: number;
   dueDate: string;
   ownerId: string;
+  invoiceId?: string | null;
+  recurrence?: boolean;
 }
 
 export interface TransactionListFilter {
@@ -167,6 +182,15 @@ interface TransactionRow {
   notes: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface TransactionUpdateRow extends TransactionRow {
+  purchase_date: string | null;
+}
+
+interface InvoiceCycle {
+  closingDay: number;
+  dueDay: number;
 }
 
 interface InstallmentRow {
@@ -205,6 +229,7 @@ interface TransactionListRow {
   recurrence: number;
   active: number;
   notes: string | null;
+  purchase_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -224,6 +249,63 @@ interface PreparedTransaction {
   active: boolean;
   notes: string | null;
   allowDuplicate: boolean;
+}
+
+interface InstallmentSchedule {
+  purchaseDate: string | null;
+  dueDates: string[];
+}
+
+async function resolveInvoiceCycle(
+  db: SQLite.SQLiteDatabase,
+  invoiceId: string | null
+): Promise<InvoiceCycle | null> {
+  if (invoiceId === null) {
+    return null;
+  }
+
+  const row = await db.getFirstAsync<{
+    due_day: number;
+    closing_day: number | null;
+  }>(
+    `SELECT due_day, closing_day FROM invoices WHERE id = ? AND deleted_at IS NULL`,
+    invoiceId
+  );
+  if (
+    !row ||
+    !isValidCardDay(row.closing_day) ||
+    !isValidCardDay(row.due_day)
+  ) {
+    return null;
+  }
+
+  return { closingDay: row.closing_day, dueDay: row.due_day };
+}
+
+function buildInstallmentSchedule(
+  cycle: InvoiceCycle | null,
+  recurrence: boolean,
+  dateKey: string,
+  installmentsCount: number
+): InstallmentSchedule {
+  if (cycle === null || recurrence) {
+    return {
+      purchaseDate: null,
+      dueDates: Array.from({ length: installmentsCount }, (_, index) =>
+        addMonthsToDateKey(dateKey, index)
+      ),
+    };
+  }
+
+  return {
+    purchaseDate: dateKey,
+    dueDates: computeCardInstallmentDueDates({
+      purchaseDate: dateKey,
+      closingDay: cycle.closingDay,
+      dueDay: cycle.dueDay,
+      installmentsCount,
+    }),
+  };
 }
 
 function mapTransactionRow(row: TransactionRow): Transaction {
@@ -465,12 +547,19 @@ async function createTransactionInTxn(
     prepared.invoiceId
   );
 
+  const schedule = buildInstallmentSchedule(
+    await resolveInvoiceCycle(txn, prepared.invoiceId),
+    prepared.recurrence,
+    prepared.dueDateKey,
+    prepared.installmentsCount
+  );
+
   if (!prepared.allowDuplicate) {
     const duplicates = await findDuplicatesInTxn(
       txn,
       prepared.name,
       prepared.totalCents,
-      prepared.dueDateKey,
+      schedule.dueDates[0],
       prepared.ownerId
     );
 
@@ -499,10 +588,11 @@ async function createTransactionInTxn(
        recurrence,
        active,
        notes,
+       purchase_date,
        created_at,
        updated_at,
        deleted_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     transactionId,
     prepared.name,
     prepared.type,
@@ -515,6 +605,7 @@ async function createTransactionInTxn(
     prepared.recurrence ? 1 : 0,
     prepared.active ? 1 : 0,
     prepared.notes,
+    schedule.purchaseDate,
     timestamp,
     timestamp
   );
@@ -526,7 +617,7 @@ async function createTransactionInTxn(
     const installmentId = generateUuid();
     const installmentNumber = index + 1;
     const installmentAmountCents = prepared.installmentAmountsCents[index];
-    const installmentDueDate = addMonthsToDateKey(prepared.dueDateKey, index);
+    const installmentDueDate = schedule.dueDates[index];
 
     await txn.runAsync(
       `INSERT INTO installments (
@@ -598,7 +689,14 @@ export async function findDuplicateTransactions(
     "O responsável é obrigatório."
   );
 
-  return findDuplicatesInTxn(db, name, amountCents, dueDateKey, ownerId);
+  const [firstDueDate] = buildInstallmentSchedule(
+    await resolveInvoiceCycle(db, input.invoiceId ?? null),
+    input.recurrence ?? false,
+    dueDateKey,
+    1
+  ).dueDates;
+
+  return findDuplicatesInTxn(db, name, amountCents, firstDueDate, ownerId);
 }
 
 export async function createTransaction(
@@ -879,7 +977,7 @@ export async function updateTransaction(
   let updated: TransactionWithInstallments | null = null;
 
   await db.withExclusiveTransactionAsync(async (txn) => {
-    const existing = await txn.getFirstAsync<TransactionRow>(
+    const existing = await txn.getFirstAsync<TransactionUpdateRow>(
       `SELECT
          id,
          name,
@@ -893,6 +991,7 @@ export async function updateTransaction(
          recurrence,
          active,
          notes,
+         purchase_date,
          created_at,
          updated_at
        FROM transactions
@@ -945,17 +1044,40 @@ export async function updateTransaction(
         (row) => row.status !== "PAID" && row.paid_amount === 0
       ) ?? installmentRows[0];
     const isRecurring = existing.recurrence === 1;
+    const isSplit = existing.group_id !== null;
+    const invoiceChanged =
+      input.invoiceId !== undefined && input.invoiceId !== existing.invoice_id;
+    // Em cartão com dia de fechamento (não recorrente), a data do formulário é
+    // a data da compra; senão, é o vencimento da primeira parcela em aberto.
+    // Lançamentos antigos (sem data da compra) só passam a usar o ciclo ao
+    // serem movidos para outro cartão com fechamento.
+    const cycle =
+      isRecurring || nextRecurrence
+        ? null
+        : await resolveInvoiceCycle(txn, nextInvoiceId);
+    const nextCycle =
+      existing.purchase_date !== null || invoiceChanged ? cycle : null;
+    const formDate =
+      nextCycle !== null && existing.purchase_date !== null
+        ? existing.purchase_date
+        : baselineRow?.due_date;
     // Valores idênticos aos atuais não são uma alteração (o formulário reenvia
     // todos os campos), então não disparam as regras de proteção.
     const parsedDate =
       input.dueDate === undefined ? null : normalizeDateKey(input.dueDate);
-    const requestedDate =
-      !isRecurring && parsedDate === baselineRow?.due_date ? null : parsedDate;
+    const movedToCycleInvoice =
+      !isRecurring && !isSplit && nextCycle !== null && invoiceChanged;
+    let requestedDate =
+      !isRecurring && parsedDate === formDate ? null : parsedDate;
+    if (movedToCycleInvoice && requestedDate === null) {
+      // Ao trocar para um cartão com fechamento, a data exibida passa a ser a
+      // data da compra e o vencimento precisa ser recalculado.
+      requestedDate = formDate ?? null;
+    }
     const parsedAmount =
       input.amount === undefined ? null : toPositiveCents(input.amount);
     const requestedAmount =
       !isRecurring && parsedAmount === existing.amount ? null : parsedAmount;
-    const isSplit = existing.group_id !== null;
 
     if (
       isSplit &&
@@ -1016,17 +1138,18 @@ export async function updateTransaction(
         "Escolha o escopo da alteração recorrente."
       );
     }
-    if (
-      paidRows.length > 0 &&
-      input.invoiceId !== undefined &&
-      input.invoiceId !== existing.invoice_id
-    ) {
+    if (paidRows.length > 0 && invoiceChanged) {
       throw new DatabaseError(
         "CONFLICT",
         "A fatura de parcelas pagas não pode ser alterada."
       );
     }
 
+    let nextPurchaseDate = existing.purchase_date;
+    if (!isRecurring && !isSplit) {
+      nextPurchaseDate =
+        nextCycle === null ? null : (requestedDate ?? existing.purchase_date);
+    }
     let nextTotalCents = requestedAmount ?? existing.amount;
     let nextInstallmentsCount = existing.installments_count;
     let recurringRowsToUpdate: InstallmentRow[] | null = null;
@@ -1081,16 +1204,27 @@ export async function updateTransaction(
         (row) => row.status !== "PAID" && row.paid_amount === 0
       );
       const timestamp = nowIsoUtc();
+      const cycleDueDates =
+        nextCycle !== null && nextPurchaseDate !== null && openCount > 0
+          ? computeCardInstallmentDueDates({
+              purchaseDate: nextPurchaseDate,
+              closingDay: nextCycle.closingDay,
+              dueDay: nextCycle.dueDay,
+              installmentsCount: paidRows.length + openCount,
+            })
+          : null;
       for (let index = 0; index < openCount; index += 1) {
         const row = openRows[index];
         const number = paidRows.length + index + 1;
-        const dueDate = addMonthsToDateKey(
-          requestedDate ??
-            (paidRows.length > 0
-              ? (openRows[0]?.due_date ?? installmentRows[0].due_date)
-              : installmentRows[0].due_date),
-          index
-        );
+        const dueDate =
+          cycleDueDates?.[paidRows.length + index] ??
+          addMonthsToDateKey(
+            requestedDate ??
+              (paidRows.length > 0
+                ? (openRows[0]?.due_date ?? installmentRows[0].due_date)
+                : installmentRows[0].due_date),
+            index
+          );
         if (row) {
           await txn.runAsync(
             `UPDATE installments SET number = ?, amount = ?, due_date = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
@@ -1153,6 +1287,7 @@ export async function updateTransaction(
          active = ?,
          notes = ?,
          installments_count = ?,
+         purchase_date = ?,
          updated_at = ?
        WHERE id = ? AND deleted_at IS NULL`,
       nextName,
@@ -1165,6 +1300,7 @@ export async function updateTransaction(
       nextActive ? 1 : 0,
       nextNotes,
       nextInstallmentsCount,
+      nextPurchaseDate,
       timestamp,
       existing.id
     );
@@ -1583,6 +1719,7 @@ export async function listTransactions(
        t.recurrence AS recurrence,
        t.active AS active,
        t.notes AS notes,
+       t.purchase_date AS purchase_date,
        t.created_at AS created_at,
        t.updated_at AS updated_at
      FROM installments i
@@ -1621,6 +1758,7 @@ export async function listTransactions(
     recurrence: row.recurrence === 1,
     active: row.active === 1,
     notes: row.notes,
+    purchaseDate: row.purchase_date,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }));
@@ -1718,6 +1856,7 @@ export async function listTransactions(
         recurrence: row.recurrence === 1,
         active: row.active === 1,
         notes: row.notes,
+        purchaseDate: null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       });

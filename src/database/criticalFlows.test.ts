@@ -125,7 +125,7 @@ describe("critical financial flows with real in-memory SQLite", () => {
     const invoice = await createInvoice(db, {
       name: "Cartão Principal",
       dueDay: 10,
-      closingDay: 3,
+      closingDay: null,
       limitAmount: 5000,
     });
 
@@ -427,7 +427,7 @@ describe("critical financial flows with real in-memory SQLite", () => {
     const invoice = await createInvoice(db, {
       name: "Cartão Backup",
       dueDay: 10,
-      closingDay: 3,
+      closingDay: null,
       limitAmount: 10000,
     });
 

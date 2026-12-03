@@ -92,7 +92,7 @@ describe("database backup", () => {
     expect(payload.app).toBe(BACKUP_APP);
     expect(payload.format).toBe(BACKUP_FORMAT);
     expect(payload.backupVersion).toBe(BACKUP_VERSION);
-    expect(payload.schemaVersion).toBe(1);
+    expect(payload.schemaVersion).toBe(2);
     expect(payload.exportedAt).toBeTruthy();
 
     expect(payload.data.categories).toHaveLength(2);
@@ -110,7 +110,7 @@ describe("database backup", () => {
     expect(payload.data.investment_contributions).toHaveLength(1);
 
     const summary = summarizeBackup(payload);
-    expect(summary.schemaVersion).toBe(1);
+    expect(summary.schemaVersion).toBe(2);
     expect(summary.backupVersion).toBe(1);
     expect(summary.totalRecords).toBe(17);
     expect(summary.counts.transactions).toBe(2);
@@ -161,11 +161,11 @@ describe("database backup", () => {
       parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 0 }))
     );
     expectValidationError(() =>
-      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 2 }), 1)
+      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 3 }), 2)
     );
     expect(() =>
-      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 2 }), 1)
-    ).toThrow("Versão de schema do backup (v2) é maior que a suportada (v1).");
+      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 3 }), 2)
+    ).toThrow("Versão de schema do backup (v3) é maior que a suportada (v2).");
     expectValidationError(() =>
       parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 1.5 }))
     );
@@ -422,13 +422,13 @@ describe("database backup", () => {
     await seedFullSample(db);
     const backup = await exportDatabaseBackup(db);
 
-    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 2);
-    expect(parsedOlder.schemaVersion).toBe(2);
+    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 3);
+    expect(parsedOlder.schemaVersion).toBe(3);
 
-    expect(migrateBackupPayload(backup).schemaVersion).toBe(1);
+    expect(migrateBackupPayload(backup).schemaVersion).toBe(2);
 
-    const migrated = migrateBackupPayload(backup, 2, {
-      2: (tables) => ({
+    const migrated = migrateBackupPayload(backup, 3, {
+      3: (tables) => ({
         ...tables,
         categories: tables.categories.map((cat) => ({
           ...cat,
@@ -436,12 +436,12 @@ describe("database backup", () => {
         })),
       }),
     });
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.data.categories[1].icon).toBe("tag");
 
     expect(() =>
-      migrateBackupPayload({ ...backup, schemaVersion: 3 }, 2)
-    ).toThrow("Versão de schema do backup (v3) é maior que a suportada (v2).");
+      migrateBackupPayload({ ...backup, schemaVersion: 4 }, 3)
+    ).toThrow("Versão de schema do backup (v4) é maior que a suportada (v3).");
   });
 
   it("rolls back entire restore when recurring installment step fails inside transaction", async () => {
@@ -499,7 +499,7 @@ describe("database backup", () => {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
 
-    expect(result.schemaVersion).toBe(1);
+    expect(result.schemaVersion).toBe(2);
     expect(result.restoredCounts.categories).toBe(2);
     expect(result.restoredCounts.transactions).toBe(2);
     expect(result.recurrence.createdInstallmentsCount).toBe(2);
@@ -533,14 +533,14 @@ describe("database backup", () => {
       DELETE FROM goals;
       DELETE FROM invoices;
       DELETE FROM categories;
-      PRAGMA user_version = 2;
+      PRAGMA user_version = 3;
     `);
 
     const result = await restoreDatabaseBackup(db, backup, {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
 
-    expect(result.schemaVersion).toBe(2);
+    expect(result.schemaVersion).toBe(3);
     expect(result.restoredCounts.categories).toBe(2);
   });
 
@@ -549,7 +549,7 @@ describe("database backup", () => {
     const backup = await exportDatabaseBackup(db);
     const mismatchedPayload: BackupPayloadV1 = {
       ...backup,
-      schemaVersion: 2,
+      schemaVersion: 3,
     };
 
     await expect(
@@ -562,5 +562,98 @@ describe("database backup", () => {
       "SELECT id FROM categories WHERE id = 'cat-1'"
     );
     expect(preserved?.id).toBe("cat-1");
+  });
+
+  it("exports and restores the purchase date of card transactions", async () => {
+    await seedFullSample(db);
+    await db.execAsync(
+      "UPDATE transactions SET purchase_date = '2026-11-28' WHERE id = 'tx-1'"
+    );
+    const backup = await exportDatabaseBackup(db);
+    expect(
+      backup.data.transactions.map((row) => [row.id, row.purchase_date])
+    ).toEqual([
+      ["tx-1", "2026-11-28"],
+      ["tx-2", null],
+    ]);
+
+    await db.execAsync(`
+      DELETE FROM investment_contributions;
+      DELETE FROM installments;
+      DELETE FROM transactions;
+    `);
+    await restoreDatabaseBackup(
+      db,
+      parseAndValidateBackup(JSON.stringify(backup)),
+      { referenceDate: new Date("2026-03-15T12:00:00.000Z") }
+    );
+
+    const restored = await db.getAllAsync<{
+      id: string;
+      purchase_date: string | null;
+    }>("SELECT id, purchase_date FROM transactions ORDER BY id");
+    expect(restored).toEqual([
+      { id: "tx-1", purchase_date: "2026-11-28" },
+      { id: "tx-2", purchase_date: null },
+    ]);
+  });
+
+  it("restores a backup from the previous schema version (v1, without purchase_date)", async () => {
+    await seedFullSample(db);
+    const current = await exportDatabaseBackup(db);
+    const v1Transactions = current.data.transactions.map((row) => {
+      const legacyRow: Record<string, unknown> = { ...row };
+      delete legacyRow.purchase_date;
+      return legacyRow;
+    });
+    const v1Json = JSON.stringify({
+      ...current,
+      schemaVersion: 1,
+      data: { ...current.data, transactions: v1Transactions },
+    });
+
+    const parsed = parseAndValidateBackup(v1Json);
+    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.data.transactions.map((row) => row.purchase_date)).toEqual([
+      null,
+      null,
+    ]);
+
+    // O backup v1 também é aceito sem passar pela migração de payload.
+    const v1Payload = JSON.parse(v1Json) as BackupPayloadV1;
+    await db.execAsync(`
+      DELETE FROM investment_contributions;
+      DELETE FROM installments;
+      DELETE FROM transactions;
+    `);
+    const result = await restoreDatabaseBackup(db, v1Payload, {
+      referenceDate: new Date("2026-03-15T12:00:00.000Z"),
+    });
+    expect(result.schemaVersion).toBe(2);
+    expect(result.restoredCounts.transactions).toBe(2);
+
+    const restored = await db.getAllAsync<{ purchase_date: string | null }>(
+      "SELECT purchase_date FROM transactions"
+    );
+    expect(restored.map((row) => row.purchase_date)).toEqual([null, null]);
+  });
+
+  it("rejects an invalid purchase_date in the backup", async () => {
+    await seedFullSample(db);
+    const backup = await exportDatabaseBackup(db);
+    const broken = {
+      ...backup,
+      data: {
+        ...backup.data,
+        transactions: backup.data.transactions.map((row, index) => ({
+          ...row,
+          purchase_date: index === 0 ? "2026-02-31" : null,
+        })),
+      },
+    };
+
+    expect(() => parseAndValidateBackup(JSON.stringify(broken))).toThrow(
+      "Data inválida em transactions[0].purchase_date."
+    );
   });
 });

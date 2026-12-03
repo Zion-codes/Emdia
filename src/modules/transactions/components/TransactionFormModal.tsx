@@ -9,11 +9,13 @@ import {
 import {
   type AmountMode,
   type Category,
+  computeCardFirstDueDate,
   createTransaction,
   getTransactionDeletionSummary,
   getTransactionById,
   type Invoice,
   isDatabaseError,
+  isValidCardDay,
   type Owner,
   type RemainderDistribution,
   type TransactionListItem,
@@ -114,8 +116,26 @@ function TransactionFormContent({
   const [amountInput, setAmountInput] = useState(
     editingItem ? formatAmountInput(editingItem.amount) : ""
   );
+  // Em cartão com fechamento, o lançamento guarda a data da compra, que é a
+  // data exibida no formulário (o vencimento da parcela é calculado).
+  const [showsPurchaseDate] = useState(
+    () =>
+      editingItem !== null &&
+      editingItem.purchaseDate !== null &&
+      !editingItem.recurrence &&
+      invoices.some(
+        (item) =>
+          item.id === editingItem.invoiceId && isValidCardDay(item.closingDay)
+      )
+  );
   const [dueDate, setDueDate] = useState<Date>(() =>
-    editingItem ? parseDateKeyToLocalDate(editingItem.dueDate) : new Date()
+    editingItem
+      ? parseDateKeyToLocalDate(
+          showsPurchaseDate && editingItem.purchaseDate !== null
+            ? editingItem.purchaseDate
+            : editingItem.dueDate
+        )
+      : new Date()
   );
   const [installmentsInput, setInstallmentsInput] = useState(
     editingItem ? String(editingItem.installmentsCount) : "1"
@@ -139,6 +159,7 @@ function TransactionFormContent({
     amount: editingItem?.amount ?? 0,
     dueDateKey: editingItem?.dueDate ?? "",
   }));
+  const purchaseDateKey = editingItem?.purchaseDate ?? null;
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [duplicateConflict, setDuplicateConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -159,6 +180,54 @@ function TransactionFormContent({
   const isProjectedEntry = editingItem?.isProjected === true;
   const valuesLocked = isPaidSingle || isSplitEntry || isProjectedEntry;
   const installmentsLocked = valuesLocked || editingItem?.recurrence === true;
+  // Lançamentos antigos (sem data da compra) só usam o ciclo ao trocar de
+  // cartão; nos demais casos a data é o vencimento.
+  const isCardCycleInvoice = (id: string | null): boolean => {
+    const invoice = invoices.find((item) => item.id === id);
+    return (
+      invoice !== undefined &&
+      isValidCardDay(invoice.closingDay) &&
+      !recurrence &&
+      editingItem?.recurrence !== true &&
+      (editingItem === null ||
+        purchaseDateKey !== null ||
+        id !== editingItem.invoiceId)
+    );
+  };
+  const selectedInvoice = invoices.find((item) => item.id === invoiceId);
+  const usesCardCycle = isCardCycleInvoice(invoiceId);
+  const dateFieldLabel = usesCardCycle
+    ? "Data da compra"
+    : "Primeiro vencimento";
+  const dateHelperText = ((): string | null => {
+    if (selectedInvoice === undefined) return null;
+    if (recurrence || editingItem?.recurrence === true) {
+      return "Em lançamentos recorrentes, a data informada é o vencimento.";
+    }
+    if (!isValidCardDay(selectedInvoice.closingDay)) {
+      return "Este cartão não tem dia de fechamento: a data informada é o vencimento da 1ª parcela.";
+    }
+    if (!usesCardCycle) {
+      return "Lançamento criado antes do uso do fechamento: a data informada é o vencimento da 1ª parcela em aberto.";
+    }
+    const purchaseKey = toLocalDateKey(dueDate);
+    let firstDueKey: string;
+    try {
+      firstDueKey = computeCardFirstDueDate({
+        purchaseDate: purchaseKey,
+        closingDay: selectedInvoice.closingDay,
+        dueDay: selectedInvoice.dueDay,
+      });
+    } catch {
+      // Datas no limite do calendário (ano 9999) não têm fatura calculável.
+      return "Não foi possível calcular a fatura para esta data.";
+    }
+    const dueLabel =
+      firstDueKey.slice(0, 4) === purchaseKey.slice(0, 4)
+        ? `${firstDueKey.slice(8, 10)}/${firstDueKey.slice(5, 7)}`
+        : `${firstDueKey.slice(8, 10)}/${firstDueKey.slice(5, 7)}/${firstDueKey.slice(0, 4)}`;
+    return `1ª parcela na fatura que vence em ${dueLabel}`;
+  })();
 
   useEffect(() => {
     if (!editingItem) return;
@@ -180,7 +249,7 @@ function TransactionFormContent({
               amount: transaction.amount,
               dueDateKey: firstOpenInstallment?.dueDate ?? current.dueDateKey,
             }));
-            if (firstOpenInstallment) {
+            if (firstOpenInstallment && !showsPurchaseDate) {
               setDueDate(parseDateKeyToLocalDate(firstOpenInstallment.dueDate));
             }
           }
@@ -201,7 +270,7 @@ function TransactionFormContent({
     return () => {
       isActive = false;
     };
-  }, [db, editingItem]);
+  }, [db, editingItem, showsPurchaseDate]);
 
   const parsedInstallments = Number(installmentsInput.trim() || "0");
   const isInstallmentsMultiple =
@@ -229,6 +298,20 @@ function TransactionFormContent({
     if (nextCount > 1 && recurrence) {
       setRecurrence(false);
     }
+  };
+
+  const handleInvoiceChange = (id: string): void => {
+    const nextUsesCardCycle = isCardCycleInvoice(id || null);
+    if (purchaseDateKey !== null && nextUsesCardCycle !== usesCardCycle) {
+      // Ao mudar entre "data da compra" e "vencimento", a data exibida volta
+      // para a que corresponde ao novo modo.
+      setDueDate(
+        parseDateKeyToLocalDate(
+          nextUsesCardCycle ? purchaseDateKey : baseline.dueDateKey
+        )
+      );
+    }
+    setInvoiceId(id || null);
   };
 
   const handleRecurrenceToggle = (nextValue: boolean): void => {
@@ -297,7 +380,11 @@ function TransactionFormContent({
         const dueDateKey = toLocalDateKey(dueDate);
         const amountChanged =
           Math.round(parsedAmount * 100) !== Math.round(baseline.amount * 100);
-        const dateChanged = dueDateKey !== baseline.dueDateKey;
+        const baselineDateKey =
+          usesCardCycle && purchaseDateKey !== null
+            ? purchaseDateKey
+            : baseline.dueDateKey;
+        const dateChanged = dueDateKey !== baselineDateKey;
         const valuesChanged = amountChanged || dateChanged;
         const countChanged =
           parsedInstallments !== editingItem.installmentsCount;
@@ -669,13 +756,33 @@ function TransactionFormContent({
               />
             </View>
 
+            {invoices.length > 0 && (
+              <View testID="tx-form-invoice-section">
+                <TransactionSelect
+                  label="Cartão (opcional)"
+                  testID="tx-form-invoice"
+                  value={invoiceId ?? ""}
+                  options={[{ id: "", name: "Sem fatura" }, ...invoices]}
+                  onChange={handleInvoiceChange}
+                />
+              </View>
+            )}
             <DateField
-              label="Primeiro vencimento"
+              label={dateFieldLabel}
               value={dueDate}
               onChange={setDueDate}
               disabled={valuesLocked}
               testID="tx-form-due-date"
             />
+            {dateHelperText !== null ? (
+              <Text
+                style={styles.helperText}
+                accessibilityLiveRegion="polite"
+                testID="tx-form-due-date-helper"
+              >
+                {dateHelperText}
+              </Text>
+            ) : null}
             {isSplitEntry ? (
               <Text style={styles.helperText}>
                 Valor, data e parcelas não podem ser alterados em lançamentos
@@ -763,17 +870,6 @@ function TransactionFormContent({
               options={[{ id: "", name: "Sem categoria" }, ...categories]}
               onChange={(id) => setCategoryId(id || null)}
             />
-            {invoices.length > 0 && (
-              <View testID="tx-form-invoice-section">
-                <TransactionSelect
-                  label="Fatura (opcional)"
-                  testID="tx-form-invoice"
-                  value={invoiceId ?? ""}
-                  options={[{ id: "", name: "Sem fatura" }, ...invoices]}
-                  onChange={(id) => setInvoiceId(id || null)}
-                />
-              </View>
-            )}
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Observações (opcional)</Text>
               <TextInput

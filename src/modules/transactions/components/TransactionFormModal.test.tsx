@@ -124,6 +124,7 @@ function createEditingItem(
     recurrence: true,
     active: true,
     notes: "Fibra",
+    purchaseDate: null,
     createdAt: "2026-11-01T00:00:00.000Z",
     updatedAt: "2026-11-01T00:00:00.000Z",
     ...overrides,
@@ -304,6 +305,10 @@ describe("TransactionFormModal", () => {
       screen.getByTestId("tx-form-amount-input"),
       "250.50"
     );
+    await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+    await fireEvent.press(screen.getByTestId("tx-form-invoice-inv-1"));
+    await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+    await fireEvent.press(screen.getByTestId("tx-form-invoice-all"));
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-owner"));
     await fireEvent.press(screen.getByTestId("tx-form-owner-owner-2"));
@@ -311,10 +316,6 @@ describe("TransactionFormModal", () => {
     await fireEvent.press(screen.getByTestId("tx-form-category-cat-1"));
     await fireEvent.press(screen.getByTestId("tx-form-category"));
     await fireEvent.press(screen.getByTestId("tx-form-category-all"));
-    await fireEvent.press(screen.getByTestId("tx-form-invoice"));
-    await fireEvent.press(screen.getByTestId("tx-form-invoice-inv-1"));
-    await fireEvent.press(screen.getByTestId("tx-form-invoice"));
-    await fireEvent.press(screen.getByTestId("tx-form-invoice-all"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-notes-input"),
       "Compra mensal"
@@ -811,5 +812,264 @@ describe("TransactionFormModal", () => {
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
     expect(mockUpdateTransaction.mock.calls[0][2].dueDate).toBe("2026-12-25");
+  });
+
+  describe("data da compra em cartão com fechamento", () => {
+    const cardInvoices: Invoice[] = [
+      {
+        ...invoices[0],
+        id: "card-cycle",
+        name: "Fecha 25",
+        closingDay: 25,
+        dueDay: 5,
+      },
+      {
+        ...invoices[0],
+        id: "card-plain",
+        name: "Sem fechamento",
+        closingDay: null,
+        dueDay: 12,
+      },
+      {
+        ...invoices[0],
+        id: "card-cycle-2",
+        name: "Fecha 10",
+        closingDay: 10,
+        dueDay: 17,
+      },
+    ];
+
+    async function renderCreate(): Promise<void> {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={null}
+          categories={categories}
+          owners={owners}
+          invoices={cardInvoices}
+        />
+      );
+      await fireEvent.changeText(
+        screen.getByTestId("tx-form-name-input"),
+        "Mercado"
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    }
+
+    async function pickDate(date: Date): Promise<void> {
+      await fireEvent.press(screen.getByTestId("tx-form-due-date"));
+      await fireEvent(
+        screen.getByTestId("native-date-time-picker"),
+        "onChange",
+        { type: "set", nativeEvent: {} },
+        date
+      );
+    }
+
+    it("mantém o rótulo e não mostra texto auxiliar sem cartão", async () => {
+      await renderCreate();
+
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
+      expect(screen.queryByTestId("tx-form-due-date-helper")).toBeNull();
+    });
+
+    it("troca o rótulo e calcula ao vivo a fatura da 1ª parcela", async () => {
+      await renderCreate();
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+
+      expect(screen.getByText("Data da compra")).toBeTruthy();
+      expect(screen.queryByText("Primeiro vencimento")).toBeNull();
+
+      await pickDate(new Date(2026, 10, 28));
+      expect(
+        screen.getByText("1ª parcela na fatura que vence em 05/01/2027")
+      ).toBeTruthy();
+
+      await pickDate(new Date(2026, 10, 20));
+      expect(
+        screen.getByText("1ª parcela na fatura que vence em 05/12")
+      ).toBeTruthy();
+    });
+
+    it("não quebra quando a fatura da data escolhida não é calculável", async () => {
+      await renderCreate();
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+      await pickDate(new Date(9999, 11, 30));
+
+      expect(
+        screen.getByText("Não foi possível calcular a fatura para esta data.")
+      ).toBeTruthy();
+    });
+
+    it("explica que, sem dia de fechamento, a data é o vencimento", async () => {
+      await renderCreate();
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-plain"));
+
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Este cartão não tem dia de fechamento: a data informada é o vencimento da 1ª parcela."
+        )
+      ).toBeTruthy();
+    });
+
+    it("volta ao vencimento em lançamentos recorrentes no cartão", async () => {
+      await renderCreate();
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+      await fireEvent(
+        screen.getByTestId("tx-form-recurrence-switch"),
+        "valueChange",
+        true
+      );
+
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Em lançamentos recorrentes, a data informada é o vencimento."
+        )
+      ).toBeTruthy();
+    });
+
+    it("envia a data da compra ao criar", async () => {
+      mockCreateTransaction.mockResolvedValue({} as never);
+      await renderCreate();
+      await fireEvent.changeText(
+        screen.getByTestId("tx-form-amount-input"),
+        "100"
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+      await pickDate(new Date(2026, 10, 28));
+      await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+
+      await waitFor(() =>
+        expect(mockCreateTransaction).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            invoiceId: "card-cycle",
+            dueDate: "2026-11-28",
+          })
+        )
+      );
+    });
+
+    it("edição mostra a data da compra guardada e só envia a data se mudar", async () => {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={createEditingItem({
+            recurrence: false,
+            invoiceId: "card-cycle",
+            invoiceName: "Fecha 25",
+            dueDate: "2027-01-05",
+            purchaseDate: "2026-11-28",
+          })}
+          categories={categories}
+          owners={owners}
+          invoices={cardInvoices}
+        />
+      );
+      await waitFor(() => expect(mockGetTransactionById).toHaveBeenCalled());
+
+      expect(screen.getByText("Data da compra")).toBeTruthy();
+      expect(
+        screen.getByText("1ª parcela na fatura que vence em 05/01/2027")
+      ).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+      expect(mockUpdateTransaction.mock.calls[0][2].dueDate).toBeUndefined();
+
+      mockUpdateTransaction.mockClear();
+      await pickDate(new Date(2026, 10, 20));
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+      expect(mockUpdateTransaction.mock.calls[0][2].dueDate).toBe("2026-11-20");
+    });
+
+    it("ao trocar entre compra e vencimento na edição, mostra a data do novo modo", async () => {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={createEditingItem({
+            recurrence: false,
+            invoiceId: "card-cycle",
+            invoiceName: "Fecha 25",
+            dueDate: "2027-01-05",
+            purchaseDate: "2026-11-28",
+          })}
+          categories={categories}
+          owners={owners}
+          invoices={cardInvoices}
+        />
+      );
+      await waitFor(() => expect(mockGetTransactionById).toHaveBeenCalled());
+
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-plain"));
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+      expect(mockUpdateTransaction.mock.calls[0][2]).toMatchObject({
+        invoiceId: "card-plain",
+        dueDate: undefined,
+      });
+
+      mockUpdateTransaction.mockClear();
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+      expect(screen.getByText("Data da compra")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+      expect(mockUpdateTransaction.mock.calls[0][2].dueDate).toBeUndefined();
+    });
+
+    it("lançamento antigo no cartão mantém a data como vencimento até trocar de cartão", async () => {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={createEditingItem({
+            recurrence: false,
+            invoiceId: "card-cycle",
+            invoiceName: "Fecha 25",
+            dueDate: "2027-01-05",
+            purchaseDate: null,
+          })}
+          categories={categories}
+          owners={owners}
+          invoices={cardInvoices}
+        />
+      );
+      await waitFor(() => expect(mockGetTransactionById).toHaveBeenCalled());
+
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Lançamento criado antes do uso do fechamento: a data informada é o vencimento da 1ª parcela em aberto."
+        )
+      ).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle-2"));
+      expect(screen.getByText("Data da compra")).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
+    });
   });
 });

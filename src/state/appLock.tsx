@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import * as ScreenCapture from "expo-screen-capture";
 import { AppState, type AppStateStatus } from "react-native";
 import {
   authenticateWithBiometrics,
@@ -17,12 +18,24 @@ import {
 import { getStored, setStored } from "../shared/storage";
 
 const BIOMETRIC_LOCK_KEY = "biometric_lock_enabled";
+const SCREEN_CAPTURE_TAG = "emdia-app-lock";
+
+function setScreenCaptureBlocked(blocked: boolean): void {
+  const request = blocked
+    ? ScreenCapture.preventScreenCaptureAsync(SCREEN_CAPTURE_TAG)
+    : ScreenCapture.allowScreenCaptureAsync(SCREEN_CAPTURE_TAG);
+
+  request.catch(() => {
+    console.warn("Não foi possível atualizar a proteção de captura de tela.");
+  });
+}
 
 type AppLockContextValue = {
   isInitialized: boolean;
   isEnabled: boolean;
   isAvailable: boolean;
   isLocked: boolean;
+  isObscured: boolean;
   isAuthenticating: boolean;
   errorMessage: string | null;
   enable: () => Promise<boolean>;
@@ -55,16 +68,37 @@ export function AppLockProvider({
   const [isEnabled, setIsEnabled] = useState(false);
   const [isAvailable, setIsAvailable] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  const [isObscured, setIsObscured] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isEnabledRef = useRef(false);
   const isAuthenticatingRef = useRef(false);
   const wentToBackgroundRef = useRef(false);
+  const isCaptureBlockedRef = useRef(false);
 
   useEffect(() => {
     isEnabledRef.current = isEnabled;
   }, [isEnabled]);
+
+  useEffect(() => {
+    if (isCaptureBlockedRef.current === isEnabled) {
+      return;
+    }
+
+    isCaptureBlockedRef.current = isEnabled;
+    setScreenCaptureBlocked(isEnabled);
+  }, [isEnabled]);
+
+  useEffect(
+    () => () => {
+      if (isCaptureBlockedRef.current) {
+        isCaptureBlockedRef.current = false;
+        setScreenCaptureBlocked(false);
+      }
+    },
+    []
+  );
 
   const unlock = useCallback(async (): Promise<boolean> => {
     if (isAuthenticatingRef.current) {
@@ -135,12 +169,27 @@ export function AppLockProvider({
     const subscription = AppState.addEventListener(
       "change",
       (nextState: AppStateStatus): void => {
+        if (nextState === "inactive") {
+          if (isEnabledRef.current && !isAuthenticatingRef.current) {
+            setIsObscured(true);
+          }
+          return;
+        }
+
         if (nextState === "background") {
+          if (isEnabledRef.current) {
+            setIsObscured(true);
+          }
+
           if (isEnabledRef.current && !isAuthenticatingRef.current) {
             wentToBackgroundRef.current = true;
             setIsLocked(true);
           }
           return;
+        }
+
+        if (nextState === "active") {
+          setIsObscured(false);
         }
 
         if (
@@ -242,6 +291,7 @@ export function AppLockProvider({
         isEnabled,
         isAvailable,
         isLocked,
+        isObscured,
         isAuthenticating,
         errorMessage,
         enable,

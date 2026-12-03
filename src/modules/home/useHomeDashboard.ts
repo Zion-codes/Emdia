@@ -6,6 +6,7 @@ import {
   getMonthlySummaryWithTransactions,
   getSelfOwner,
   listCategories,
+  listOwners,
   listSummaryMonths,
 } from "../../database";
 import { toMonthKey } from "../../shared/utils/format";
@@ -14,19 +15,28 @@ import { useDatabase } from "../../state/database";
 export async function loadHomeDashboard(
   db: SQLiteDatabase,
   month: string,
-  categoryId: string | null
+  categoryId: string | null,
+  ownerFilter: string | null
 ) {
   const owner = await getSelfOwner(db);
   if (!owner)
     throw new DatabaseError("NOT_FOUND", "Responsável local não encontrado.");
+  const allOwners = await listOwners(db);
+  const owners = allOwners.map((item) => ({
+    id: item.id,
+    name: item.id === owner.id ? "Você" : item.name,
+  }));
+  // Sem filtro (ou com responsável removido) a Início soma todos, como as faturas.
+  const selected = owners.find((item) => item.id === ownerFilter);
+  const ownerId = selected?.id;
   const [{ summary, transactions }, categories, monthRows] = await Promise.all([
     getMonthlySummaryWithTransactions(db, {
       month,
-      ownerId: owner.id,
+      ownerId,
       categoryId: categoryId ?? undefined,
     }),
     listCategories(db),
-    listSummaryMonths(db, owner.id),
+    listSummaryMonths(db, ownerId),
   ]);
   const colors = new Map(
     categories.map((category) => [category.id, category.color])
@@ -69,16 +79,21 @@ export async function loadHomeDashboard(
     expenses,
     categories,
     bills,
-    ownerName: owner.name,
-    ownerId: owner.id,
+    owners,
+    ownerLabel: selected?.name ?? "Todos",
+    ownerId,
     months,
   };
 }
 
-export function useHomeDashboard(month: string, categoryId: string | null) {
+export function useHomeDashboard(
+  month: string,
+  categoryId: string | null,
+  ownerId: string | null
+) {
   const db = useDatabase();
   return useQuery({
-    queryKey: ["monthly-summary", "dashboard", month, categoryId],
-    queryFn: () => loadHomeDashboard(db, month, categoryId),
+    queryKey: ["monthly-summary", "dashboard", month, categoryId, ownerId],
+    queryFn: () => loadHomeDashboard(db, month, categoryId, ownerId),
   });
 }

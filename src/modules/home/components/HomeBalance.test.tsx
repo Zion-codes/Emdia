@@ -13,7 +13,7 @@ it("shows local cash flow, scales long values and hides changes with privacy ena
   await setStored("hide_values", "false");
   const renderCard = () => (
     <PrivacyProvider>
-      <HomeBalance summary={summary} month="2026-11" ownerName="Ana" />
+      <HomeBalance summary={summary} month="2026-11" ownerLabel="Ana" />
     </PrivacyProvider>
   );
   const view = await render(renderCard());

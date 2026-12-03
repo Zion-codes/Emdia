@@ -42,8 +42,9 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(() => toMonthKey(new Date()));
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [ownerFilter, setOwnerFilter] = useState<string | null>(null);
   const request = useRef(0);
-  const query = useHomeDashboard(month, categoryId);
+  const query = useHomeDashboard(month, categoryId, ownerFilter);
   const data = query.data;
   const refresh = () => {
     void query.refetch();
@@ -73,12 +74,12 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
       <HomeBalance
         summary={data.summary}
         month={month}
-        ownerName={data.ownerName}
+        ownerLabel={data.ownerLabel}
       />
       <HomeBills
         bills={data.bills}
         month={month}
-        ownerName={data.ownerName}
+        ownerLabel={data.ownerLabel}
         onOpen={open}
       />
       {categoryId === null && <HomeGoal summary={data.summary} month={month} />}
@@ -151,6 +152,10 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                 : categories
             }
             categoryId={categoryId}
+            owners={data?.owners ?? []}
+            ownerId={data?.ownerId ?? null}
+            ownerLabel={data?.ownerLabel ?? "Todos"}
+            onOwnerChange={setOwnerFilter}
             onMonthChange={setMonth}
             onCategoryChange={setCategoryId}
           />

@@ -8,6 +8,7 @@ import {
 import { type SQLiteDatabase } from "expo-sqlite";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import {
+  createOwner,
   createCategory,
   createTransaction,
   getSelfOwner,
@@ -163,7 +164,7 @@ describe("HomeScreen", () => {
     expect(mockNavigate).toHaveBeenLastCalledWith("Transactions", {
       dashboard: expect.objectContaining({
         month: "2026-11",
-        ownerId,
+        ownerId: undefined,
         categoryId: category.id,
         installmentId: expect.any(String),
       }),
@@ -172,7 +173,7 @@ describe("HomeScreen", () => {
     expect(mockNavigate).toHaveBeenLastCalledWith("Transactions", {
       dashboard: expect.objectContaining({
         month: "2026-11",
-        ownerId,
+        ownerId: undefined,
         categoryId: category.id,
         installmentId: undefined,
       }),
@@ -194,5 +195,52 @@ describe("HomeScreen", () => {
     expect(
       screen.getByRole("button", { name: "Categoria: Sem categoria" })
     ).toBeTruthy();
+  });
+  it("lets the user switch the responsible filter and explains it in the labels", async () => {
+    const maria = await createOwner(db, { name: "Maria" });
+    await createTransaction(db, {
+      ownerId,
+      name: "Minha",
+      amount: 40,
+      type: "EXPENSE",
+      dueDate: "2026-11-02",
+    });
+    await createTransaction(db, {
+      ownerId: maria.id,
+      name: "Da Maria",
+      amount: 300,
+      type: "EXPENSE",
+      dueDate: "2026-11-03",
+    });
+    jest.mocked(useIsWide).mockReturnValue(true);
+    await open();
+    expect(await screen.findByText("Responsável: Todos")).toBeTruthy();
+    expect(screen.getByTestId("home-expense-total")).toHaveTextContent(
+      /340,00/
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Responsável: Todos" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Você" }));
+    expect(await screen.findByText("Responsável: Você")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByTestId("home-expense-total")).toHaveTextContent(
+        /40,00/
+      )
+    );
+    await fireEvent.press(screen.getByText("Minha"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("Transactions", {
+      dashboard: expect.objectContaining({ ownerId }),
+    });
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Responsável: Você" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Maria" }));
+    expect(await screen.findByText("Responsável: Maria")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByTestId("home-expense-total")).toHaveTextContent(
+        /300,00/
+      )
+    );
   });
 });

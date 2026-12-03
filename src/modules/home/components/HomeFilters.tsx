@@ -30,6 +30,10 @@ type HomeFiltersProps = {
   months: string[];
   categories: CategoryOption[];
   categoryId: string | null;
+  owners: CategoryOption[];
+  ownerId: string | null;
+  ownerLabel: string;
+  onOwnerChange: (owner: string | null) => void;
   onMonthChange: (month: string) => void;
   onCategoryChange: (category: string | null) => void;
 };
@@ -40,21 +44,32 @@ export function HomeFilters({
   months,
   categories,
   categoryId,
+  owners,
+  ownerId,
+  ownerLabel,
+  onOwnerChange,
   onMonthChange,
   onCategoryChange,
 }: HomeFiltersProps) {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
-  const [selector, setSelector] = useState<"month" | "category" | null>(null);
+  const [selector, setSelector] = useState<
+    "month" | "category" | "owner" | null
+  >(null);
   const categoryName =
     categories.find((option) => option.id === categoryId)?.name ?? "Todas";
   const close = () => setSelector(null);
   const isMonth = selector === "month";
+  const isOwner = selector === "owner";
   const choices = isMonth
     ? months.map((id) => ({ id, name: capitalizeFirst(homeMonthLabel(id)) }))
-    : [{ id: null, name: "Todas" }, ...categories];
+    : isOwner
+      ? [{ id: null, name: "Todos" }, ...owners]
+      : [{ id: null, name: "Todas" }, ...categories];
+  const current = isMonth ? month : isOwner ? ownerId : categoryId;
   function choose(id: string | null) {
-    if (isMonth && id) onMonthChange(id);
+    if (isOwner) onOwnerChange(id);
+    else if (isMonth) onMonthChange(id as string);
     else onCategoryChange(id);
     setSelector(null);
   }
@@ -95,6 +110,30 @@ export function HomeFilters({
           color={categoryId === null ? colors.placeholder : colors.accent}
         />
       </Pressable>
+      {owners.length > 1 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Responsável: ${ownerLabel}`}
+          onPress={() => setSelector("owner")}
+          style={[
+            styles.category,
+            wide && styles.wideCategory,
+            ownerId !== null && styles.active,
+          ]}
+        >
+          <View style={styles.name}>
+            <Text style={styles.label}>Responsável</Text>
+            <Text numberOfLines={1} style={styles.value}>
+              {ownerLabel}
+            </Text>
+          </View>
+          <Icon
+            name="chevron-down"
+            size={16}
+            color={ownerId === null ? colors.placeholder : colors.accent}
+          />
+        </Pressable>
+      )}
       {selector !== null && (
         <Modal transparent animationType="fade" visible onRequestClose={close}>
           <View style={styles.overlay} accessibilityViewIsModal>
@@ -106,14 +145,18 @@ export function HomeFilters({
             />
             <View style={styles.dialog}>
               <Text accessibilityRole="header" style={styles.title}>
-                {isMonth ? "Escolha o mês" : "Categoria"}
+                {isMonth
+                  ? "Escolha o mês"
+                  : isOwner
+                    ? "Responsável"
+                    : "Categoria"}
               </Text>
               <ScrollView
                 style={styles.list}
                 keyboardShouldPersistTaps="handled"
               >
                 {choices.map((choice) => {
-                  const selected = choice.id === (isMonth ? month : categoryId);
+                  const selected = choice.id === current;
                   return (
                     <Pressable
                       key={choice.id ?? "all"}

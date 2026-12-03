@@ -13,10 +13,10 @@ import { useMoney, usePrivacy } from "../../../state/privacy";
 type BalanceProps = {
   summary: MonthlySummary;
   month: string;
-  ownerName: string;
+  ownerLabel: string;
 };
 
-export function HomeBalance({ summary, month, ownerName }: BalanceProps) {
+export function HomeBalance({ summary, month, ownerLabel }: BalanceProps) {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const money = useMoney();
@@ -50,7 +50,7 @@ export function HomeBalance({ summary, month, ownerName }: BalanceProps) {
       <View style={styles.header}>
         <View style={styles.heading}>
           <Text style={styles.label}>Fluxo de caixa de {monthName}</Text>
-          <Text style={styles.scope}>Responsável: {ownerName}</Text>
+          <Text style={styles.scope}>Responsável: {ownerLabel}</Text>
         </View>
         <Pressable
           hitSlop={8}

@@ -16,7 +16,7 @@ import { PaymentModal } from "../../transactions/components/PaymentModal";
 type BillsProps = {
   bills: TransactionListItem[];
   month: string;
-  ownerName: string;
+  ownerLabel: string;
   onOpen: (item?: TransactionListItem) => void;
 };
 const visibleBillCount = 4;
@@ -25,7 +25,7 @@ function isOverdueBill(bill: TransactionListItem) {
   return !bill.isProjected && bill.isOverdue;
 }
 
-export function HomeBills({ bills, month, ownerName, onOpen }: BillsProps) {
+export function HomeBills({ bills, month, ownerLabel, onOpen }: BillsProps) {
   const styles = useThemedStyles(themedStyles);
   const colors = useColors();
   const money = useMoney();
@@ -50,7 +50,7 @@ export function HomeBills({ bills, month, ownerName, onOpen }: BillsProps) {
             Para pagar
           </Text>
           <Text style={styles.subtitle}>
-            Contas de {ownerName} em {monthName}
+            Responsável: {ownerLabel} · {monthName}
           </Text>
         </View>
         {overdue > 0 && (

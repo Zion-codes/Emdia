@@ -1,0 +1,171 @@
+# Bloqueia troca de tipo em despesa parcialmente paga (preservando dados após reabrir) e em despesa ligada a cartão.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+
+# Cria despesa de R$ 100,00 sem cartão
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-create"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Conta Parcial E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-type-expense"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "10000"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-save-button"
+
+# Registra pagamento parcial de R$ 40,00
+- assertVisible:
+    id: "transactions-list"
+- assertVisible: "Conta Parcial E2E"
+- tapOn: "Quitar Conta Parcial E2E"
+- assertVisible:
+    id: "payment-modal"
+- tapOn:
+    id: "payment-amount-input"
+- eraseText: 10
+- inputText: "4000"
+- hideKeyboard
+- tapOn:
+    id: "payment-submit-button"
+- assertVisible: "Parcial"
+- assertVisible: "Falta R\\$.*60,00"
+
+# Tenta trocar para Entrada na edição e valida o erro
+- tapOn: "Conta Parcial E2E"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-edit-button"
+- assertVisible:
+    id: "transaction-form-modal"
+- assertVisible:
+    id: "tx-form-type-edit-hint"
+    text: "Para alterar o tipo, estorne todos os pagamentos e salve a desvinculação da fatura antes."
+- tapOn:
+    id: "tx-form-type-income"
+- tapOn:
+    id: "tx-form-save-button"
+- scrollUntilVisible:
+    element:
+      id: "tx-form-error"
+    direction: DOWN
+- assertVisible:
+    id: "tx-form-error"
+- assertVisible: "Estorne todos os pagamentos deste lançamento antes de alterar o tipo."
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-cancel-button"
+
+# Confere que tudo se mantém após reabrir o app
+- stopApp
+- launchApp
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-transactions"
+- assertVisible: "Conta Parcial E2E"
+- assertVisible: "Parcial"
+- assertVisible: "− R\\$.*100,00"
+- assertVisible: "Falta R\\$.*60,00"
+
+# Cria cartão e despesa não paga ligada a ele
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-invoices"
+- assertVisible:
+    id: "invoices-screen"
+- tapOn:
+    id: "invoices-empty-add-button"
+- assertVisible:
+    id: "invoice-form-modal"
+- tapOn:
+    id: "invoice-name-input"
+- inputText: "Cartão E2E"
+- hideKeyboard
+- tapOn:
+    id: "invoice-limit-input"
+- inputText: "50000"
+- hideKeyboard
+- tapOn:
+    id: "invoice-due-day-input"
+- inputText: "10"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "invoice-submit-button"
+    direction: DOWN
+- tapOn:
+    id: "invoice-submit-button"
+- assertVisible: "Cartão E2E"
+
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-create"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Compra Cartão E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-type-expense"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "8000"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "tx-form-invoice"
+    direction: DOWN
+- tapOn:
+    id: "tx-form-invoice"
+- tapOn: "Cartão E2E"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-save-button"
+
+# Tenta trocar para Entrada na despesa do cartão e valida o bloqueio
+- assertVisible:
+    id: "transactions-list"
+- assertVisible: "Compra Cartão E2E"
+- tapOn: "Compra Cartão E2E"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-edit-button"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-type-income"
+- tapOn:
+    id: "tx-form-save-button"
+- scrollUntilVisible:
+    element:
+      id: "tx-form-error"
+    direction: DOWN
+- assertVisible:
+    id: "tx-form-error"
+- assertVisible: "Não é possível alterar o tipo de um lançamento vinculado a uma fatura. Salve a desvinculação antes de alterar o tipo."

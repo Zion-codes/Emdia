@@ -5,9 +5,11 @@ import { generateUuid, nowIsoUtc } from "../utils";
 import { createCategory } from "./categories";
 import {
   registerInstallmentPayment,
+  revertInstallmentPayment,
   settleInstallment,
   type InstallmentStatus,
 } from "./installments";
+import { getInvoiceById, getInvoiceMonthSummary } from "./invoices";
 import { createOwner, getSelfOwner } from "./owners";
 import { getMonthlySummary } from "./summary";
 import {
@@ -1428,5 +1430,467 @@ describe("transactions repository", () => {
       status: "PAID",
     });
     expect(marPaidOnly).toHaveLength(0);
+  });
+
+  describe("guarda de troca de tipo na edição (ZIO-43)", () => {
+    const PAYMENT_BLOCK_MESSAGE =
+      "Estorne todos os pagamentos deste lançamento antes de alterar o tipo.";
+    const INVOICE_BLOCK_MESSAGE =
+      "Não é possível alterar o tipo de um lançamento vinculado a uma fatura. Salve a desvinculação antes de alterar o tipo.";
+
+    it("permite trocar o tipo livremente nas duas direções quando não há pagamentos nem fatura", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const tx = await createTransaction(db, {
+        name: "Ajuste",
+        type: "EXPENSE",
+        amount: 150,
+        dueDate: "2026-05-10",
+        ownerId: owner.id,
+        installmentsCount: 2,
+      });
+
+      const asIncome = await updateTransaction(db, tx.id, { type: "INCOME" });
+      expect(asIncome.type).toBe("INCOME");
+
+      const backToExpense = await updateTransaction(db, tx.id, {
+        type: "EXPENSE",
+      });
+      expect(backToExpense.type).toBe("EXPENSE");
+    });
+
+    it("bloqueia troca de tipo com pagamento parcial ou integral nas duas direções e libera após estorno completo", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const expense = await createTransaction(db, {
+        name: "Conta de Luz",
+        type: "EXPENSE",
+        amount: 200,
+        dueDate: "2026-06-10",
+        ownerId: owner.id,
+      });
+      await registerInstallmentPayment(db, {
+        installmentId: expense.installments[0].id,
+        amount: 50,
+        paidAt: "2026-06-05",
+      });
+
+      await expect(
+        updateTransaction(db, expense.id, { type: "INCOME" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+
+      await settleInstallment(db, expense.installments[0].id, {
+        confirmed: true,
+        paidAt: "2026-06-06",
+      });
+      await expect(
+        updateTransaction(db, expense.id, { type: "INCOME" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+
+      await revertInstallmentPayment(db, expense.installments[0].id, {
+        confirmed: true,
+      });
+      const updatedExpense = await updateTransaction(db, expense.id, {
+        type: "INCOME",
+      });
+      expect(updatedExpense.type).toBe("INCOME");
+
+      const income = await createTransaction(db, {
+        name: "Freelance",
+        type: "INCOME",
+        amount: 300,
+        dueDate: "2026-06-15",
+        ownerId: owner.id,
+      });
+      await settleInstallment(db, income.installments[0].id, {
+        confirmed: true,
+        paidAt: "2026-06-15",
+      });
+
+      await expect(
+        updateTransaction(db, income.id, { type: "EXPENSE" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+    });
+
+    it("bloqueia troca de tipo por pagamento em outra parcela e em ocorrência recorrente passada", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const purchase = await createTransaction(db, {
+        name: "Curso 3x",
+        type: "EXPENSE",
+        amount: 300,
+        dueDate: "2026-04-10",
+        ownerId: owner.id,
+        installmentsCount: 3,
+      });
+      await settleInstallment(db, purchase.installments[1].id, {
+        confirmed: true,
+        paidAt: "2026-05-10",
+      });
+
+      await expect(
+        updateTransaction(db, purchase.id, { type: "INCOME" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+
+      const recurring = await createTransaction(db, {
+        name: "Assinatura",
+        type: "EXPENSE",
+        amount: 80,
+        dueDate: "2026-01-10",
+        ownerId: owner.id,
+        recurrence: true,
+      });
+      await db.runAsync(
+        `INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, created_at, updated_at, deleted_at)
+         VALUES ('rec-occ-2', ?, 2, 8000, 0, '2026-02-10', NULL, 'PENDING', 't', 't', NULL)`,
+        recurring.id
+      );
+      await settleInstallment(db, recurring.installments[0].id, {
+        confirmed: true,
+        paidAt: "2026-01-10",
+      });
+
+      await expect(
+        updateTransaction(db, recurring.id, {
+          type: "INCOME",
+          recurrenceScope: "this",
+          occurrenceNumber: 2,
+        })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+    });
+
+    it("bloqueia troca de tipo com ledger ativo mesmo quando o cache da parcela está incoerente", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const tx = await createTransaction(db, {
+        name: "Cache incoerente",
+        type: "EXPENSE",
+        amount: 120,
+        dueDate: "2026-07-10",
+        ownerId: owner.id,
+      });
+      const ts = nowIsoUtc();
+      await db.runAsync(
+        `INSERT INTO installment_payments (
+           id, installment_id, amount, paid_at, created_at, updated_at, deleted_at
+         ) VALUES (?, ?, 4000, '2026-07-05', ?, ?, NULL)`,
+        generateUuid(),
+        tx.installments[0].id,
+        ts,
+        ts
+      );
+
+      await expect(
+        updateTransaction(db, tx.id, { type: "INCOME" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+    });
+
+    it("bloqueia troca de tipo com fatura atual, proposta, remoção simultânea, fatura arquivada e receita legada", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const invoiceId = await insertInvoice(db, "Cartão Principal", 25, 5);
+      const archivedInvoiceId = await insertInvoice(
+        db,
+        "Cartão Arquivado",
+        null,
+        10
+      );
+
+      const linkedExpense = await createTransaction(db, {
+        name: "Compra no cartão",
+        type: "EXPENSE",
+        amount: 250,
+        dueDate: "2026-08-10",
+        ownerId: owner.id,
+        invoiceId,
+      });
+
+      await expect(
+        updateTransaction(db, linkedExpense.id, { type: "INCOME" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: INVOICE_BLOCK_MESSAGE,
+      });
+
+      await expect(
+        updateTransaction(db, linkedExpense.id, {
+          type: "INCOME",
+          invoiceId: null,
+        })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: INVOICE_BLOCK_MESSAGE,
+      });
+
+      const unlinked = await updateTransaction(db, linkedExpense.id, {
+        invoiceId: null,
+      });
+      expect(unlinked.invoiceId).toBeNull();
+      const afterUnlink = await updateTransaction(db, linkedExpense.id, {
+        type: "INCOME",
+      });
+      expect(afterUnlink.type).toBe("INCOME");
+
+      const plainTx = await createTransaction(db, {
+        name: "Sem cartão",
+        type: "EXPENSE",
+        amount: 90,
+        dueDate: "2026-08-15",
+        ownerId: owner.id,
+      });
+      await expect(
+        updateTransaction(db, plainTx.id, {
+          type: "INCOME",
+          invoiceId,
+        })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: INVOICE_BLOCK_MESSAGE,
+      });
+
+      const legacyIncomeOnCard = await createTransaction(db, {
+        name: "Estorno legado",
+        type: "INCOME",
+        amount: 50,
+        dueDate: "2026-08-20",
+        ownerId: owner.id,
+        invoiceId,
+      });
+      await expect(
+        updateTransaction(db, legacyIncomeOnCard.id, { type: "EXPENSE" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: INVOICE_BLOCK_MESSAGE,
+      });
+
+      const archivedTx = await createTransaction(db, {
+        name: "Compra cartão arquivado",
+        type: "EXPENSE",
+        amount: 75,
+        dueDate: "2026-08-22",
+        ownerId: owner.id,
+        invoiceId: archivedInvoiceId,
+      });
+      await db.runAsync(
+        "UPDATE invoices SET deleted_at = ? WHERE id = ?",
+        nowIsoUtc(),
+        archivedInvoiceId
+      );
+      await expect(
+        updateTransaction(db, archivedTx.id, {
+          type: "INCOME",
+          invoiceId: null,
+        })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: INVOICE_BLOCK_MESSAGE,
+      });
+    });
+
+    it("prioriza bloqueio de pagamento antes do bloqueio de fatura", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const invoiceId = await insertInvoice(db, "Cartão Combo", null, 10);
+      const tx = await createTransaction(db, {
+        name: "Compra paga no cartão",
+        type: "EXPENSE",
+        amount: 100,
+        dueDate: "2026-09-10",
+        ownerId: owner.id,
+        invoiceId,
+      });
+      await settleInstallment(db, tx.installments[0].id, {
+        confirmed: true,
+        paidAt: "2026-09-05",
+      });
+
+      await expect(
+        updateTransaction(db, tx.id, { type: "INCOME" })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+    });
+
+    it("permite renomear com tipo idêntico ou omitido mesmo com pagamento ou fatura", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const invoiceId = await insertInvoice(db, "Cartão Edição", null, 10);
+      const tx = await createTransaction(db, {
+        name: "Original",
+        type: "EXPENSE",
+        amount: 150,
+        dueDate: "2026-09-10",
+        ownerId: owner.id,
+        invoiceId,
+      });
+      await registerInstallmentPayment(db, {
+        installmentId: tx.installments[0].id,
+        amount: 50,
+        paidAt: "2026-09-05",
+      });
+
+      const renamedSameType = await updateTransaction(db, tx.id, {
+        name: "Renomeada igual",
+        type: "EXPENSE",
+      });
+      expect(renamedSameType.name).toBe("Renomeada igual");
+      expect(renamedSameType.type).toBe("EXPENSE");
+
+      const renamedOmittedType = await updateTransaction(db, tx.id, {
+        name: "Renomeada omitida",
+      });
+      expect(renamedOmittedType.name).toBe("Renomeada omitida");
+      expect(renamedOmittedType.type).toBe("EXPENSE");
+    });
+
+    it("rejeita troca de tipo de forma atômica mesmo com alterações simultâneas e mantém realizado e fatura intactos", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const invoiceId = await insertInvoice(db, "Cartão Atômico", null, 10);
+
+      const paidPurchase = await createTransaction(db, {
+        name: "Compra Atômica",
+        type: "EXPENSE",
+        amount: 300,
+        dueDate: "2026-10-10",
+        ownerId: owner.id,
+        installmentsCount: 3,
+      });
+      await registerInstallmentPayment(db, {
+        installmentId: paidPurchase.installments[0].id,
+        amount: 40,
+        paidAt: "2026-10-05",
+      });
+
+      const cardPurchase = await createTransaction(db, {
+        name: "Fatura Atômica",
+        type: "EXPENSE",
+        amount: 200,
+        dueDate: "2026-10-12",
+        ownerId: owner.id,
+        invoiceId,
+        installmentsCount: 2,
+      });
+
+      const summaryBefore = await getMonthlySummary(db, {
+        month: "2026-10",
+        referenceDate: new Date(2026, 9, 15),
+      });
+      const invoiceBefore = await getInvoiceById(db, invoiceId, {
+        month: "2026-10",
+        referenceDate: new Date(2026, 9, 15),
+      });
+      const invoiceMonthBefore = await getInvoiceMonthSummary(
+        db,
+        invoiceId,
+        "2026-10",
+        new Date(2026, 9, 15)
+      );
+
+      await expect(
+        updateTransaction(db, paidPurchase.id, {
+          name: "Alterado",
+          type: "INCOME",
+          amount: 999,
+          dueDate: "2026-11-20",
+          installmentsCount: 5,
+        })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: PAYMENT_BLOCK_MESSAGE,
+      });
+
+      await expect(
+        updateTransaction(db, cardPurchase.id, {
+          name: "Cartão Alterado",
+          type: "INCOME",
+          invoiceId: null,
+          amount: 500,
+          dueDate: "2026-11-25",
+          installmentsCount: 4,
+        })
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: INVOICE_BLOCK_MESSAGE,
+      });
+
+      const paidAfter = await getTransactionById(db, paidPurchase.id);
+      expect(paidAfter).toMatchObject({
+        name: "Compra Atômica",
+        type: "EXPENSE",
+        amount: 300,
+        installmentsCount: 3,
+      });
+      expect(paidAfter!.installments.map((item) => item.amount)).toEqual([
+        100, 100, 100,
+      ]);
+      expect(paidAfter!.installments[0].paidAmount).toBe(40);
+
+      const paymentsRows = await db.getAllAsync<{
+        amount: number;
+        deleted_at: string | null;
+      }>(
+        `SELECT ip.amount, ip.deleted_at
+         FROM installment_payments ip
+         INNER JOIN installments i ON i.id = ip.installment_id
+         WHERE i.transaction_id = ?`,
+        paidPurchase.id
+      );
+      expect(paymentsRows).toEqual([{ amount: 4000, deleted_at: null }]);
+
+      const cardAfter = await getTransactionById(db, cardPurchase.id);
+      expect(cardAfter).toMatchObject({
+        name: "Fatura Atômica",
+        type: "EXPENSE",
+        invoiceId,
+        amount: 200,
+        installmentsCount: 2,
+      });
+      expect(cardAfter!.installments.map((item) => item.dueDate)).toEqual([
+        "2026-10-12",
+        "2026-11-12",
+      ]);
+
+      const summaryAfter = await getMonthlySummary(db, {
+        month: "2026-10",
+        referenceDate: new Date(2026, 9, 15),
+      });
+      expect(summaryAfter.totals).toEqual(summaryBefore.totals);
+
+      const invoiceAfter = await getInvoiceById(db, invoiceId, {
+        month: "2026-10",
+        referenceDate: new Date(2026, 9, 15),
+      });
+      expect(invoiceAfter).toMatchObject({
+        usedLimit: invoiceBefore!.usedLimit,
+        monthTotal: invoiceBefore!.monthTotal,
+        monthPaid: invoiceBefore!.monthPaid,
+        monthPending: invoiceBefore!.monthPending,
+      });
+
+      const invoiceMonthAfter = await getInvoiceMonthSummary(
+        db,
+        invoiceId,
+        "2026-10",
+        new Date(2026, 9, 15)
+      );
+      expect(invoiceMonthAfter.totalAmount).toBe(
+        invoiceMonthBefore.totalAmount
+      );
+      expect(invoiceMonthAfter.pendingAmount).toBe(
+        invoiceMonthBefore.pendingAmount
+      );
+    });
   });
 });

@@ -7,6 +7,7 @@ import {
   toLocalDateKey,
 } from "../dates";
 import { DatabaseError } from "../errors";
+import { effectiveOccurrenceSql } from "../effectiveOccurrence";
 import { fromCents, toCents, toPositiveCents } from "../money";
 import { generateUuid, nowIsoUtc } from "../utils";
 import {
@@ -534,12 +535,13 @@ export async function getInvoiceMonthSummary(
 
   const range = getMonthDateRange(validMonth);
   const todayKey = toLocalDateKey(referenceDate);
+  const effective = effectiveOccurrenceSql("i", "t");
 
   const rows = await db.getAllAsync<InvoiceInstallmentRow>(
     `SELECT
        i.id AS installment_id,
        t.id AS transaction_id,
-       t.name,
+       ${effective.name} AS name,
        t.type,
        i.amount,
        i.paid_amount,
@@ -548,14 +550,14 @@ export async function getInvoiceMonthSummary(
        i.due_date,
        i.paid_at,
        i.status,
-       t.category_id,
+       ${effective.categoryId} AS category_id,
        c.name AS category_name,
-       t.owner_id,
+       ${effective.ownerId} AS owner_id,
        o.name AS owner_name
      FROM installments i
      INNER JOIN transactions t ON t.id = i.transaction_id
-     INNER JOIN owners o ON o.id = t.owner_id
-     LEFT JOIN categories c ON c.id = t.category_id AND c.deleted_at IS NULL
+     INNER JOIN owners o ON o.id = (${effective.ownerId})
+     LEFT JOIN categories c ON c.id = (${effective.categoryId}) AND c.deleted_at IS NULL
      WHERE t.invoice_id = ?
        AND t.type = 'EXPENSE'
        AND t.deleted_at IS NULL

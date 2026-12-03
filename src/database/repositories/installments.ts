@@ -6,6 +6,7 @@ import {
   toLocalDateKey,
 } from "../dates";
 import { DatabaseError } from "../errors";
+import { effectiveOccurrenceSql } from "../effectiveOccurrence";
 import { fromCents, toPositiveCents } from "../money";
 import { generateUuid, nowIsoUtc } from "../utils";
 
@@ -37,6 +38,9 @@ export interface Installment {
   paidAt: string | null;
   status: InstallmentStatus;
   isOverdue: boolean;
+  effectiveName: string;
+  effectiveCategoryId: string | null;
+  effectiveOwnerId: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,9 +76,14 @@ interface InstallmentRow {
   due_date: string;
   paid_at: string | null;
   status: InstallmentStatus;
+  effective_name: string;
+  effective_category_id: string | null;
+  effective_owner_id: string;
   created_at: string;
   updated_at: string;
 }
+
+const EFFECTIVE_SQL = effectiveOccurrenceSql("i", "t");
 
 interface InstallmentPaymentRow {
   id: string;
@@ -204,6 +213,9 @@ function mapInstallmentRow(row: InstallmentRow, todayKey: string): Installment {
     paidAt: row.paid_at,
     status: row.status,
     isOverdue: row.status === "PENDING" && row.due_date.slice(0, 10) < todayKey,
+    effectiveName: row.effective_name,
+    effectiveCategoryId: row.effective_category_id,
+    effectiveOwnerId: row.effective_owner_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -238,6 +250,9 @@ async function getActiveInstallmentRow(
        i.due_date,
        i.paid_at,
        i.status,
+       ${EFFECTIVE_SQL.name} AS effective_name,
+       ${EFFECTIVE_SQL.categoryId} AS effective_category_id,
+       ${EFFECTIVE_SQL.ownerId} AS effective_owner_id,
        i.created_at,
        i.updated_at
      FROM installments i
@@ -312,6 +327,9 @@ export async function getInstallmentById(
        i.due_date,
        i.paid_at,
        i.status,
+       ${EFFECTIVE_SQL.name} AS effective_name,
+       ${EFFECTIVE_SQL.categoryId} AS effective_category_id,
+       ${EFFECTIVE_SQL.ownerId} AS effective_owner_id,
        i.created_at,
        i.updated_at
      FROM installments i
@@ -345,19 +363,23 @@ export async function listInstallmentsByTransaction(
 
   const rows = await db.getAllAsync<InstallmentRow>(
     `SELECT
-       id,
-       transaction_id,
-       number,
-       amount,
-       paid_amount,
-       due_date,
-       paid_at,
-       status,
-       created_at,
-       updated_at
-     FROM installments
-     WHERE transaction_id = ? AND deleted_at IS NULL
-     ORDER BY number ASC`,
+       i.id,
+       i.transaction_id,
+       i.number,
+       i.amount,
+       i.paid_amount,
+       i.due_date,
+       i.paid_at,
+       i.status,
+       ${EFFECTIVE_SQL.name} AS effective_name,
+       ${EFFECTIVE_SQL.categoryId} AS effective_category_id,
+       ${EFFECTIVE_SQL.ownerId} AS effective_owner_id,
+       i.created_at,
+       i.updated_at
+     FROM installments i
+     INNER JOIN transactions t ON t.id = i.transaction_id
+     WHERE i.transaction_id = ? AND i.deleted_at IS NULL
+     ORDER BY i.number ASC`,
     transactionId
   );
 
@@ -568,6 +590,9 @@ async function listGroupInstallmentRows(
        i.due_date,
        i.paid_at,
        i.status,
+       ${EFFECTIVE_SQL.name} AS effective_name,
+       ${EFFECTIVE_SQL.categoryId} AS effective_category_id,
+       ${EFFECTIVE_SQL.ownerId} AS effective_owner_id,
        i.created_at,
        i.updated_at
      FROM installments i

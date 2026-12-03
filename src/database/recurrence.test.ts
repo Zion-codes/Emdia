@@ -3,6 +3,7 @@ import { createTestDatabase } from "../../tests/helpers/inMemorySqlite";
 import {
   advanceRecurringInstallment,
   ensureRecurringInstallments,
+  reactivateRecurrence,
   stopRecurrence,
 } from "./recurrence";
 import { listOwners } from "./repositories/owners";
@@ -76,6 +77,7 @@ describe("recurrence", () => {
     const updated = await updateTransaction(db, tx.id, {
       name: "Aluguel Atualizado",
       recurrence: true,
+      recurrenceScope: "all",
     });
     expect(updated.name).toBe("Aluguel Atualizado");
 
@@ -293,5 +295,142 @@ describe("recurrence", () => {
     const third = await advanceRecurringInstallment(db, recurring.id);
     expect(third.number).toBe(3);
     expect(third.dueDate).toBe("2026-03-31");
+  });
+
+  it("uses template_amount instead of last installment amount when generating or advancing (ZIO-73)", async () => {
+    const recurring = await createTransaction(db, {
+      name: "Energia",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-10",
+      ownerId: selfOwnerId,
+      recurrence: true,
+    });
+    await advanceRecurringInstallment(db, recurring.id);
+    await updateTransaction(db, recurring.id, {
+      amount: 185,
+      recurrenceScope: "this",
+      occurrenceNumber: 2,
+    });
+
+    const advanced = await advanceRecurringInstallment(db, recurring.id);
+    expect(advanced.number).toBe(3);
+    expect(advanced.amount).toBe(100);
+
+    const ensured = await ensureRecurringInstallments(
+      db,
+      new Date(2026, 3, 15)
+    );
+    expect(ensured.createdInstallmentsCount).toBe(1);
+    const loaded = await getTransactionById(db, recurring.id);
+    expect(loaded!.installments.map((item) => item.amount)).toEqual([
+      100, 185, 100, 100,
+    ]);
+  });
+
+  it("stops with advanced installments and reactivates across multiple months, end-of-month, and twice without duplicating", async () => {
+    const recurring = await createTransaction(db, {
+      name: "Condomínio",
+      type: "EXPENSE",
+      amount: 500,
+      dueDate: "2026-01-31",
+      ownerId: selfOwnerId,
+      recurrence: true,
+    });
+    const adv2 = await advanceRecurringInstallment(db, recurring.id);
+    expect(adv2.dueDate).toBe("2026-02-28");
+
+    const stopped = await stopRecurrence(db, recurring.id);
+    expect(stopped.active).toBe(false);
+    expect(stopped.installments).toHaveLength(2);
+
+    // Enquanto inativa, não gera novas parcelas
+    const idleEnsure = await ensureRecurringInstallments(
+      db,
+      new Date(2026, 4, 15)
+    );
+    expect(idleEnsure.createdInstallmentsCount).toBe(0);
+
+    // Reativa meses depois (maio/2026): gera #3 (mar/31), #4 (abr/30), #5 (mai/31) sem duplicar #1 e #2
+    const reactivated = await reactivateRecurrence(
+      db,
+      recurring.id,
+      new Date(2026, 4, 15)
+    );
+    expect(reactivated.active).toBe(true);
+    expect(reactivated.installments.map((i) => [i.number, i.dueDate])).toEqual([
+      [1, "2026-01-31"],
+      [2, "2026-02-28"],
+      [3, "2026-03-31"],
+      [4, "2026-04-30"],
+      [5, "2026-05-31"],
+    ]);
+
+    // Encerrar novamente e reativar uma segunda vez no mesmo mês ou mês seguinte não duplica números
+    await stopRecurrence(db, recurring.id);
+    const reactivatedAgain = await reactivateRecurrence(
+      db,
+      recurring.id,
+      new Date(2026, 5, 10)
+    );
+    expect(
+      reactivatedAgain.installments.map((i) => [i.number, i.dueDate])
+    ).toEqual([
+      [1, "2026-01-31"],
+      [2, "2026-02-28"],
+      [3, "2026-03-31"],
+      [4, "2026-04-30"],
+      [5, "2026-05-31"],
+      [6, "2026-06-30"],
+    ]);
+  });
+
+  it("rejects reactivating invalid, non-recurring, or already active transactions and rolls back", async () => {
+    await expect(
+      reactivateRecurrence(db, "any-id", new Date("invalid"))
+    ).rejects.toThrow("Data de referência inválida.");
+
+    await expect(reactivateRecurrence(db, "   ")).rejects.toThrow(
+      "O identificador do lançamento é obrigatório."
+    );
+
+    await expect(reactivateRecurrence(db, "missing-id")).rejects.toThrow(
+      "Lançamento não encontrado."
+    );
+
+    const nonRecurring = await createTransaction(db, {
+      name: "Única",
+      type: "EXPENSE",
+      amount: 80,
+      dueDate: "2026-01-10",
+      ownerId: selfOwnerId,
+    });
+    await expect(reactivateRecurrence(db, nonRecurring.id)).rejects.toThrow(
+      "Este lançamento não é recorrente."
+    );
+
+    const activeRecurring = await createTransaction(db, {
+      name: "Streaming",
+      type: "EXPENSE",
+      amount: 40,
+      dueDate: "2026-01-10",
+      ownerId: selfOwnerId,
+      recurrence: true,
+    });
+    await expect(
+      reactivateRecurrence(db, activeRecurring.id, new Date(2026, 3, 10))
+    ).rejects.toThrow("Esta recorrência já está ativa.");
+
+    // Verifica rollback: nenhuma parcela foi gerada pela chamada com falha
+    const loaded = await getTransactionById(db, activeRecurring.id);
+    expect(loaded!.installments).toHaveLength(1);
+    expect(loaded!.active).toBe(true);
+    await db.runAsync(
+      `UPDATE transactions SET template_amount = NULL WHERE id = ?`,
+      activeRecurring.id
+    );
+    const stoppedWithoutTemplate = await stopRecurrence(db, activeRecurring.id);
+    expect(stoppedWithoutTemplate.templateAmount).toBeNull();
+    expect(stoppedWithoutTemplate.active).toBe(false);
   });
 });

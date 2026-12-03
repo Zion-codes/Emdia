@@ -164,6 +164,8 @@ function TransactionFormContent({
   const [duplicateConflict, setDuplicateConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paidInstallmentCount, setPaidInstallmentCount] = useState(0);
+  const [partiallyPaidInstallmentCount, setPartiallyPaidInstallmentCount] =
+    useState(0);
   const [paidAmountTotal, setPaidAmountTotal] = useState(0);
   const [recurrenceScope, setRecurrenceScope] = useState<
     "this" | "this_and_future" | "all"
@@ -239,6 +241,7 @@ function TransactionFormContent({
       .then(([summary, transaction]) => {
         if (isActive) {
           setPaidInstallmentCount(summary.paidInstallments);
+          setPartiallyPaidInstallmentCount(summary.partiallyPaidInstallments);
           if (transaction && !editingItem.recurrence) {
             setAmountInput(formatAmountInput(transaction.amount));
             const firstOpenInstallment = transaction.installments.find(
@@ -262,9 +265,12 @@ function TransactionFormContent({
         }
       })
       .catch(() => {
-        if (isActive && editingItem.status === "PAID") {
+        if (!isActive) return;
+        if (editingItem.status === "PAID") {
           setPaidInstallmentCount(1);
           setPaidAmountTotal(editingItem.paidAmount);
+        } else if (editingItem.paidAmount > 0) {
+          setPartiallyPaidInstallmentCount(1);
         }
       });
     return () => {
@@ -359,6 +365,13 @@ function TransactionFormContent({
   }
 
   const submitForm = async (allowDuplicate: boolean): Promise<void> => {
+    if (isProjectedEntry) {
+      setErrorMessage(
+        "Ocorrência futura ainda não gerada: edite uma ocorrência já gerada"
+      );
+      return;
+    }
+
     const trimmedName = name.trim();
     if (!trimmedName) {
       setErrorMessage("Informe o nome do lançamento.");
@@ -384,23 +397,40 @@ function TransactionFormContent({
           usesCardCycle && purchaseDateKey !== null
             ? purchaseDateKey
             : baseline.dueDateKey;
-        const dateChanged = dueDateKey !== baselineDateKey;
-        const valuesChanged = amountChanged || dateChanged;
+        const dateChanged = dueDateKey !== baselineDateKey.slice(0, 10);
+        const nameChanged = trimmedName !== editingItem.name;
+        const typeChanged = type !== editingItem.type;
+        const categoryChanged = categoryId !== editingItem.categoryId;
+        const ownerChanged = ownerId !== editingItem.ownerId;
+        const invoiceChanged = invoiceId !== editingItem.invoiceId;
+        const notesChanged = normalizedNotes !== (editingItem.notes ?? null);
+        const nextRecurrence =
+          editingItem.installmentsCount > 1 ? false : recurrence;
+        const recurrenceChanged = nextRecurrence !== editingItem.recurrence;
+        const scopedFieldChanged =
+          nameChanged ||
+          categoryChanged ||
+          ownerChanged ||
+          amountChanged ||
+          dateChanged;
         const countChanged =
           parsedInstallments !== editingItem.installmentsCount;
         await updateTransaction(db, editingItem.transactionId, {
-          name: trimmedName,
-          type,
-          categoryId,
-          ownerId,
-          invoiceId,
-          recurrence: editingItem.installmentsCount > 1 ? false : recurrence,
-          notes: normalizedNotes,
+          name: nameChanged ? trimmedName : undefined,
+          type: typeChanged ? type : undefined,
+          categoryId: categoryChanged ? categoryId : undefined,
+          ownerId: ownerChanged ? ownerId : undefined,
+          invoiceId: invoiceChanged ? invoiceId : undefined,
+          recurrence:
+            !editingItem.recurrence || recurrenceChanged
+              ? nextRecurrence
+              : undefined,
+          notes: notesChanged ? normalizedNotes : undefined,
           amount: amountChanged ? parsedAmount : undefined,
           dueDate: dateChanged ? dueDateKey : undefined,
           installmentsCount: countChanged ? parsedInstallments : undefined,
           recurrenceScope:
-            editingItem.recurrence && valuesChanged
+            editingItem.recurrence && scopedFieldChanged
               ? recurrenceScope
               : undefined,
           occurrenceNumber: editingItem.recurrence
@@ -799,10 +829,10 @@ function TransactionFormContent({
                 Estorne o pagamento para alterar valor ou data.
               </Text>
             ) : null}
-            {isProjectedEntry ? (
-              <Text style={styles.helperText}>
-                Ocorrência futura ainda não gerada: valor e data só podem ser
-                alterados depois que ela for gerada.
+            {isProjectedEntry && !errorMessage ? (
+              <Text style={styles.helperText} testID="tx-form-projected-notice">
+                Ocorrência futura ainda não gerada: edite uma ocorrência já
+                gerada
               </Text>
             ) : null}
             {isEditing && editingItem?.recurrence && !valuesLocked ? (
@@ -838,6 +868,15 @@ function TransactionFormContent({
                     </Text>
                   </TouchableOpacity>
                 ))}
+                {paidInstallmentCount > 0 ||
+                partiallyPaidInstallmentCount > 0 ? (
+                  <Text
+                    style={styles.helperText}
+                    testID="tx-form-paid-occurrences-hint"
+                  >
+                    Ocorrências pagas ou parcialmente pagas serão mantidas.
+                  </Text>
+                ) : null}
               </View>
             ) : null}
             {isEditing &&

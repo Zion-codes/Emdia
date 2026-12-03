@@ -1,0 +1,161 @@
+# Cria despesa recorrente, adianta ocorrências, edita metadado com "Só esta" e "Esta e as próximas", encerra e reativa a recorrência.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+
+# Cria despesa recorrente de R$ 100,00 no mês atual
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-create"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Academia E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-type-expense"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-recurrence-switch"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "10000"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-save-button"
+
+# Adianta 2 ocorrências para ter mês 1, mês 2 e mês 3 materializados
+- assertVisible:
+    id: "transactions-list"
+- assertVisible: "Academia E2E"
+- tapOn: "Academia E2E"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-advance-recurrence-button"
+- assertVisible: "Academia E2E"
+- tapOn: "Academia E2E"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-advance-recurrence-button"
+
+# Navega para o mês 2 e altera o nome com "Só esta"
+- tapOn:
+    id: "next-month-button"
+- assertVisible: "Academia E2E"
+- tapOn: "Academia E2E"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-edit-button"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- eraseText: 30
+- inputText: "Academia Mes 2"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "tx-form-scope-this"
+    direction: DOWN
+- tapOn:
+    id: "tx-form-scope-this"
+- tapOn:
+    id: "tx-form-save-button"
+- assertVisible: "Academia Mes 2"
+
+# Compara o mês anterior (mês 1) e o seguinte (mês 3): ambos mantêm o nome base
+- tapOn:
+    id: "prev-month-button"
+- assertVisible: "Academia E2E"
+- assertNotVisible: "Academia Mes 2"
+- tapOn:
+    id: "next-month-button"
+- tapOn:
+    id: "next-month-button"
+- assertVisible: "Academia E2E"
+- assertNotVisible: "Academia Mes 2"
+
+# Volta ao mês 2 e altera o nome com "Esta e as próximas"
+- tapOn:
+    id: "prev-month-button"
+- assertVisible: "Academia Mes 2"
+- tapOn: "Academia Mes 2"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-edit-button"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- eraseText: 30
+- inputText: "Academia Nova"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "tx-form-scope-this_and_future"
+    direction: DOWN
+- tapOn:
+    id: "tx-form-scope-this_and_future"
+- tapOn:
+    id: "tx-form-save-button"
+- assertVisible: "Academia Nova"
+
+# Confirma que mês 1 preservou o nome antigo e mês 3 recebeu o novo nome
+- tapOn:
+    id: "prev-month-button"
+- assertVisible: "Academia E2E"
+- assertNotVisible: "Academia Nova"
+- tapOn:
+    id: "next-month-button"
+- tapOn:
+    id: "next-month-button"
+- assertVisible: "Academia Nova"
+
+# Encerra a recorrência no mês 3 e confirma que mês 4 deixa de projetar
+- tapOn: "Academia Nova"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-stop-recurrence-button"
+- tapOn:
+    id: "actions-confirm-execute-button"
+- tapOn:
+    id: "next-month-button"
+- assertNotVisible: "Academia Nova"
+
+# Volta ao mês 3, reativa a recorrência e verifica a nova ocorrência no mês 4
+- tapOn:
+    id: "prev-month-button"
+- assertVisible: "Academia Nova"
+- tapOn: "Academia Nova"
+- assertVisible:
+    id: "transaction-actions-modal"
+- assertVisible:
+    id: "action-reactivate-recurrence-button"
+- tapOn:
+    id: "action-reactivate-recurrence-button"
+- tapOn:
+    id: "next-month-button"
+- assertVisible: "Academia Nova"
+- assertVisible: "Projetada"
+- tapOn:
+    id: "prev-month-button"
+- tapOn: "Academia Nova"
+- tapOn:
+    id: "action-advance-recurrence-button"
+- tapOn:
+    id: "next-month-button"
+- assertVisible: "Academia Nova"
+- assertVisible: "Quitar Academia Nova"

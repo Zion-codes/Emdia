@@ -1,6 +1,10 @@
 import * as SQLite from "expo-sqlite";
 import { toMonthKey } from "../../shared/utils/format";
 import { addMonthsToMonthKey, assertMonthKey } from "../dates";
+import {
+  effectiveCategoryFilterSql,
+  effectiveOccurrenceSql,
+} from "../effectiveOccurrence";
 import { DatabaseError } from "../errors";
 import { fromCents, toCents } from "../money";
 import { listTransactions, type TransactionListItem } from "./transactions";
@@ -112,6 +116,8 @@ async function assertActiveOwnerExists(
 
 type TransactionScope = { clause: string; params: string[] };
 
+const EFFECTIVE_SQL = effectiveOccurrenceSql("i", "t");
+
 function transactionScope(
   ownerId: string | null,
   categoryId?: string
@@ -119,14 +125,13 @@ function transactionScope(
   const clauses: string[] = [];
   const params: string[] = [];
   if (ownerId) {
-    clauses.push("AND t.owner_id = ?");
+    clauses.push(`AND (${EFFECTIVE_SQL.ownerId}) = ?`);
     params.push(ownerId);
   }
-  if (categoryId === "uncategorized") {
-    clauses.push("AND t.category_id IS NULL");
-  } else if (categoryId) {
-    clauses.push("AND t.category_id = ?");
-    params.push(categoryId);
+  if (categoryId) {
+    const categoryFilter = effectiveCategoryFilterSql(categoryId, "i", "t");
+    clauses.push(`AND ${categoryFilter.clause}`);
+    params.push(...categoryFilter.params);
   }
   return { clause: clauses.join(" "), params };
 }
@@ -443,14 +448,14 @@ export function listSummaryMonths(
   return db.getAllAsync<{ month: string }>(
     `SELECT DISTINCT substr(i.due_date, 1, 7) AS month
        FROM installments i JOIN transactions t ON t.id = i.transaction_id
-       WHERE (? IS NULL OR t.owner_id = ?)
+       WHERE (? IS NULL OR (${EFFECTIVE_SQL.ownerId}) = ?)
          AND t.deleted_at IS NULL AND i.deleted_at IS NULL
      UNION
      SELECT DISTINCT substr(ip.paid_at, 1, 7) AS month
        FROM installment_payments ip
        JOIN installments i ON i.id = ip.installment_id
        JOIN transactions t ON t.id = i.transaction_id
-       WHERE (? IS NULL OR t.owner_id = ?)
+       WHERE (? IS NULL OR (${EFFECTIVE_SQL.ownerId}) = ?)
          AND t.deleted_at IS NULL AND i.deleted_at IS NULL AND ip.deleted_at IS NULL`,
     ownerParam,
     ownerParam,

@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -405,15 +406,20 @@ describe("TransactionFormModal", () => {
       expect(mockUpdateTransaction).toHaveBeenCalledWith(
         expect.anything(),
         "tx-1",
-        expect.objectContaining({
+        {
           name: "Internet Fibra",
-          type: "EXPENSE",
-          categoryId: "cat-1",
-          ownerId: "owner-1",
-          invoiceId: "inv-1",
-          recurrence: true,
-          notes: "Fibra",
-        })
+          type: undefined,
+          categoryId: undefined,
+          ownerId: undefined,
+          invoiceId: undefined,
+          recurrence: undefined,
+          notes: undefined,
+          amount: undefined,
+          dueDate: undefined,
+          installmentsCount: undefined,
+          recurrenceScope: "this",
+          occurrenceNumber: 1,
+        }
       );
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
@@ -464,6 +470,11 @@ describe("TransactionFormModal", () => {
     expect(screen.getByText("Esta e as próximas")).toBeTruthy();
     expect(screen.getByText("Todas")).toBeTruthy();
     expect(screen.getByTestId("tx-form-edit-summary")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Ocorrências pagas ou parcialmente pagas serão mantidas."
+      )
+    ).toBeTruthy();
     await fireEvent.press(screen.getByText("Esta e as próximas"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
@@ -731,6 +742,31 @@ describe("TransactionFormModal", () => {
     } as never);
 
     mockGetTransactionDeletionSummary.mockRejectedValueOnce(new Error("x"));
+    const partialErrorRender = await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({
+          recurrence: true,
+          status: "PENDING",
+          paidAmount: 40,
+        })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Ocorrências pagas ou parcialmente pagas serão mantidas."
+        )
+      ).toBeTruthy()
+    );
+    await partialErrorRender.unmount();
+
+    mockGetTransactionDeletionSummary.mockRejectedValueOnce(new Error("x"));
     await render(
       <TransactionFormModal
         visible
@@ -746,11 +782,98 @@ describe("TransactionFormModal", () => {
       />
     );
     await waitFor(() =>
-      expect(mockGetTransactionDeletionSummary).toHaveBeenCalledTimes(2)
+      expect(mockGetTransactionDeletionSummary).toHaveBeenCalledTimes(3)
     );
   });
 
-  it("sends only changed values on edit and omits scope for a rename", async () => {
+  it("sends only changed values and scope when only metadata changes on recurring", async () => {
+    mockGetTransactionDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 1,
+      unpaidInstallments: 1,
+      totalInstallments: 2,
+    });
+    const view = await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true, number: 2 })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Ocorrências pagas ou parcialmente pagas serão mantidas."
+        )
+      ).toBeTruthy()
+    );
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-name-input"),
+      "Internet nova"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+    const input = mockUpdateTransaction.mock.calls[0][2];
+    expect(input).toEqual({
+      name: "Internet nova",
+      type: undefined,
+      categoryId: undefined,
+      ownerId: undefined,
+      invoiceId: undefined,
+      recurrence: undefined,
+      notes: undefined,
+      amount: undefined,
+      dueDate: undefined,
+      installmentsCount: undefined,
+      recurrenceScope: "this",
+      occurrenceNumber: 2,
+    });
+    await view.unmount();
+
+    // Alterar só categoria (para Sem categoria) ou só responsável também envia o escopo selecionado
+    mockUpdateTransaction.mockClear();
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true, number: 3 })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-scope-all"));
+    expect(
+      screen.getByTestId("tx-form-scope-all").props.accessibilityState?.selected
+    ).toBe(true);
+    await fireEvent.press(screen.getByTestId("tx-form-category"));
+    await fireEvent.press(screen.getByText("Sem categoria"));
+    await fireEvent.press(screen.getByTestId("tx-form-owner"));
+    await fireEvent.press(screen.getByText("Maria"));
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+    expect(mockUpdateTransaction.mock.calls[0][2]).toEqual({
+      name: undefined,
+      type: undefined,
+      categoryId: null,
+      ownerId: "owner-2",
+      invoiceId: undefined,
+      recurrence: undefined,
+      notes: undefined,
+      amount: undefined,
+      dueDate: undefined,
+      installmentsCount: undefined,
+      recurrenceScope: "all",
+      occurrenceNumber: 3,
+    });
+
+    // Alterar apenas observações em recorrente não exige nem envia escopo
+    mockUpdateTransaction.mockClear();
     await render(
       <TransactionFormModal
         visible
@@ -763,19 +886,18 @@ describe("TransactionFormModal", () => {
       />
     );
     await fireEvent.changeText(
-      screen.getByTestId("tx-form-name-input"),
-      "Internet nova"
+      screen.getByTestId("tx-form-notes-input"),
+      "Nova obs"
     );
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
-    const input = mockUpdateTransaction.mock.calls[0][2];
-    expect(input.amount).toBeUndefined();
-    expect(input.dueDate).toBeUndefined();
-    expect(input.installmentsCount).toBeUndefined();
-    expect(input.recurrenceScope).toBeUndefined();
+    expect(
+      mockUpdateTransaction.mock.calls[0][2].recurrenceScope
+    ).toBeUndefined();
+    expect(mockUpdateTransaction.mock.calls[0][2].notes).toBe("Nova obs");
   });
 
-  it("locks values of projected occurrences with a reason", async () => {
+  it("locks values of projected occurrences with a reason and blocks saving", async () => {
     await render(
       <TransactionFormModal
         visible
@@ -790,8 +912,18 @@ describe("TransactionFormModal", () => {
     expect(screen.getByTestId("tx-form-amount-input").props.editable).toBe(
       false
     );
-    expect(screen.getByText(/Ocorrência futura ainda não gerada/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Ocorrência futura ainda não gerada: edite uma ocorrência já gerada"
+      )
+    ).toBeTruthy();
     expect(screen.queryByText("Só esta")).toBeNull();
+
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    expect(screen.getByTestId("tx-form-error")).toHaveTextContent(
+      "Ocorrência futura ainda não gerada: edite uma ocorrência já gerada"
+    );
+    expect(mockUpdateTransaction).not.toHaveBeenCalled();
   });
 
   it("sends changed amount and count for a non-recurring purchase without scope", async () => {
@@ -1264,6 +1396,32 @@ describe("TransactionFormModal", () => {
       );
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores failed detail fetch after modal unmounts", async () => {
+      let rejectLoad!: (reason?: unknown) => void;
+      mockGetTransactionById.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectLoad = reject;
+          })
+      );
+      const rendered = await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={createEditingItem({ status: "PAID", paidAmount: 120 })}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+      rendered.unmount();
+      await act(async () => {
+        rejectLoad(new Error("unmounted"));
+        await Promise.resolve();
+      });
     });
   });
 });

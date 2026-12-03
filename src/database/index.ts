@@ -62,6 +62,7 @@ export * from "./repositories";
 export {
   advanceRecurringInstallment,
   ensureRecurringInstallments,
+  reactivateRecurrence,
   stopRecurrence,
   type EnsureRecurringInstallmentsResult,
 } from "./recurrence";

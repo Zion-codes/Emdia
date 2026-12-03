@@ -1,5 +1,6 @@
 import * as SQLite from "expo-sqlite";
 import { addMonthsToDateKey, toLocalDateKey } from "./dates";
+import { effectiveOccurrenceSql } from "./effectiveOccurrence";
 import { DatabaseError } from "./errors";
 import { fromCents } from "./money";
 import type {
@@ -22,6 +23,7 @@ interface TransactionRow {
   name: string;
   type: TransactionType;
   amount: number;
+  template_amount: number | null;
   category_id: string | null;
   owner_id: string;
   invoice_id: string | null;
@@ -43,9 +45,14 @@ interface InstallmentRow {
   due_date: string;
   paid_at: string | null;
   status: InstallmentStatus;
+  effective_name: string;
+  effective_category_id: string | null;
+  effective_owner_id: string;
   created_at: string;
   updated_at: string;
 }
+
+const EFFECTIVE_SQL = effectiveOccurrenceSql("i", "t");
 
 interface RecurrenceInstallmentRow {
   id: string;
@@ -81,8 +88,66 @@ function mapInstallmentRow(row: InstallmentRow, todayKey: string): Installment {
     paidAt: row.paid_at,
     status: row.status,
     isOverdue: row.status === "PENDING" && row.due_date.slice(0, 10) < todayKey,
+    effectiveName: row.effective_name,
+    effectiveCategoryId: row.effective_category_id,
+    effectiveOwnerId: row.effective_owner_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+async function fetchTransactionWithInstallments(
+  txn: SQLite.SQLiteDatabase,
+  existing: TransactionRow,
+  active: boolean,
+  updatedAt: string
+): Promise<TransactionWithInstallments> {
+  const installmentRows = await txn.getAllAsync<InstallmentRow>(
+    `SELECT
+       i.id,
+       i.transaction_id,
+       i.number,
+       i.amount,
+       i.paid_amount,
+       i.due_date,
+       i.paid_at,
+       i.status,
+       ${EFFECTIVE_SQL.name} AS effective_name,
+       ${EFFECTIVE_SQL.categoryId} AS effective_category_id,
+       ${EFFECTIVE_SQL.ownerId} AS effective_owner_id,
+       i.created_at,
+       i.updated_at
+     FROM installments i
+     INNER JOIN transactions t ON t.id = i.transaction_id
+     WHERE i.transaction_id = ? AND i.deleted_at IS NULL
+     ORDER BY i.number ASC`,
+    existing.id
+  );
+
+  const todayKey = toLocalDateKey();
+
+  return {
+    id: existing.id,
+    name: existing.name,
+    type: existing.type,
+    amount: fromCents(existing.amount),
+    templateAmount:
+      existing.template_amount !== null
+        ? fromCents(existing.template_amount)
+        : null,
+    categoryId: existing.category_id,
+    ownerId: existing.owner_id,
+    invoiceId: existing.invoice_id,
+    groupId: existing.group_id,
+    installmentsCount: existing.installments_count,
+    recurrence: true,
+    active,
+    notes: existing.notes,
+    createdAt: existing.created_at,
+    updatedAt,
+    installments: installmentRows.map((row) =>
+      mapInstallmentRow(row, todayKey)
+    ),
   };
 }
 
@@ -98,8 +163,11 @@ export async function ensureRecurringInstallmentsInTransaction(
   let createdInstallmentsCount = 0;
   let deactivatedTransactionsCount = 0;
 
-  const recurringTransactions = await txn.getAllAsync<{ id: string }>(
-    `SELECT id
+  const recurringTransactions = await txn.getAllAsync<{
+    id: string;
+    template_amount: number;
+  }>(
+    `SELECT id, COALESCE(template_amount, amount) AS template_amount
      FROM transactions
      WHERE recurrence = 1
        AND active = 1
@@ -153,7 +221,7 @@ export async function ensureRecurringInstallmentsInTransaction(
         generateUuid(),
         tx.id,
         nextNumber,
-        lastInstallment.amount,
+        tx.template_amount,
         nextDueDate,
         timestamp,
         timestamp
@@ -233,6 +301,7 @@ export async function stopRecurrence(
          name,
          type,
          amount,
+         template_amount,
          category_id,
          owner_id,
          invoice_id,
@@ -276,45 +345,86 @@ export async function stopRecurrence(
       existing.id
     );
 
-    const installmentRows = await txn.getAllAsync<InstallmentRow>(
+    updated = await fetchTransactionWithInstallments(
+      txn,
+      existing,
+      false,
+      timestamp
+    );
+  });
+
+  return updated as unknown as TransactionWithInstallments;
+}
+
+export async function reactivateRecurrence(
+  db: SQLite.SQLiteDatabase,
+  transactionId: string,
+  now: Date = new Date()
+): Promise<TransactionWithInstallments> {
+  assertValidDate(now);
+  const validId = validateRequiredId(
+    transactionId,
+    "O identificador do lançamento é obrigatório."
+  );
+
+  let updated: TransactionWithInstallments | null = null;
+
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const existing = await txn.getFirstAsync<TransactionRow>(
       `SELECT
          id,
-         transaction_id,
-         number,
+         name,
+         type,
          amount,
-         paid_amount,
-         due_date,
-         paid_at,
-         status,
+         template_amount,
+         category_id,
+         owner_id,
+         invoice_id,
+         group_id,
+         installments_count,
+         recurrence,
+         active,
+         notes,
          created_at,
          updated_at
-       FROM installments
-       WHERE transaction_id = ? AND deleted_at IS NULL
-       ORDER BY number ASC`,
+       FROM transactions
+       WHERE id = ? AND deleted_at IS NULL`,
+      validId
+    );
+
+    if (!existing) {
+      throw new DatabaseError("NOT_FOUND", "Lançamento não encontrado.");
+    }
+
+    if (existing.recurrence !== 1) {
+      throw new DatabaseError(
+        "VALIDATION_ERROR",
+        "Este lançamento não é recorrente."
+      );
+    }
+
+    if (existing.active === 1) {
+      throw new DatabaseError("CONFLICT", "Esta recorrência já está ativa.");
+    }
+
+    const timestamp = nowIsoUtc();
+
+    await txn.runAsync(
+      `UPDATE transactions
+       SET active = 1, updated_at = ?
+       WHERE id = ? AND deleted_at IS NULL`,
+      timestamp,
       existing.id
     );
 
-    const todayKey = toLocalDateKey();
+    await ensureRecurringInstallmentsInTransaction(txn, now);
 
-    updated = {
-      id: existing.id,
-      name: existing.name,
-      type: existing.type,
-      amount: fromCents(existing.amount),
-      categoryId: existing.category_id,
-      ownerId: existing.owner_id,
-      invoiceId: existing.invoice_id,
-      groupId: existing.group_id,
-      installmentsCount: existing.installments_count,
-      recurrence: true,
-      active: false,
-      notes: existing.notes,
-      createdAt: existing.created_at,
-      updatedAt: timestamp,
-      installments: installmentRows.map((row) =>
-        mapInstallmentRow(row, todayKey)
-      ),
-    };
+    updated = await fetchTransactionWithInstallments(
+      txn,
+      existing,
+      true,
+      timestamp
+    );
   });
 
   return updated as unknown as TransactionWithInstallments;
@@ -336,10 +446,21 @@ export async function advanceRecurringInstallment(
   await db.withExclusiveTransactionAsync(async (txn) => {
     const existing = await txn.getFirstAsync<{
       id: string;
+      name: string;
+      category_id: string | null;
+      owner_id: string;
       recurrence: number;
       active: number;
+      template_amount: number;
     }>(
-      `SELECT id, recurrence, active
+      `SELECT
+         id,
+         name,
+         category_id,
+         owner_id,
+         recurrence,
+         active,
+         COALESCE(template_amount, amount) AS template_amount
        FROM transactions
        WHERE id = ? AND deleted_at IS NULL`,
       validId
@@ -414,7 +535,7 @@ export async function advanceRecurringInstallment(
       installmentId,
       existing.id,
       nextNumber,
-      lastInstallment.amount,
+      existing.template_amount,
       nextDueDate,
       timestamp,
       timestamp
@@ -424,13 +545,16 @@ export async function advanceRecurringInstallment(
       id: installmentId,
       transactionId: existing.id,
       number: nextNumber,
-      amount: fromCents(lastInstallment.amount),
+      amount: fromCents(existing.template_amount),
       paidAmount: 0,
-      remainingAmount: fromCents(lastInstallment.amount),
+      remainingAmount: fromCents(existing.template_amount),
       dueDate: nextDueDate,
       paidAt: null,
       status: "PENDING",
       isOverdue: nextDueDate.slice(0, 10) < todayKey,
+      effectiveName: existing.name,
+      effectiveCategoryId: existing.category_id,
+      effectiveOwnerId: existing.owner_id,
       createdAt: timestamp,
       updatedAt: timestamp,
     };

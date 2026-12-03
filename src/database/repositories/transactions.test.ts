@@ -1,8 +1,9 @@
 import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { DatabaseError } from "../errors";
+import { advanceRecurringInstallment } from "../recurrence";
 import { generateUuid, nowIsoUtc } from "../utils";
-import { createCategory } from "./categories";
+import { createCategory, deleteCategory } from "./categories";
 import {
   registerInstallmentPayment,
   revertInstallmentPayment,
@@ -10,8 +11,14 @@ import {
   type InstallmentStatus,
 } from "./installments";
 import { getInvoiceById, getInvoiceMonthSummary } from "./invoices";
-import { createOwner, getSelfOwner } from "./owners";
-import { getMonthlySummary } from "./summary";
+import {
+  createOwner,
+  deleteOwner,
+  getOwnerStatement,
+  getSelfOwner,
+} from "./owners";
+import { getRecurringExpensesOverview } from "./recurringExpenses";
+import { getMonthlySummary, listSummaryMonths } from "./summary";
 import {
   type AmountMode,
   createSplitTransaction,
@@ -790,12 +797,23 @@ describe("transactions repository", () => {
         recurrenceScope: "this",
       })
     ).rejects.toThrow("Não há ocorrências em aberto neste escopo.");
-    const renamed = await updateTransaction(db, recurring.id, {
-      name: "Mensal renomeada",
-      recurrenceScope: "this",
+    await expect(
+      updateTransaction(db, recurring.id, {
+        name: "Mensal renomeada",
+        recurrenceScope: "this",
+      })
+    ).rejects.toThrow("Não há ocorrências em aberto neste escopo.");
+    await expect(
+      updateTransaction(db, recurring.id, {
+        name: "Mensal renomeada",
+      })
+    ).rejects.toThrow("Escolha o escopo da alteração recorrente.");
+    const notesUpdated = await updateTransaction(db, recurring.id, {
+      notes: "Obs",
     });
-    expect(renamed.name).toBe("Mensal renomeada");
-    expect(renamed.installments[0].amount).toBe(10);
+    expect(notesUpdated.notes).toBe("Obs");
+    expect(notesUpdated.name).toBe("Mensal");
+    expect(notesUpdated.installments[0].amount).toBe(10);
   });
 
   it("excludes partially paid occurrences from recurring scopes", async () => {
@@ -818,10 +836,17 @@ describe("transactions repository", () => {
         recurrenceScope: "all",
       })
     ).rejects.toThrow("Não há ocorrências em aberto neste escopo.");
-    const renamed = await updateTransaction(db, recurring.id, {
-      name: "Aluguel renomeado",
-    });
-    expect(renamed.name).toBe("Aluguel renomeado");
+    await expect(
+      updateTransaction(db, recurring.id, {
+        name: "Aluguel renomeado",
+      })
+    ).rejects.toThrow("Escolha o escopo da alteração recorrente.");
+    await expect(
+      updateTransaction(db, recurring.id, {
+        name: "Aluguel renomeado",
+        recurrenceScope: "all",
+      })
+    ).rejects.toThrow("Não há ocorrências em aberto neste escopo.");
   });
 
   it("applies date-only and amount-only recurring edits to open occurrences", async () => {
@@ -1891,6 +1916,406 @@ describe("transactions repository", () => {
       expect(invoiceMonthAfter.pendingAmount).toBe(
         invoiceMonthBefore.pendingAmount
       );
+    });
+  });
+
+  describe("ZIO-44 e ZIO-73: overrides por ocorrência e template_amount em recorrentes", () => {
+    it("edita nome, categoria (inclusive Sem categoria), responsável, valor e data em cada escopo", async () => {
+      const self = (await getSelfOwner(db))!;
+      const bia = await createOwner(db, { name: "Bia" });
+      const moradia = await createCategory(db, { name: "Moradia" });
+      const lazer = await createCategory(db, { name: "Lazer" });
+
+      const tx = await createTransaction(db, {
+        name: "Internet",
+        type: "EXPENSE",
+        amount: 100,
+        dueDate: "2026-01-10",
+        ownerId: self.id,
+        categoryId: moradia.id,
+        recurrence: true,
+      });
+      await advanceRecurringInstallment(db, tx.id); // #2 fev
+      await advanceRecurringInstallment(db, tx.id); // #3 mar
+
+      // Valida rejeição sem escopo para cada campo e escopo inválido
+      for (const payload of [
+        { name: "Internet X" },
+        { categoryId: lazer.id },
+        { categoryId: null },
+        { ownerId: bia.id },
+        { amount: 110 },
+        { dueDate: "2026-01-12" },
+      ]) {
+        await expect(updateTransaction(db, tx.id, payload)).rejects.toThrow(
+          "Escolha o escopo da alteração recorrente."
+        );
+      }
+      await expect(
+        updateTransaction(db, tx.id, {
+          name: "X",
+          recurrenceScope: "invalid" as "all",
+        })
+      ).rejects.toThrow("Escopo da alteração recorrente inválido.");
+
+      // "Só esta" na ocorrência 2: muda nome, categoria para "Sem categoria" (null), responsável, valor e data
+      await updateTransaction(db, tx.id, {
+        name: "Internet Fev",
+        categoryId: null,
+        ownerId: bia.id,
+        amount: 145,
+        dueDate: "2026-02-15",
+        recurrenceScope: "this",
+        occurrenceNumber: 2,
+      });
+
+      const janItems = await listTransactions(db, { month: "2026-01" });
+      const febItems = await listTransactions(db, { month: "2026-02" });
+      const marItems = await listTransactions(db, { month: "2026-03" });
+      const aprProjected = await listTransactions(db, { month: "2026-04" });
+
+      expect(janItems[0]).toMatchObject({
+        name: "Internet",
+        categoryId: moradia.id,
+        categoryName: "Moradia",
+        ownerId: self.id,
+        amount: 100,
+        dueDate: "2026-01-10",
+      });
+      expect(febItems[0]).toMatchObject({
+        name: "Internet Fev",
+        categoryId: null,
+        categoryName: null,
+        ownerId: bia.id,
+        ownerName: "Bia",
+        amount: 145,
+        dueDate: "2026-02-15",
+      });
+      expect(marItems[0]).toMatchObject({
+        name: "Internet",
+        categoryId: moradia.id,
+        ownerId: self.id,
+        amount: 100,
+        dueDate: "2026-03-10",
+      });
+      expect(aprProjected[0]).toMatchObject({
+        isProjected: true,
+        name: "Internet",
+        categoryId: moradia.id,
+        ownerId: self.id,
+        amount: 100,
+      });
+
+      // ZIO-73: editar o valor da ÚLTIMA parcela gerada (#3) com "Só esta" não vaza para projeção
+      await updateTransaction(db, tx.id, {
+        amount: 250,
+        recurrenceScope: "this",
+        occurrenceNumber: 3,
+      });
+      const aprAfterLastOverride = await listTransactions(db, {
+        month: "2026-04",
+      });
+      expect(aprAfterLastOverride[0].amount).toBe(100);
+      expect(aprAfterLastOverride[0].isProjected).toBe(true);
+
+      // "Esta e as próximas" a partir de #2: preserva #1 com overrides antigos, limpa overrides de #2 e #3 e atualiza template_amount
+      await updateTransaction(db, tx.id, {
+        name: "Fibra",
+        categoryId: lazer.id,
+        ownerId: bia.id,
+        amount: 180,
+        dueDate: "2026-02-20",
+        recurrenceScope: "this_and_future",
+        occurrenceNumber: 2,
+      });
+
+      const janAfterFuture = await listTransactions(db, { month: "2026-01" });
+      const febAfterFuture = await listTransactions(db, { month: "2026-02" });
+      const marAfterFuture = await listTransactions(db, { month: "2026-03" });
+      const aprAfterFuture = await listTransactions(db, { month: "2026-04" });
+      expect(janAfterFuture[0]).toMatchObject({
+        name: "Internet",
+        categoryId: moradia.id,
+        ownerId: self.id,
+        amount: 100,
+      });
+      expect(febAfterFuture[0]).toMatchObject({
+        name: "Fibra",
+        categoryId: lazer.id,
+        ownerId: bia.id,
+        amount: 180,
+        dueDate: "2026-02-20",
+      });
+      expect(marAfterFuture[0]).toMatchObject({
+        name: "Fibra",
+        categoryId: lazer.id,
+        ownerId: bia.id,
+        amount: 180,
+        dueDate: "2026-03-20",
+      });
+      expect(aprAfterFuture[0]).toMatchObject({
+        name: "Fibra",
+        categoryId: lazer.id,
+        ownerId: bia.id,
+        amount: 180,
+        isProjected: true,
+      });
+
+      // "Todas" com #1 paga e #2 com pagamento parcial: #1 e #2 são preservadas com seus valores antigos, #3 muda
+      const txNow = (await getTransactionById(db, tx.id))!;
+      await settleInstallment(db, txNow.installments[0].id, {
+        confirmed: true,
+        paidAt: "2026-01-10",
+      });
+      await registerInstallmentPayment(db, {
+        installmentId: txNow.installments[1].id,
+        amount: 50,
+        paidAt: "2026-02-20",
+      });
+
+      await updateTransaction(db, tx.id, {
+        name: "Fibra Pro",
+        categoryId: moradia.id,
+        ownerId: self.id,
+        amount: 200,
+        recurrenceScope: "all",
+        occurrenceNumber: 3,
+      });
+
+      expect(
+        (await listTransactions(db, { month: "2026-01" }))[0]
+      ).toMatchObject({
+        name: "Internet",
+        categoryId: moradia.id,
+        ownerId: self.id,
+        amount: 100,
+      });
+      expect(
+        (await listTransactions(db, { month: "2026-02" }))[0]
+      ).toMatchObject({
+        name: "Fibra",
+        categoryId: lazer.id,
+        ownerId: bia.id,
+        amount: 180,
+      });
+      expect(
+        (await listTransactions(db, { month: "2026-03" }))[0]
+      ).toMatchObject({
+        name: "Fibra Pro",
+        categoryId: moradia.id,
+        ownerId: self.id,
+        amount: 200,
+      });
+      expect(
+        (await listTransactions(db, { month: "2026-04" }))[0]
+      ).toMatchObject({
+        name: "Fibra Pro",
+        categoryId: moradia.id,
+        ownerId: self.id,
+        amount: 200,
+        isProjected: true,
+      });
+    });
+
+    it("mantém overrides já existentes em < N ao aplicar 'Esta e as próximas' e aplica filtros/resumos/faturas/extrato sobre valores efetivos", async () => {
+      const self = (await getSelfOwner(db))!;
+      const bia = await createOwner(db, { name: "Bia" });
+      const moradia = await createCategory(db, {
+        name: "Moradia",
+        budget: 500,
+        month: "2026-01",
+      });
+      const lazer = await createCategory(db, {
+        name: "Lazer",
+        budget: 500,
+        month: "2026-01",
+      });
+      const invoiceId = await insertInvoice(db, "Cartão Recorrente");
+
+      const tx = await createTransaction(db, {
+        name: "Streaming",
+        type: "EXPENSE",
+        amount: 100,
+        dueDate: "2026-01-10",
+        ownerId: self.id,
+        categoryId: lazer.id,
+        invoiceId,
+        recurrence: true,
+      });
+      await advanceRecurringInstallment(db, tx.id); // #2 fev
+      await advanceRecurringInstallment(db, tx.id); // #3 mar
+
+      // #1 recebe override pontual antes de editar #3 com "this_and_future"
+      await updateTransaction(db, tx.id, {
+        name: "Streaming Jan",
+        categoryId: null,
+        ownerId: bia.id,
+        recurrenceScope: "this",
+        occurrenceNumber: 1,
+      });
+      // #3 (e futuras) mudam para moradia / Bia / "Clube" -> #1 mantém seus overrides e #2 recebe os valores antigos ("Streaming", lazer, self)
+      await updateTransaction(db, tx.id, {
+        name: "Clube",
+        categoryId: moradia.id,
+        ownerId: bia.id,
+        recurrenceScope: "this_and_future",
+        occurrenceNumber: 3,
+      });
+
+      const jan = await listTransactions(db, {
+        month: "2026-01",
+        categoryId: "uncategorized",
+        ownerId: bia.id,
+        search: "Jan",
+      });
+      expect(jan).toHaveLength(1);
+      expect(jan[0]).toMatchObject({
+        name: "Streaming Jan",
+        categoryId: null,
+        ownerId: bia.id,
+      });
+
+      const febBySelf = await listTransactions(db, {
+        month: "2026-02",
+        ownerId: self.id,
+        categoryId: lazer.id,
+        sortBy: "name",
+      });
+      expect(febBySelf).toHaveLength(1);
+      expect(febBySelf[0].name).toBe("Streaming");
+      expect(
+        await listTransactions(db, { month: "2026-02", ownerId: bia.id })
+      ).toEqual([]);
+
+      // Pagamento em março realizado em março (caixa) e atraso em jan para Bia
+      const loaded = (await getTransactionById(db, tx.id))!;
+      await settleInstallment(db, loaded.installments[2].id, {
+        confirmed: true,
+        paidAt: "2026-03-10",
+      });
+
+      const janSummaryBia = await getMonthlySummary(db, {
+        month: "2026-01",
+        ownerId: bia.id,
+        categoryId: "uncategorized",
+        referenceDate: new Date(2026, 2, 15),
+      });
+      expect(janSummaryBia.totals.expenseTotal).toBe(100);
+      expect(janSummaryBia.toPayAmount).toBe(100);
+      expect(janSummaryBia.overdueCount).toBe(1);
+
+      const marSummaryBia = await getMonthlySummary(db, {
+        month: "2026-03",
+        ownerId: bia.id,
+        referenceDate: new Date(2026, 2, 15),
+      });
+      expect(marSummaryBia.totals.expenseTotal).toBe(100);
+      expect(marSummaryBia.totals.paidExpenseTotal).toBe(100);
+      expect(marSummaryBia.previousMonthsOverdueCount).toBe(1);
+      expect(marSummaryBia.previousMonthsOverdueAmount).toBe(100);
+
+      const marSummaryBiaMoradia = await getMonthlySummary(db, {
+        month: "2026-03",
+        ownerId: bia.id,
+        categoryId: moradia.id,
+        referenceDate: new Date(2026, 2, 15),
+      });
+      expect(marSummaryBiaMoradia.totals.expenseTotal).toBe(100);
+      expect(marSummaryBiaMoradia.totals.paidExpenseTotal).toBe(100);
+      expect(marSummaryBiaMoradia.previousMonthsOverdueCount).toBe(0);
+
+      const febSummarySelf = await getMonthlySummary(db, {
+        month: "2026-02",
+        ownerId: self.id,
+        referenceDate: new Date(2026, 1, 5),
+      });
+      expect(
+        febSummarySelf.categoryBudgets.find((b) => b.categoryId === lazer.id)
+          ?.spentAmount
+      ).toBe(100);
+      expect(
+        febSummarySelf.categoryBudgets.find((b) => b.categoryId === moradia.id)
+          ?.spentAmount
+      ).toBe(0);
+
+      // Fatura mostra valores efetivos
+      const invoiceMar = await getInvoiceMonthSummary(
+        db,
+        invoiceId,
+        "2026-03",
+        new Date(2026, 2, 15)
+      );
+      expect(invoiceMar.installments[0]).toMatchObject({
+        name: "Clube",
+        categoryId: moradia.id,
+        categoryName: "Moradia",
+        ownerId: bia.id,
+        ownerName: "Bia",
+      });
+
+      // Extrato e proteção de exclusão do responsável
+      const biaStatement = await getOwnerStatement(db, {
+        ownerId: bia.id,
+        period: "all",
+      });
+      expect(biaStatement.items.map((i) => i.transactionName)).toEqual([
+        "Streaming Jan",
+        "Clube",
+      ]);
+      const selfMonths = await listSummaryMonths(db, self.id);
+      expect(selfMonths.map((m) => m.month)).toEqual(["2026-02"]);
+
+      // Se a base voltar para self, Bia ainda tem override_owner_id em #1, logo não pode ser excluída
+      await updateTransaction(db, tx.id, {
+        ownerId: self.id,
+        recurrenceScope: "this_and_future",
+        occurrenceNumber: 2,
+      });
+      await expect(deleteOwner(db, bia.id)).rejects.toThrow(
+        "Não é possível excluir um responsável com lançamentos vinculados."
+      );
+
+      // Excluir categoria moradia limpa também override_category_id
+      await updateTransaction(db, tx.id, {
+        categoryId: moradia.id,
+        recurrenceScope: "this",
+        occurrenceNumber: 2,
+      });
+      await deleteCategory(db, moradia.id);
+      const febAfterCatDelete = await listTransactions(db, {
+        month: "2026-02",
+      });
+      expect(febAfterCatDelete[0].categoryId).toBeNull();
+
+      // Visão geral de recorrências usa valores efetivos e template_amount
+      const overview = await getRecurringExpensesOverview(
+        db,
+        new Date(2026, 1, 1)
+      );
+      expect(overview.items).toEqual([
+        {
+          transactionId: tx.id,
+          name: "Streaming",
+          amount: 100,
+          nextDueDate: "2026-02-10",
+        },
+      ]);
+
+      // Fallback quando template_amount está nulo no banco e conversão para não recorrente
+      await db.runAsync(
+        `UPDATE transactions SET template_amount = NULL WHERE id = ?`,
+        tx.id
+      );
+      const afterNullFallback = await updateTransaction(db, tx.id, {
+        recurrence: true,
+      });
+      expect(afterNullFallback.templateAmount).toBe(100);
+
+      const afterTurnOffRecurrence = await updateTransaction(db, tx.id, {
+        recurrence: false,
+      });
+      expect(afterTurnOffRecurrence.recurrence).toBe(false);
+      expect(afterTurnOffRecurrence.templateAmount).toBeNull();
     });
   });
 });

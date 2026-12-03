@@ -7,6 +7,7 @@ import {
   toLocalDateKey,
 } from "../dates";
 import { DatabaseError } from "../errors";
+import { effectiveOccurrenceSql } from "../effectiveOccurrence";
 import { fromCents } from "../money";
 import { generateUuid, nowIsoUtc } from "../utils";
 
@@ -293,14 +294,27 @@ export async function deleteOwner(
       );
     }
 
-    const linkedRow = (await txn.getFirstAsync<{ total: number }>(
-      `SELECT COUNT(*) AS total
-       FROM transactions
-       WHERE owner_id = ? AND deleted_at IS NULL`,
+    const linkedRow = (await txn.getFirstAsync<{ has_linked: number }>(
+      `SELECT (
+         EXISTS (
+           SELECT 1
+           FROM transactions
+           WHERE owner_id = ? AND deleted_at IS NULL
+         )
+         OR EXISTS (
+           SELECT 1
+           FROM installments i
+           INNER JOIN transactions t ON t.id = i.transaction_id
+           WHERE i.override_owner_id = ?
+             AND i.deleted_at IS NULL
+             AND t.deleted_at IS NULL
+         )
+       ) AS has_linked`,
+      id,
       id
-    )) as { total: number };
+    )) as { has_linked: number };
 
-    if (linkedRow.total > 0) {
+    if (linkedRow.has_linked === 1) {
       throw new DatabaseError(
         "CONFLICT",
         "Não é possível excluir um responsável com lançamentos vinculados."
@@ -383,8 +397,9 @@ export async function getOwnerStatement(
   const todayKey = toLocalDateKey(referenceDate);
   const range = resolvePeriodRange(filter, referenceDate);
 
+  const effective = effectiveOccurrenceSql("i", "t");
   const whereClauses: string[] = [
-    "t.owner_id = ?",
+    `(${effective.ownerId}) = ?`,
     "t.deleted_at IS NULL",
     "i.deleted_at IS NULL",
   ];
@@ -429,7 +444,7 @@ export async function getOwnerStatement(
     `SELECT
        i.id AS installment_id,
        t.id AS transaction_id,
-       t.name AS transaction_name,
+       ${effective.name} AS transaction_name,
        t.type AS type,
        i.number AS number,
        t.installments_count AS installments_count,
@@ -446,7 +461,7 @@ export async function getOwnerStatement(
        inv.name AS invoice_name
      FROM installments i
      INNER JOIN transactions t ON t.id = i.transaction_id
-     LEFT JOIN categories c ON c.id = t.category_id AND c.deleted_at IS NULL
+     LEFT JOIN categories c ON c.id = (${effective.categoryId}) AND c.deleted_at IS NULL
      LEFT JOIN invoices inv ON inv.id = t.invoice_id AND inv.deleted_at IS NULL
      WHERE ${whereSql}
      ORDER BY is_overdue DESC, i.due_date ASC, i.number ASC

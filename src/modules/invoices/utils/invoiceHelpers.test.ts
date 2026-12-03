@@ -53,13 +53,25 @@ describe("invoiceHelpers", () => {
     });
   });
 
-  it("calculates limit usage percentage safely", () => {
-    expect(getLimitUsagePercent(0, 0)).toBe(0);
-    expect(getLimitUsagePercent(0, 150)).toBe(100);
-    expect(getLimitUsagePercent(-10, 50)).toBe(100);
+  it("calculates limit usage percentage safely without NaN or Infinity", () => {
+    expect(getLimitUsagePercent(0, 0)).toBeNull();
+    expect(getLimitUsagePercent(0, 150)).toBeNull();
+    expect(getLimitUsagePercent(-10, 50)).toBeNull();
+    expect(getLimitUsagePercent(null, 50)).toBeNull();
+    expect(getLimitUsagePercent(undefined, 50)).toBeNull();
+    expect(getLimitUsagePercent(Number.NaN, 50)).toBeNull();
+    expect(getLimitUsagePercent(Number.POSITIVE_INFINITY, 50)).toBeNull();
+    expect(getLimitUsagePercent(Number.NEGATIVE_INFINITY, 50)).toBeNull();
+
+    expect(getLimitUsagePercent(1000, 0)).toBe(0);
     expect(getLimitUsagePercent(1000, -50)).toBe(0);
+    expect(getLimitUsagePercent(1000, Number.NaN)).toBe(0);
+    expect(getLimitUsagePercent(1000, Number.POSITIVE_INFINITY)).toBe(0);
+
     expect(getLimitUsagePercent(1000, 350)).toBe(35);
-    expect(getLimitUsagePercent(1000, 1500)).toBe(100);
+    expect(getLimitUsagePercent(1000, 1500)).toBe(150);
+    expect(getLimitUsagePercent(300, 100)).toBe(33);
+    expect(getLimitUsagePercent(300, 200)).toBe(67);
   });
 
   it("parses day input for empty, valid and invalid values", () => {

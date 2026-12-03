@@ -2,7 +2,13 @@ import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { DatabaseError } from "../errors";
 import { createCategory } from "./categories";
-import { listInstallmentPayments } from "./installments";
+import {
+  listInstallmentPayments,
+  listInstallmentsByTransaction,
+  registerInstallmentPayment,
+  revertInstallmentPayment,
+  settleInstallment,
+} from "./installments";
 import {
   createInvoice,
   deleteInvoice,
@@ -17,6 +23,7 @@ import {
   createTransaction,
   deleteTransaction,
   getTransactionById,
+  updateTransaction,
 } from "./transactions";
 
 async function requireSelfOwner(db: SQLite.SQLiteDatabase): Promise<Owner> {
@@ -139,7 +146,7 @@ describe("invoices repository", () => {
     expect(c6.closingDay).toBeNull();
   });
 
-  it("computes usedLimit across all pending expense installments, negative availableLimit, and monthly totals", async () => {
+  it("computes usedLimit across all pending expense installments, negative availableLimit, and excludes INCOME from monthly totals", async () => {
     const owner = await requireSelfOwner(db);
     const invoice = await createInvoice(db, {
       name: "Nubank",
@@ -184,9 +191,9 @@ describe("invoices repository", () => {
       limitAmount: 500,
       usedLimit: 600,
       availableLimit: -100,
-      monthTotal: 250,
+      monthTotal: 200,
       monthPaid: 0,
-      monthPending: 250,
+      monthPending: 200,
     });
 
     const juneInvoice = await getInvoiceById(db, invoice.id, {
@@ -199,6 +206,12 @@ describe("invoices repository", () => {
       monthPaid: 0,
       monthPending: 200,
     });
+
+    const maySummary = await getInvoiceMonthSummary(db, invoice.id, "2026-05");
+    expect(maySummary.totalAmount).toBe(200);
+    expect(maySummary.pendingAmount).toBe(200);
+    expect(maySummary.installments).toHaveLength(1);
+    expect(maySummary.installments[0].name).toBe("Notebook");
 
     await expect(listInvoices(db, { month: "2026-13" })).rejects.toThrow(
       DatabaseError
@@ -661,5 +674,294 @@ describe("invoices repository", () => {
     const payments = await listInstallmentPayments(db, tx.installments[0].id);
     expect(payments).toHaveLength(1);
     expect(payments[0]).toMatchObject({ amount: 100, paidAt: "2026-03-04" });
+  });
+
+  it("releases limit on partial or full advance payment and restores usedLimit on revert across all months", async () => {
+    const owner = await requireSelfOwner(db);
+    const invoice = await createInvoice(db, {
+      name: "Nubank",
+      limitAmount: 500,
+      dueDay: 10,
+      closingDay: null,
+    });
+
+    const tx = await createTransaction(db, {
+      name: "Notebook",
+      type: "EXPENSE",
+      amount: 600,
+      dueDate: "2026-05-10",
+      ownerId: owner.id,
+      invoiceId: invoice.id,
+      installmentsCount: 3,
+    });
+
+    const thirdInstallment = tx.installments[2];
+    await registerInstallmentPayment(db, {
+      installmentId: thirdInstallment.id,
+      amount: 50,
+      paidAt: "2026-05-02",
+    });
+
+    for (const month of ["2026-04", "2026-05", "2026-07"]) {
+      const state = await getInvoiceById(db, invoice.id, { month });
+      expect(state).toMatchObject({
+        usedLimit: 550,
+        availableLimit: -50,
+      });
+    }
+
+    await revertInstallmentPayment(db, thirdInstallment.id, {
+      confirmed: true,
+    });
+
+    for (const month of ["2026-04", "2026-05", "2026-07"]) {
+      const state = await getInvoiceById(db, invoice.id, { month });
+      expect(state).toMatchObject({
+        usedLimit: 600,
+        availableLimit: -100,
+      });
+    }
+
+    await settleInstallment(db, thirdInstallment.id, {
+      confirmed: true,
+      paidAt: "2026-05-03",
+    });
+    expect(
+      await getInvoiceById(db, invoice.id, { month: "2026-05" })
+    ).toMatchObject({
+      usedLimit: 400,
+      availableLimit: 100,
+      monthPaid: 200,
+    });
+
+    await revertInstallmentPayment(db, thirdInstallment.id, {
+      confirmed: true,
+    });
+    expect(
+      await getInvoiceById(db, invoice.id, { month: "2026-05" })
+    ).toMatchObject({
+      usedLimit: 600,
+      availableLimit: -100,
+      monthPaid: 0,
+    });
+  });
+
+  it("releases unpaid installments on delete while preserving paid installments, and updates limit on edit/reallocation", async () => {
+    const owner = await requireSelfOwner(db);
+    const cardA = await createInvoice(db, {
+      name: "Card A",
+      limitAmount: 1000,
+      dueDay: 10,
+      closingDay: null,
+    });
+    const cardB = await createInvoice(db, {
+      name: "Card B",
+      limitAmount: 800,
+      dueDay: 15,
+      closingDay: null,
+    });
+
+    const tx = await createTransaction(db, {
+      name: "Geladeira",
+      type: "EXPENSE",
+      amount: 600,
+      dueDate: "2026-05-10",
+      ownerId: owner.id,
+      invoiceId: cardA.id,
+      installmentsCount: 3,
+    });
+
+    await settleInstallment(db, tx.installments[0].id, {
+      confirmed: true,
+      paidAt: "2026-05-10",
+    });
+    expect(
+      await getInvoiceById(db, cardA.id, { month: "2026-05" })
+    ).toMatchObject({
+      usedLimit: 400,
+      availableLimit: 600,
+    });
+
+    await deleteTransaction(db, tx.id);
+
+    const cardAAfterDelete = await getInvoiceById(db, cardA.id, {
+      month: "2026-05",
+    });
+    expect(cardAAfterDelete).toMatchObject({
+      usedLimit: 0,
+      availableLimit: 1000,
+      monthTotal: 200,
+      monthPaid: 200,
+      monthPending: 0,
+    });
+    const preserved = await listInstallmentsByTransaction(db, tx.id);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0].status).toBe("PAID");
+
+    const txEditable = await createTransaction(db, {
+      name: "TV",
+      type: "EXPENSE",
+      amount: 300,
+      dueDate: "2026-06-10",
+      ownerId: owner.id,
+      invoiceId: cardA.id,
+      installmentsCount: 2,
+    });
+    expect(
+      await getInvoiceById(db, cardA.id, { month: "2026-06" })
+    ).toMatchObject({
+      usedLimit: 300,
+      availableLimit: 700,
+    });
+
+    await updateTransaction(db, txEditable.id, {
+      amount: 500,
+      invoiceId: cardB.id,
+    });
+
+    expect(
+      await getInvoiceById(db, cardA.id, { month: "2026-06" })
+    ).toMatchObject({
+      usedLimit: 0,
+      availableLimit: 1000,
+    });
+    expect(
+      await getInvoiceById(db, cardB.id, { month: "2026-06" })
+    ).toMatchObject({
+      usedLimit: 500,
+      availableLimit: 300,
+    });
+  });
+
+  it("ignores paid or pending INCOME linked to invoice in totals, monthPaid and payInvoice, and returns CONFLICT when no expense is pending", async () => {
+    const owner = await requireSelfOwner(db);
+    const invoice = await createInvoice(db, {
+      name: "Inter",
+      limitAmount: 1000,
+      dueDay: 10,
+      closingDay: null,
+    });
+
+    const incomeTx = await createTransaction(db, {
+      name: "Estorno",
+      type: "INCOME",
+      amount: 50,
+      dueDate: "2026-05-10",
+      ownerId: owner.id,
+      invoiceId: invoice.id,
+    });
+
+    await expect(
+      payInvoice(db, {
+        invoiceId: invoice.id,
+        month: "2026-05",
+        expectedPendingAmount: 50,
+      })
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      data: { currentPendingAmount: 0 },
+    });
+
+    const incomeAfterConflict = await getTransactionById(db, incomeTx.id);
+    expect(incomeAfterConflict?.installments[0]).toMatchObject({
+      status: "PENDING",
+      paidAmount: 0,
+    });
+
+    await settleInstallment(db, incomeTx.installments[0].id, {
+      confirmed: true,
+      paidAt: "2026-05-10",
+    });
+
+    await createTransaction(db, {
+      name: "Farmácia",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-05-12",
+      ownerId: owner.id,
+      invoiceId: invoice.id,
+    });
+
+    const beforePay = await getInvoiceById(db, invoice.id, {
+      month: "2026-05",
+    });
+    expect(beforePay).toMatchObject({
+      usedLimit: 200,
+      availableLimit: 800,
+      monthTotal: 200,
+      monthPaid: 0,
+      monthPending: 200,
+    });
+
+    const payResult = await payInvoice(db, {
+      invoiceId: invoice.id,
+      month: "2026-05",
+      expectedPendingAmount: 200,
+      paidAt: "2026-05-12",
+    });
+    expect(payResult).toMatchObject({
+      paidAmount: 200,
+      remainingMonthAmount: 0,
+      settledCount: 1,
+    });
+
+    const afterPay = await getInvoiceById(db, invoice.id, { month: "2026-05" });
+    expect(afterPay).toMatchObject({
+      usedLimit: 0,
+      availableLimit: 1000,
+      monthTotal: 200,
+      monthPaid: 200,
+      monthPending: 0,
+    });
+  });
+
+  it("handles zero limitAmount and reducing limitAmount below current usedLimit", async () => {
+    const owner = await requireSelfOwner(db);
+    const zeroLimitCard = await createInvoice(db, {
+      name: "Sem Limite",
+      limitAmount: 0,
+      dueDay: 10,
+      closingDay: null,
+    });
+
+    await createTransaction(db, {
+      name: "Padaria",
+      type: "EXPENSE",
+      amount: 120,
+      dueDate: "2026-05-10",
+      ownerId: owner.id,
+      invoiceId: zeroLimitCard.id,
+    });
+
+    expect(
+      await getInvoiceById(db, zeroLimitCard.id, { month: "2026-05" })
+    ).toMatchObject({
+      limitAmount: 0,
+      usedLimit: 120,
+      availableLimit: -120,
+    });
+
+    const card = await createInvoice(db, {
+      name: "Reduzido",
+      limitAmount: 1000,
+      dueDay: 15,
+      closingDay: null,
+    });
+
+    await createTransaction(db, {
+      name: "Compra",
+      type: "EXPENSE",
+      amount: 600,
+      dueDate: "2026-05-15",
+      ownerId: owner.id,
+      invoiceId: card.id,
+    });
+
+    const updated = await updateInvoice(db, card.id, { limitAmount: 400 });
+    expect(updated).toMatchObject({
+      limitAmount: 400,
+      usedLimit: 600,
+      availableLimit: -200,
+    });
   });
 });

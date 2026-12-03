@@ -393,6 +393,10 @@ describe("TransactionsScreen", () => {
     mockDeleteTransaction.mockResolvedValue(undefined);
 
     const queryClient = await renderScreen();
+    queryClient.setQueryData(["invoices", "2026-11"], invoices);
+    queryClient.setQueryData(["invoices", "2026-12"], invoices);
+    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-11"], {});
+    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-12"], {});
     const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
 
     await waitFor(() => {
@@ -422,8 +426,12 @@ describe("TransactionsScreen", () => {
       expect(invalidateSpy).toHaveBeenCalledWith({
         queryKey: ["invoices"],
       });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["invoice-summary"],
+      });
     });
 
+    invalidateSpy.mockClear();
     await fireEvent.press(screen.getByTestId("transaction-item-inst-pending"));
     await fireEvent.press(screen.getByTestId("action-pay-button"));
     await fireEvent.press(screen.getByTestId("payment-submit-button"));
@@ -431,6 +439,24 @@ describe("TransactionsScreen", () => {
     await waitFor(() => {
       expect(mockRegisterPayment).toHaveBeenCalledTimes(1);
     });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["invoice-summary"],
+    });
+    for (const key of [
+      ["invoices", "2026-11"],
+      ["invoices", "2026-12"],
+      ["invoice-summary", "inv-1", "2026-11"],
+      ["invoice-summary", "inv-1", "2026-12"],
+    ]) {
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+
+    queryClient.setQueryData(["invoices", "2026-11"], invoices);
+    queryClient.setQueryData(["invoices", "2026-12"], invoices);
+    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-11"], {});
+    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-12"], {});
+    invalidateSpy.mockClear();
 
     await fireEvent.press(screen.getByTestId("transaction-item-inst-pending"));
     await fireEvent.press(screen.getByTestId("action-revert-button"));
@@ -439,6 +465,18 @@ describe("TransactionsScreen", () => {
     await waitFor(() => {
       expect(mockRevertPayment).toHaveBeenCalledTimes(1);
     });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["invoice-summary"],
+    });
+    for (const key of [
+      ["invoices", "2026-11"],
+      ["invoices", "2026-12"],
+      ["invoice-summary", "inv-1", "2026-11"],
+      ["invoice-summary", "inv-1", "2026-12"],
+    ]) {
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    }
 
     await fireEvent.press(screen.getByTestId("transaction-item-inst-pending"));
     await fireEvent.press(screen.getByTestId("modal-sheet-close"));

@@ -3,9 +3,11 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import {
+  createInvoice,
   createOwner,
   createSplitTransaction,
   createTransaction,
+  getInvoiceById,
   getSelfOwner,
   registerInstallmentPayment,
   settleInstallment,
@@ -151,5 +153,99 @@ describe("PurchaseDetailScreen", () => {
   it("reports an unavailable transaction", async () => {
     await open("missing");
     expect(await screen.findByText("Lançamento não encontrado.")).toBeTruthy();
+  });
+
+  it("invalidates invoices and invoice-summary across all months and updates card limit on pay and revert", async () => {
+    const owner = (await getSelfOwner(db))!;
+    const invoice = await createInvoice(db, {
+      name: "Nubank",
+      limitAmount: 500,
+      dueDay: 10,
+      closingDay: null,
+    });
+    const tx = await createTransaction(db, {
+      name: "Notebook",
+      type: "EXPENSE",
+      amount: 600,
+      installmentsCount: 3,
+      dueDate: "2026-12-10",
+      ownerId: owner.id,
+      invoiceId: invoice.id,
+    });
+
+    client.setQueryData(["invoices", "2026-12"], [invoice]);
+    client.setQueryData(["invoices", "2027-01"], [invoice]);
+    client.setQueryData(["invoice-summary", invoice.id, "2026-12"], {});
+    client.setQueryData(["invoice-summary", invoice.id, "2027-01"], {});
+    const invalidateSpy = jest.spyOn(client, "invalidateQueries");
+
+    await open(tx.id);
+    expect(await screen.findByText("Notebook")).toBeTruthy();
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Pagar uma parte da parcela 3" })
+    );
+    await fireEvent.changeText(
+      screen.getByTestId("payment-amount-input"),
+      "50,00"
+    );
+    await fireEvent.press(screen.getByTestId("payment-submit-button"));
+    expect(
+      await screen.findByText(/Pago:.*50,00.*Restante:.*150,00/)
+    ).toBeTruthy();
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["invoice-summary"],
+    });
+    for (const key of [
+      ["invoices", "2026-12"],
+      ["invoices", "2027-01"],
+      ["invoice-summary", invoice.id, "2026-12"],
+      ["invoice-summary", invoice.id, "2027-01"],
+    ]) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+
+    expect(
+      await getInvoiceById(db, invoice.id, { month: "2026-12" })
+    ).toMatchObject({
+      usedLimit: 550,
+      availableLimit: -50,
+    });
+
+    client.setQueryData(["invoices", "2026-12"], [invoice]);
+    client.setQueryData(["invoices", "2027-01"], [invoice]);
+    client.setQueryData(["invoice-summary", invoice.id, "2026-12"], {});
+    client.setQueryData(["invoice-summary", invoice.id, "2027-01"], {});
+    invalidateSpy.mockClear();
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Estornar parcela 3" })
+    );
+    await fireEvent.press(screen.getByTestId("payment-confirm-revert-button"));
+    expect(
+      await screen.findByText(/Pendente · Vence em 10\/02\/2027/)
+    ).toBeTruthy();
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["invoice-summary"],
+    });
+    for (const key of [
+      ["invoices", "2026-12"],
+      ["invoices", "2027-01"],
+      ["invoice-summary", invoice.id, "2026-12"],
+      ["invoice-summary", invoice.id, "2027-01"],
+    ]) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+
+    expect(
+      await getInvoiceById(db, invoice.id, { month: "2026-12" })
+    ).toMatchObject({
+      usedLimit: 600,
+      availableLimit: -100,
+    });
   });
 });

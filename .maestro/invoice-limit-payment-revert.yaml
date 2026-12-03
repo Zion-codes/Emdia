@@ -1,0 +1,221 @@
+# Cria cartão e compra parcelada acima do limite, verifica excesso, paga, estorna, navega entre meses e confere persistência ao relançar.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+
+# Cadastra cartão com limite de R$ 500,00
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-invoices"
+- assertVisible:
+    id: "invoices-screen"
+- tapOn:
+    id: "invoices-empty-add-button"
+- assertVisible:
+    id: "invoice-form-modal"
+- tapOn:
+    id: "invoice-name-input"
+- inputText: "Cartão E2E"
+- hideKeyboard
+- tapOn:
+    id: "invoice-limit-input"
+- inputText: "50000"
+- hideKeyboard
+- tapOn:
+    id: "invoice-due-day-input"
+- inputText: "10"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "invoice-submit-button"
+    direction: DOWN
+- tapOn:
+    id: "invoice-submit-button"
+- assertVisible: "Cartão E2E"
+
+# Cria compra parcelada de R$ 600,00 em 3x no cartão
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-create"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Notebook E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-type-expense"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-installments-input"
+- eraseText: 5
+- inputText: "3"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "tx-form-amount-input"
+    direction: DOWN
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "60000"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "tx-form-invoice"
+    direction: DOWN
+- tapOn:
+    id: "tx-form-invoice"
+- tapOn: "Cartão E2E"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-save-button"
+
+# Verifica excesso de limite (120%, R$ 600,00 usado, excesso de R$ 100,00) e fatura do mês (R$ 200,00)
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-invoices"
+- assertVisible:
+    id: "invoices-screen"
+- assertVisible:
+    id: "invoice-month-pending"
+    text: "R\\$.*200,00"
+- scrollUntilVisible:
+    element:
+      id: "invoice-over-limit"
+    direction: DOWN
+- assertVisible: "Limite usado agora"
+- assertVisible:
+    id: "invoice-limit-percent"
+    text: "120% do limite utilizado"
+- assertVisible:
+    id: "invoice-used-limit"
+    text: "R\\$.*600,00"
+- assertVisible:
+    id: "invoice-available-limit"
+    text: ".*100,00"
+- assertVisible:
+    id: "invoice-over-limit"
+    text: "Limite excedido em R\\$.*100,00"
+
+# Navega para o próximo mês e confirma que o limite global é mantido
+- scrollUntilVisible:
+    element:
+      id: "invoices-next-month"
+    direction: UP
+- tapOn:
+    id: "invoices-next-month"
+- assertVisible:
+    id: "invoice-month-pending"
+    text: "R\\$.*200,00"
+- scrollUntilVisible:
+    element:
+      id: "invoice-over-limit"
+    direction: DOWN
+- assertVisible:
+    id: "invoice-limit-percent"
+    text: "120% do limite utilizado"
+- assertVisible:
+    id: "invoice-used-limit"
+    text: "R\\$.*600,00"
+
+# Volta ao mês atual e paga a fatura do mês (R$ 200,00)
+- scrollUntilVisible:
+    element:
+      id: "invoices-prev-month"
+    direction: UP
+- tapOn:
+    id: "invoices-prev-month"
+- tapOn:
+    id: "invoice-pay-button"
+- assertVisible:
+    id: "invoice-payment-modal"
+- tapOn:
+    id: "invoice-payment-submit-button"
+- assertVisible:
+    id: "invoice-month-pending"
+    text: "R\\$.*0,00"
+- assertVisible:
+    id: "invoice-month-paid"
+    text: "R\\$.*200,00"
+- scrollUntilVisible:
+    element:
+      id: "invoice-limit-percent"
+    direction: DOWN
+- assertVisible:
+    id: "invoice-limit-percent"
+    text: "80% do limite utilizado"
+- assertVisible:
+    id: "invoice-used-limit"
+    text: "R\\$.*400,00"
+- assertVisible:
+    id: "invoice-available-limit"
+    text: "R\\$.*100,00"
+- assertNotVisible:
+    id: "invoice-over-limit"
+
+# Estorna o pagamento em Transações e confirma que o limite volta a 120% / excesso de R$ 100,00
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-transactions"
+- assertVisible:
+    id: "transactions-screen"
+- assertVisible: "Estornar Notebook E2E"
+- tapOn: "Estornar Notebook E2E"
+- assertVisible:
+    id: "payment-modal"
+- tapOn:
+    id: "payment-confirm-revert-button"
+- assertVisible: "Quitar Notebook E2E"
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-invoices"
+- assertVisible:
+    id: "invoices-screen"
+- scrollUntilVisible:
+    element:
+      id: "invoice-over-limit"
+    direction: DOWN
+- assertVisible:
+    id: "invoice-limit-percent"
+    text: "120% do limite utilizado"
+- assertVisible:
+    id: "invoice-used-limit"
+    text: "R\\$.*600,00"
+- assertVisible:
+    id: "invoice-over-limit"
+    text: "Limite excedido em R\\$.*100,00"
+
+# Persistência após reiniciar o app
+- stopApp
+- launchApp
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-invoices"
+- assertVisible: "Cartão E2E"
+- assertVisible:
+    id: "invoice-month-pending"
+    text: "R\\$.*200,00"
+- scrollUntilVisible:
+    element:
+      id: "invoice-over-limit"
+    direction: DOWN
+- assertVisible:
+    id: "invoice-limit-percent"
+    text: "120% do limite utilizado"
+- assertVisible:
+    id: "invoice-used-limit"
+    text: "R\\$.*600,00"
+- assertVisible:
+    id: "invoice-over-limit"
+    text: "Limite excedido em R\\$.*100,00"

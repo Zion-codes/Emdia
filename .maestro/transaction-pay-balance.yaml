@@ -1,0 +1,108 @@
+# Cria categoria e despesa de R$ 50,00, paga e confere o saldo, inclusive após reiniciar.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+
+# Categoria
+- tapOn:
+    id: "tab-categories"
+- tapOn: "Nova categoria"
+- inputText: "Mercado E2E"
+- hideKeyboard
+- tapOn: "Salvar"
+- assertVisible: "Mercado E2E"
+
+# Lançamento de despesa de R$ 50,00 (vencimento padrão: hoje)
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-create"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Conta E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-type-expense"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "5000"
+- hideKeyboard
+- assertVisible:
+    id: "tx-form-amount-input-preview"
+    text: "Valor: R\\$.*50,00"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-category"
+- tapOn: "Mercado E2E"
+- tapOn:
+    id: "tx-form-save-button"
+
+# Pendente na lista e "Falta pagar" na Início
+- assertVisible:
+    id: "transactions-list"
+- assertVisible: "Conta E2E"
+- assertVisible: "Quitar Conta E2E"
+- assertVisible:
+    id: "transaction-amount-.*"
+    text: ".*50,00"
+- assertNotVisible: "Pago"
+- tapOn:
+    id: "tab-home"
+- assertVisible:
+    id: "home-to-pay-amount"
+    text: "Falta pagar R\\$.*50,00"
+- assertVisible:
+    id: "home-expense-total"
+    text: "R\\$.*50,00"
+
+# Pagamento
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-transactions"
+- assertVisible: "Quitar Conta E2E"
+- tapOn: "Quitar Conta E2E"
+- assertVisible:
+    id: "payment-modal"
+- tapOn:
+    id: "payment-settle-button"
+- tapOn:
+    id: "payment-confirm-settle-button"
+- assertVisible: "Estornar Conta E2E"
+- assertVisible: "Pago"
+- assertNotVisible: "Quitar Conta E2E"
+
+# Início atualizada
+- tapOn:
+    id: "tab-home"
+- assertVisible:
+    id: "home-to-pay-amount"
+    text: "Tudo pago"
+- assertVisible:
+    id: "home-expense-total"
+    text: "R\\$.*50,00"
+
+# Persistência após reiniciar o app (sem limpar o estado)
+- stopApp
+- launchApp
+- assertVisible:
+    id: "home-to-pay-amount"
+    text: "Tudo pago"
+- assertVisible:
+    id: "home-expense-total"
+    text: "R\\$.*50,00"
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-transactions"
+- assertVisible: "Conta E2E"
+- assertVisible: "Estornar Conta E2E"
+- assertVisible: "Pago"

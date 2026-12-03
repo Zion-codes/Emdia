@@ -1,29 +1,73 @@
+# Navegação principal com banco vazio (primeiro uso).
 appId: app.zioncodes.emdia
 ---
-- launchApp
-- assertVisible: "Início"
-- tapOn: "Categorias"
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-screen"
+- assertVisible:
+    id: "home-first-use"
+- assertVisible: "Comece por aqui"
+- tapOn:
+    id: "tab-categories"
 - assertVisible:
     id: "categories-screen"
+- assertVisible: "Nenhuma categoria cadastrada."
 - tapOn: "Nova categoria"
 - assertVisible: "Nome da categoria"
 - tapOn: "Cancelar"
-- tapOn: "Abrir menu de ações"
-- tapOn: "Novo lançamento"
-- assertVisible: "Dados da transação"
-- back
-- tapOn: "Abrir menu de ações"
-- tapOn: "Transações"
+- assertVisible: "Nova categoria"
+- tapOn:
+    id: "action-menu-button"
+- assertVisible:
+    id: "action-menu"
+- assertVisible:
+    id: "action-menu-create"
+- assertVisible:
+    id: "action-menu-transactions"
+- assertVisible:
+    id: "action-menu-invoices"
+- assertVisible:
+    id: "action-menu-recurrences"
+- tapOn:
+    id: "action-menu-create"
+- assertVisible:
+    id: "transaction-form-modal"
+- assertVisible: "Nome"
+- tapOn:
+    id: "tx-form-name-input"
+- hideKeyboard
+- tapOn:
+    id: "modal-sheet-close"
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-transactions"
 - assertVisible:
     id: "transactions-screen"
-- tapOn: "Abrir menu de ações"
-- tapOn: "Faturas"
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-invoices"
 - assertVisible:
     id: "invoices-screen"
-- tapOn: "Responsáveis"
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-recurrences"
+- assertVisible:
+    id: "recurrences-screen"
+- tapOn:
+    id: "tab-responsibles"
 - assertVisible: "Novo responsável"
-- tapOn: "Configurações"
+- assertVisible: "Abrir extrato de Você"
+- tapOn:
+    id: "tab-settings"
 - assertVisible:
     id: "settings-screen"
-- tapOn: "Início"
-- assertVisible: "Início"
+- assertVisible: "Aparência"
+- tapOn:
+    id: "tab-home"
+- assertVisible:
+    id: "home-screen"
+- assertVisible: "Comece por aqui"

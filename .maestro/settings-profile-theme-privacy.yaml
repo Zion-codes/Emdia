@@ -1,9 +1,15 @@
+# Perfil, tema e privacidade em Configurações, com persistência após reiniciar.
 appId: app.zioncodes.emdia
 ---
-- launchApp
-- tapOn: "Configurações"
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "tab-settings"
 - assertVisible:
     id: "settings-screen"
+- assertVisible:
+    id: "profile-name"
+    text: "Você"
 - tapOn:
     id: "edit-profile-button"
 - assertVisible:
@@ -12,14 +18,42 @@ appId: app.zioncodes.emdia
     id: "profile-name-input"
 - eraseText: 50
 - inputText: "Teste E2E"
+- hideKeyboard
 - tapOn:
     id: "save-profile-button"
-- assertVisible: "Teste E2E"
+- assertVisible:
+    id: "profile-name"
+    text: "Teste E2E"
 - tapOn:
     id: "appearance-option-dark"
+- assertVisible:
+    id: "appearance-option-dark"
+    selected: true
 - tapOn:
     id: "appearance-option-system"
+- assertVisible:
+    id: "appearance-option-system"
+    selected: true
+- assertVisible:
+    id: "privacy-toggle"
+    text: "Ocultar valores"
 - tapOn:
     id: "privacy-toggle"
+- assertVisible:
+    id: "privacy-toggle"
+    text: "Revelar valores"
+- stopApp
+- launchApp
+- tapOn:
+    id: "tab-settings"
+- assertVisible:
+    id: "profile-name"
+    text: "Teste E2E"
+- assertVisible:
+    id: "privacy-toggle"
+    text: "Revelar valores"
 - tapOn:
     id: "privacy-toggle"
+- assertVisible:
+    id: "privacy-toggle"
+    text: "Ocultar valores"

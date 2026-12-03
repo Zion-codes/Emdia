@@ -18,10 +18,8 @@ jest.mock("../../../state/privacy", () => ({
   useMoney: () => () => "R$ ••••",
 }));
 
-function openScreen() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function openScreen(client = new QueryClient()) {
+  client.setDefaultOptions({ queries: { retry: false } });
   return render(
     <QueryClientProvider client={client}>
       <ResponsiblesScreen />
@@ -202,5 +200,22 @@ describe("ResponsiblesScreen", () => {
       )
     ).toBeTruthy();
     expect((await listOwners(db)).map((owner) => owner.id)).toContain(owner.id);
+  });
+
+  it("refreshes the home dashboard after changing responsibles", async () => {
+    const client = new QueryClient();
+    const invalidate = jest.spyOn(client, "invalidateQueries");
+    await openScreen(client);
+    await press("Novo responsável");
+    await fireEvent.changeText(
+      screen.getByLabelText("Nome do responsável"),
+      "Maria"
+    );
+    await press("Salvar");
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["monthly-summary"],
+      })
+    );
   });
 });

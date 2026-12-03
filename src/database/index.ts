@@ -50,6 +50,7 @@ export {
   DatabaseError,
   isDatabaseError,
   type DatabaseErrorCode,
+  type DatabaseErrorData,
 } from "./errors";
 export { getDatabaseVersion, MIGRATIONS, runMigrations } from "./migrations";
 export { type Migration } from "./migrations/types";

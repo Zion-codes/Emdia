@@ -83,6 +83,7 @@ export interface PayInvoiceInput {
   invoiceId: string;
   month: string;
   amount?: number;
+  expectedPendingAmount?: number;
   paidAt?: string;
 }
 
@@ -607,6 +608,16 @@ export async function payInvoice(
   const resolvedPaidAt = resolvePaidAt(input.paidAt);
   const requestedCents =
     input.amount !== undefined ? toPositiveCents(input.amount) : null;
+  let expectedPendingCents: number | null = null;
+  if (requestedCents === null) {
+    if (input.expectedPendingAmount === undefined) {
+      throw new DatabaseError(
+        "VALIDATION_ERROR",
+        "Informe o valor pendente esperado para quitar a fatura."
+      );
+    }
+    expectedPendingCents = toPositiveCents(input.expectedPendingAmount);
+  }
   const range = getMonthDateRange(validMonth);
 
   let result!: PayInvoiceResult;
@@ -637,7 +648,8 @@ export async function payInvoice(
     if (pendingRows.length === 0) {
       throw new DatabaseError(
         "CONFLICT",
-        "Não há parcelas pendentes nesta fatura para o mês informado."
+        "Não há parcelas pendentes nesta fatura para o mês informado.",
+        { currentPendingAmount: 0 }
       );
     }
 
@@ -645,6 +657,18 @@ export async function payInvoice(
       (sum, row) => sum + (row.amount - row.paid_amount),
       0
     );
+
+    if (
+      expectedPendingCents !== null &&
+      totalPendingCents !== expectedPendingCents
+    ) {
+      throw new DatabaseError(
+        "CONFLICT",
+        "O saldo mudou. Confira o valor atualizado antes de confirmar.",
+        { currentPendingAmount: fromCents(totalPendingCents) }
+      );
+    }
+
     const paymentCents =
       requestedCents === null ? totalPendingCents : requestedCents;
 

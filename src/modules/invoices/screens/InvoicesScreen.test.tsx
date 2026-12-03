@@ -288,7 +288,13 @@ describe("InvoicesScreen", () => {
     await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
 
     await waitFor(() => {
-      expect(mockPayInvoice).toHaveBeenCalled();
+      expect(mockPayInvoice).toHaveBeenCalledWith(
+        fakeDb,
+        expect.objectContaining({
+          invoiceId: "inv-1",
+          expectedPendingAmount: 500,
+        })
+      );
     });
 
     await fireEvent.press(screen.getByTestId("invoices-next-month"));

@@ -1,7 +1,7 @@
 import { DatabaseError, isDatabaseError } from "./errors";
 
 describe("DatabaseError", () => {
-  it("creates an error with code, message, and name", () => {
+  it("creates an error with code, message, name, and optional data", () => {
     const error = new DatabaseError("NOT_FOUND", "Registro não encontrado.");
 
     expect(error).toBeInstanceOf(Error);
@@ -9,6 +9,13 @@ describe("DatabaseError", () => {
     expect(error.name).toBe("DatabaseError");
     expect(error.code).toBe("NOT_FOUND");
     expect(error.message).toBe("Registro não encontrado.");
+    expect(error.data).toBeUndefined();
+
+    const conflict = new DatabaseError("CONFLICT", "Saldo alterado.", {
+      currentPendingAmount: 150,
+    });
+    expect(conflict.code).toBe("CONFLICT");
+    expect(conflict.data).toEqual({ currentPendingAmount: 150 });
   });
 
   it("identifies DatabaseError instances with isDatabaseError", () => {

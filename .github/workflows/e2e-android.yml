@@ -103,7 +103,7 @@ jobs:
 
       - name: Publicar artefatos do Maestro
         if: always()
-        uses: actions/upload-artifact@7296c772c13d12d9871528814b51fb2143c138ef
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: maestro-resultados
           path: maestro-output

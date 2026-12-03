@@ -4,6 +4,7 @@ import {
   BACKUP_APP,
   BACKUP_FORMAT,
   BACKUP_VERSION,
+  type BackupOwnerRow,
   type BackupPayloadV1,
   exportDatabaseBackup,
   getUtf8ByteLength,
@@ -92,7 +93,7 @@ describe("database backup", () => {
     expect(payload.app).toBe(BACKUP_APP);
     expect(payload.format).toBe(BACKUP_FORMAT);
     expect(payload.backupVersion).toBe(BACKUP_VERSION);
-    expect(payload.schemaVersion).toBe(2);
+    expect(payload.schemaVersion).toBe(3);
     expect(payload.exportedAt).toBeTruthy();
 
     expect(payload.data.categories).toHaveLength(2);
@@ -110,7 +111,7 @@ describe("database backup", () => {
     expect(payload.data.investment_contributions).toHaveLength(1);
 
     const summary = summarizeBackup(payload);
-    expect(summary.schemaVersion).toBe(2);
+    expect(summary.schemaVersion).toBe(3);
     expect(summary.backupVersion).toBe(1);
     expect(summary.totalRecords).toBe(17);
     expect(summary.counts.transactions).toBe(2);
@@ -422,13 +423,13 @@ describe("database backup", () => {
     await seedFullSample(db);
     const backup = await exportDatabaseBackup(db);
 
-    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 3);
-    expect(parsedOlder.schemaVersion).toBe(3);
+    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 4);
+    expect(parsedOlder.schemaVersion).toBe(4);
 
-    expect(migrateBackupPayload(backup).schemaVersion).toBe(2);
+    expect(migrateBackupPayload(backup).schemaVersion).toBe(3);
 
-    const migrated = migrateBackupPayload(backup, 3, {
-      3: (tables) => ({
+    const migrated = migrateBackupPayload(backup, 4, {
+      4: (tables) => ({
         ...tables,
         categories: tables.categories.map((cat) => ({
           ...cat,
@@ -436,12 +437,12 @@ describe("database backup", () => {
         })),
       }),
     });
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(migrated.data.categories[1].icon).toBe("tag");
 
     expect(() =>
-      migrateBackupPayload({ ...backup, schemaVersion: 4 }, 3)
-    ).toThrow("Versão de schema do backup (v4) é maior que a suportada (v3).");
+      migrateBackupPayload({ ...backup, schemaVersion: 5 }, 4)
+    ).toThrow("Versão de schema do backup (v5) é maior que a suportada (v4).");
   });
 
   it("rolls back entire restore when recurring installment step fails inside transaction", async () => {
@@ -499,7 +500,7 @@ describe("database backup", () => {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
 
-    expect(result.schemaVersion).toBe(2);
+    expect(result.schemaVersion).toBe(3);
     expect(result.restoredCounts.categories).toBe(2);
     expect(result.restoredCounts.transactions).toBe(2);
     expect(result.recurrence.createdInstallmentsCount).toBe(2);
@@ -549,7 +550,7 @@ describe("database backup", () => {
     const backup = await exportDatabaseBackup(db);
     const mismatchedPayload: BackupPayloadV1 = {
       ...backup,
-      schemaVersion: 3,
+      schemaVersion: 4,
     };
 
     await expect(
@@ -598,6 +599,37 @@ describe("database backup", () => {
     ]);
   });
 
+  it("renames only the exact legacy self owner name when migrating a v2 backup", async () => {
+    await seedFullSample(db);
+    const current = await exportDatabaseBackup(db);
+    const owner = (
+      name: string,
+      isSelf: number,
+      deletedAt: string | null
+    ): BackupOwnerRow => ({
+      id: `owner-${name}-${isSelf}-${deletedAt ?? "live"}`,
+      name,
+      is_self: isSelf,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      deleted_at: deletedAt,
+    });
+    const legacy = (rows: BackupOwnerRow[]): string[] =>
+      migrateBackupPayload({
+        ...current,
+        schemaVersion: 2,
+        data: { ...current.data, owners: rows },
+      }).data.owners.map((row) => row.name);
+
+    expect(legacy([owner("EU", 1, null)])).toEqual(["Você"]);
+    expect(legacy([owner("Ana", 1, null)])).toEqual(["Ana"]);
+    expect(legacy([owner("Eu", 1, null)])).toEqual(["Eu"]);
+    expect(legacy([owner("EU", 0, null)])).toEqual(["EU"]);
+    expect(legacy([owner("EU", 1, "2026-02-01T00:00:00.000Z")])).toEqual([
+      "EU",
+    ]);
+  });
+
   it("restores a backup from the previous schema version (v1, without purchase_date)", async () => {
     await seedFullSample(db);
     const current = await exportDatabaseBackup(db);
@@ -613,7 +645,7 @@ describe("database backup", () => {
     });
 
     const parsed = parseAndValidateBackup(v1Json);
-    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.schemaVersion).toBe(3);
     expect(parsed.data.transactions.map((row) => row.purchase_date)).toEqual([
       null,
       null,
@@ -629,7 +661,7 @@ describe("database backup", () => {
     const result = await restoreDatabaseBackup(db, v1Payload, {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
-    expect(result.schemaVersion).toBe(2);
+    expect(result.schemaVersion).toBe(3);
     expect(result.restoredCounts.transactions).toBe(2);
 
     const restored = await db.getAllAsync<{ purchase_date: string | null }>(

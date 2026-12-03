@@ -49,7 +49,7 @@ describe("ProfileProvider", () => {
     });
 
     expect(result.current.profile).toEqual({
-      name: "EU",
+      name: "Você",
       avatarColor: avatarPalette[0],
     });
 
@@ -106,12 +106,12 @@ describe("ProfileProvider", () => {
       expect(reconciled.result.current.isLoaded).toBe(true);
     });
     expect(reconciled.result.current.profile).toEqual({
-      name: "EU",
+      name: "Você",
       avatarColor: avatarPalette[2],
     });
     const reconciledStored = await Storage.getItemAsync("local_profile");
     expect(JSON.parse(reconciledStored!)).toEqual({
-      name: "EU",
+      name: "Você",
       avatarColor: avatarPalette[2],
     });
 
@@ -154,7 +154,7 @@ describe("ProfileProvider", () => {
       expect(second.result.current.isLoaded).toBe(true);
     });
     expect(second.result.current.profile).toEqual({
-      name: "EU",
+      name: "Você",
       avatarColor: avatarPalette[0],
     });
 
@@ -166,7 +166,7 @@ describe("ProfileProvider", () => {
     await waitFor(() => {
       expect(third.result.current.isLoaded).toBe(true);
     });
-    expect(third.result.current.profile.name).toBe("EU");
+    expect(third.result.current.profile.name).toBe("Você");
 
     await Storage.setItemAsync(
       "local_profile",
@@ -176,7 +176,7 @@ describe("ProfileProvider", () => {
     await waitFor(() => {
       expect(fourth.result.current.isLoaded).toBe(true);
     });
-    expect(fourth.result.current.profile.name).toBe("EU");
+    expect(fourth.result.current.profile.name).toBe("Você");
   });
 
   it("refreshes profile from SQLite self owner and falls back on error", async () => {
@@ -214,7 +214,7 @@ describe("ProfileProvider", () => {
     });
 
     expect(result.current.profile).toEqual({
-      name: "EU",
+      name: "Você",
       avatarColor: avatarPalette[0],
     });
     dbSpy.mockRestore();
@@ -229,7 +229,7 @@ describe("ProfileProvider", () => {
     await waitFor(() => {
       expect(first.result.current.isLoaded).toBe(true);
     });
-    expect(first.result.current.profile.name).toBe("EU");
+    expect(first.result.current.profile.name).toBe("Você");
 
     dbSpy.mockRestore();
 

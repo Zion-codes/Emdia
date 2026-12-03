@@ -1,7 +1,8 @@
 import * as SQLite from "expo-sqlite";
 import { generateUuid, nowIsoUtc } from "./utils";
 
-export const DEFAULT_SELF_OWNER_NAME = "EU";
+export const DEFAULT_SELF_OWNER_NAME = "Você";
+export const LEGACY_SELF_OWNER_NAME = "EU";
 
 export async function seedDatabase(db: SQLite.SQLiteDatabase): Promise<void> {
   const timestamp = nowIsoUtc();

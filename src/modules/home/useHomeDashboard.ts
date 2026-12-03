@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import {
   addMonthsToMonthKey,
   DatabaseError,
+  getFirstUseProgress,
   getMonthlySummaryWithTransactions,
   getSelfOwner,
   listCategories,
@@ -29,15 +30,17 @@ export async function loadHomeDashboard(
   // Sem filtro (ou com responsável removido) a Início soma todos, como as faturas.
   const selected = owners.find((item) => item.id === ownerFilter);
   const ownerId = selected?.id;
-  const [{ summary, transactions }, categories, monthRows] = await Promise.all([
-    getMonthlySummaryWithTransactions(db, {
-      month,
-      ownerId,
-      categoryId: categoryId ?? undefined,
-    }),
-    listCategories(db),
-    listSummaryMonths(db, ownerId),
-  ]);
+  const [{ summary, transactions }, categories, monthRows, firstUse] =
+    await Promise.all([
+      getMonthlySummaryWithTransactions(db, {
+        month,
+        ownerId,
+        categoryId: categoryId ?? undefined,
+      }),
+      listCategories(db),
+      listSummaryMonths(db, ownerId),
+      getFirstUseProgress(db),
+    ]);
   const colors = new Map(
     categories.map((category) => [category.id, category.color])
   );
@@ -83,6 +86,7 @@ export async function loadHomeDashboard(
     ownerLabel: selected?.name ?? "Todos",
     ownerId,
     months,
+    firstUse,
   };
 }
 

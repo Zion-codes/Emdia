@@ -17,7 +17,13 @@ it("shows local cash flow, scales long values and hides changes with privacy ena
     </PrivacyProvider>
   );
   const view = await render(renderCard());
-  expect(await screen.findByText("Tudo pago")).toBeTruthy();
+  expect(await screen.findByText("Nenhum lançamento em novembro")).toBeTruthy();
+  expect(screen.queryByText("Tudo pago")).toBeNull();
+  summary.totals.expenseTotal = 40;
+  await view.rerender(renderCard());
+  expect(screen.getByText("Tudo pago")).toBeTruthy();
+  summary.totals.expenseTotal = 0;
+  await view.rerender(renderCard());
   expect(screen.getByText("Responsável: Ana")).toBeTruthy();
   expect(screen.getByTestId("home-cash-flow")).toHaveStyle({ fontSize: 32 });
   summary.toPayAmount = 25;

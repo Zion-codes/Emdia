@@ -7,6 +7,7 @@ function createMockDb(
 ): SQLite.SQLiteDatabase {
   const db = {
     execAsync: jest.fn().mockResolvedValue(undefined),
+    runAsync: jest.fn().mockResolvedValue(undefined),
     getFirstAsync: jest
       .fn()
       .mockResolvedValue(

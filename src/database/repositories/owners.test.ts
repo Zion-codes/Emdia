@@ -28,7 +28,7 @@ describe("owners repository", () => {
   it("lists seeded self owner first and manages CRUD with validations", async () => {
     const selfOwner = await getSelfOwner(db);
     expect(selfOwner).not.toBeNull();
-    expect(selfOwner?.name).toBe("EU");
+    expect(selfOwner?.name).toBe("Você");
     expect(selfOwner?.isSelf).toBe(true);
 
     const ana = await createOwner(db, { name: " Ana " });
@@ -38,7 +38,7 @@ describe("owners repository", () => {
     expect(ana.isSelf).toBe(false);
 
     const all = await listOwners(db);
-    expect(all.map((o) => o.name)).toEqual(["EU", "Ana", "bruno"]);
+    expect(all.map((o) => o.name)).toEqual(["Você", "Ana", "bruno"]);
 
     expect((await getOwnerById(db, bruno.id))?.name).toBe("bruno");
     expect(await getOwnerById(db, "missing")).toBeNull();
@@ -54,7 +54,7 @@ describe("owners repository", () => {
     );
   });
 
-  it("enforces delete rules: NOT_FOUND, FORBIDDEN for EU, CONFLICT for linked transactions, and soft delete otherwise", async () => {
+  it("enforces delete rules: NOT_FOUND, FORBIDDEN for Você, CONFLICT for linked transactions, and soft delete otherwise", async () => {
     const selfOwner = (await getSelfOwner(db))!;
     const joao = await createOwner(db, { name: "João" });
     const maria = await createOwner(db, { name: "Maria" });
@@ -65,7 +65,7 @@ describe("owners repository", () => {
 
     await expect(deleteOwner(db, selfOwner.id)).rejects.toMatchObject({
       code: "FORBIDDEN",
-      message: 'Não é possível excluir o responsável padrão "EU".',
+      message: 'Não é possível excluir o responsável padrão "Você".',
     });
 
     await db.runAsync(

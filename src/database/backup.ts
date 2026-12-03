@@ -6,6 +6,7 @@ import {
   ensureRecurringInstallmentsInTransaction,
   type EnsureRecurringInstallmentsResult,
 } from "./recurrence";
+import { DEFAULT_SELF_OWNER_NAME, LEGACY_SELF_OWNER_NAME } from "./seed";
 import { nowIsoUtc } from "./utils";
 
 export const BACKUP_APP = "emdia" as const;
@@ -198,6 +199,17 @@ const BACKUP_SCHEMA_MIGRATIONS: Record<number, BackupPayloadMigrationStep> = {
       ...row,
       purchase_date: row.purchase_date ?? null,
     })),
+  }),
+  // v3 renomeou o responsável próprio de "EU" para "Você" (só se for exatamente "EU").
+  3: (tables) => ({
+    ...tables,
+    owners: tables.owners.map((row) =>
+      row.is_self === 1 &&
+      row.deleted_at === null &&
+      row.name === LEGACY_SELF_OWNER_NAME
+        ? { ...row, name: DEFAULT_SELF_OWNER_NAME }
+        : row
+    ),
   }),
 };
 

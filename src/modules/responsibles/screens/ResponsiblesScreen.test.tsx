@@ -66,7 +66,7 @@ describe("ResponsiblesScreen", () => {
       });
     await openScreen();
     await press("Tentar novamente");
-    await press("Abrir extrato de EU");
+    await press("Abrir extrato de Você");
     await press("Tentar novamente");
     expect(await screen.findByText("Página 1 de 2")).toBeTruthy();
     expect(screen.getByText(/ · Pendente$/)).toBeTruthy();
@@ -98,7 +98,7 @@ describe("ResponsiblesScreen", () => {
       await Promise.all([first, second]);
     });
     expect(await screen.findByLabelText("Salvando")).toBeTruthy();
-    await press("Abrir extrato de EU");
+    await press("Abrir extrato de Você");
     await press("Cancelar");
     expect(screen.getByLabelText("Nome do responsável")).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
@@ -114,10 +114,10 @@ describe("ResponsiblesScreen", () => {
 
   it("identifies self and persists create, rename and confirmed deletion across screen mounts", async () => {
     const first = await openScreen();
-    expect(await screen.findByText("Você")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Editar EU" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Excluir EU" })).toBeNull();
-    await press("Abrir extrato de EU");
+    expect(await screen.findAllByText("Você")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Editar Você" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Excluir Você" })).toBeNull();
+    await press("Abrir extrato de Você");
     expect(
       await screen.findByText("Nenhum lançamento para este responsável.")
     ).toBeTruthy();
@@ -146,7 +146,7 @@ describe("ResponsiblesScreen", () => {
     await press("Excluir Beatriz");
     await press("Confirmar exclusão");
     await waitFor(() => expect(screen.queryByText("Beatriz")).toBeNull());
-    expect((await listOwners(db)).map((owner) => owner.name)).toEqual(["EU"]);
+    expect((await listOwners(db)).map((owner) => owner.name)).toEqual(["Você"]);
   });
 
   it("shows only the selected person's installments, masks amounts and explains deletion conflicts", async () => {

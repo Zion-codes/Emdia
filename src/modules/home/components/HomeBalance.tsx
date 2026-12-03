@@ -22,6 +22,8 @@ export function HomeBalance({ summary, month, ownerLabel }: BalanceProps) {
   const money = useMoney();
   const { isHidden, toggle } = usePrivacy();
   const due = summary.toPayAmount > 0;
+  const hasEntries =
+    summary.totals.incomeTotal > 0 || summary.totals.expenseTotal > 0;
   const balance = money(summary.totals.cashFlow);
   const monthName = formatMonth(new Date(month + "-01T12:00:00"));
   const previousMonthName = formatMonth(
@@ -80,12 +82,22 @@ export function HomeBalance({ summary, month, ownerLabel }: BalanceProps) {
       </Text>
       <View style={[styles.pill, due ? styles.pillDue : styles.pillDone]}>
         <Icon
-          name={due ? "alert-circle-outline" : "checkmark-circle-outline"}
+          name={
+            due
+              ? "alert-circle-outline"
+              : hasEntries
+                ? "checkmark-circle-outline"
+                : "calendar-outline"
+          }
           size={14}
           color={due ? colors.dangerOnPrimary : colors.successOnPrimary}
         />
         <Text style={styles.pillText} testID="home-to-pay-amount">
-          {due ? "Falta pagar " + money(summary.toPayAmount) : "Tudo pago"}
+          {due
+            ? "Falta pagar " + money(summary.toPayAmount)
+            : hasEntries
+              ? "Tudo pago"
+              : "Nenhum lançamento em " + monthName}
         </Text>
       </View>
       <View style={styles.summaryRow}>

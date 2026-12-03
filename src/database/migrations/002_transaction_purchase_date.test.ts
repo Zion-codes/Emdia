@@ -1,6 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { createInMemorySqliteAdapter } from "../../../tests/helpers/inMemorySqlite";
 import { migration001InitialSchema } from "./001_initial_schema";
+import { migration002TransactionPurchaseDate } from "./002_transaction_purchase_date";
 import { getDatabaseVersion, runMigrations } from "./index";
 
 describe("002_transaction_purchase_date", () => {
@@ -26,7 +27,12 @@ describe("002_transaction_purchase_date", () => {
       VALUES ('t1', 'Antiga', 'EXPENSE', 1000, 'o1', '${ts}', '${ts}');
     `);
 
-    expect(await runMigrations(db)).toBe(2);
+    expect(
+      await runMigrations(db, [
+        migration001InitialSchema,
+        migration002TransactionPurchaseDate,
+      ])
+    ).toBe(2);
     expect(await getDatabaseVersion(db)).toBe(2);
 
     const columns = await db.getAllAsync<{ name: string; notnull: number }>(

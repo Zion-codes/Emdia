@@ -2,7 +2,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, type NavigationProp } from "@react-navigation/native";
 import { type ReactNode, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
-import type { TransactionListItem } from "../../../database";
+import {
+  DEFAULT_SELF_OWNER_NAME,
+  type TransactionListItem,
+} from "../../../database";
 import type { TabParamList } from "../../../navigation/types";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Icon } from "../../../shared/components/Icon";
@@ -22,12 +25,21 @@ import { HomeBills } from "../components/HomeBills";
 import { HomeExpenses } from "../components/HomeExpenses";
 import { HomeGoal, HomeBudgets } from "../components/HomeGoalBudgets";
 import { HomeFilters } from "../components/HomeFilters";
+import { HomeFirstUse } from "../components/HomeFirstUse";
 import { useHomeDashboard } from "../useHomeDashboard";
 
-function headline(failed: boolean, overdue: number | undefined) {
+function headline(
+  failed: boolean,
+  data: { overdue: number; hasEntries: boolean; firstUse: boolean } | undefined
+) {
   if (failed) return "Não foi possível carregar suas contas";
-  if (overdue === undefined) return "Carregando suas contas";
-  if (overdue === 0) return "Nenhuma conta atrasada, você está em dia";
+  if (data === undefined) return "Carregando suas contas";
+  if (data.firstUse) return "Vamos organizar suas contas";
+  const overdue = data.overdue;
+  if (overdue === 0)
+    return data.hasEntries
+      ? "Nenhuma conta atrasada, você está em dia"
+      : "Nenhum lançamento neste mês";
   return overdue === 1
     ? "Você tem 1 conta atrasada"
     : `Você tem ${overdue} contas atrasadas`;
@@ -46,6 +58,10 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
   const request = useRef(0);
   const query = useHomeDashboard(month, categoryId, ownerFilter);
   const data = query.data;
+  const firstUse = data !== undefined && !data.firstUse.hasTransaction;
+  const firstName = profile.name.trim().split(/\s+/)[0];
+  const greeting =
+    firstName === DEFAULT_SELF_OWNER_NAME ? "Olá" : "Olá, " + firstName;
   const refresh = () => {
     void query.refetch();
   };
@@ -60,6 +76,33 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
         request: ++request.current,
       },
     });
+  const steps = data && [
+    {
+      id: "name" as const,
+      title: "Defina seu nome",
+      done: profile.name.trim() !== DEFAULT_SELF_OWNER_NAME,
+      onPress: () => navigation.navigate("Settings"),
+    },
+    {
+      id: "category" as const,
+      title: "Crie sua primeira categoria",
+      done: data.firstUse.hasCategory,
+      onPress: () => navigation.navigate("Categories", { create: true }),
+    },
+    {
+      id: "transaction" as const,
+      title: "Registre seu primeiro lançamento",
+      done: data.firstUse.hasTransaction,
+      onPress: create,
+    },
+    {
+      id: "card" as const,
+      title: "Adicione um cartão",
+      done: data.firstUse.hasInvoice,
+      optional: true,
+      onPress: () => navigation.navigate("Invoices", { create: true }),
+    },
+  ];
   const chart = data && (
     <HomeExpenses
       expenses={data.expenses}
@@ -120,10 +163,19 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                 style={styles.title}
                 testID="home-greeting"
               >
-                Olá, {profile.name.trim().split(/\s+/)[0]}
+                {greeting}
               </Text>
               <Text style={styles.subtitle} testID="home-status">
-                {headline(query.isError, data?.summary.overdueCount)}
+                {headline(
+                  query.isError,
+                  data && {
+                    overdue: data.summary.overdueCount,
+                    hasEntries:
+                      data.summary.totals.incomeTotal > 0 ||
+                      data.summary.totals.expenseTotal > 0,
+                    firstUse,
+                  }
+                )}
               </Text>
             </View>
             {wide ? (
@@ -139,28 +191,34 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
               </Pressable>
             )}
           </View>
-          <HomeFilters
-            wide={wide}
-            month={month}
-            months={data?.months ?? [month]}
-            categories={
-              showUncategorized
-                ? [
-                    ...categories,
-                    { id: "uncategorized", name: "Sem categoria" },
-                  ]
-                : categories
-            }
-            categoryId={categoryId}
-            owners={data?.owners ?? []}
-            ownerId={data?.ownerId ?? null}
-            ownerLabel={data?.ownerLabel ?? "Todos"}
-            onOwnerChange={setOwnerFilter}
-            onMonthChange={setMonth}
-            onCategoryChange={setCategoryId}
-          />
+          {!firstUse && (
+            <HomeFilters
+              wide={wide}
+              month={month}
+              months={data?.months ?? [month]}
+              categories={
+                showUncategorized
+                  ? [
+                      ...categories,
+                      { id: "uncategorized", name: "Sem categoria" },
+                    ]
+                  : categories
+              }
+              categoryId={categoryId}
+              owners={data?.owners ?? []}
+              ownerId={data?.ownerId ?? null}
+              ownerLabel={data?.ownerLabel ?? "Todos"}
+              onOwnerChange={setOwnerFilter}
+              onMonthChange={setMonth}
+              onCategoryChange={setCategoryId}
+            />
+          )}
         </View>
-        {data ? (
+        {data && firstUse ? (
+          <View testID="home-summary" style={styles.column}>
+            <HomeFirstUse steps={steps!} />
+          </View>
+        ) : data ? (
           <View
             testID="home-summary"
             style={wide ? styles.board : styles.column}

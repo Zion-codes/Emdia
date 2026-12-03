@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type JSX, useState } from "react";
+import { type JSX, useEffect, useState } from "react";
 import { ScrollView, TouchableOpacity, View } from "react-native";
 import {
   addMonthsToMonthKey,
@@ -45,7 +45,13 @@ function getInvoiceMonthStatus(
   return pendingAmount > 0 ? "Em aberto" : "Fatura paga";
 }
 
-export function InvoicesScreen(): JSX.Element {
+export function InvoicesScreen({
+  creating = false,
+  onCreateHandled,
+}: {
+  creating?: boolean;
+  onCreateHandled?: () => void;
+}): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
@@ -60,6 +66,19 @@ export function InvoicesScreen(): JSX.Element {
   const [formModalVisible, setFormModalVisible] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
+
+  // Pedido de "novo cartão" vindo de outra tela: abre o formulário uma vez.
+  const [creatingSeen, setCreatingSeen] = useState(false);
+  if (creating !== creatingSeen) {
+    setCreatingSeen(creating);
+    if (creating) {
+      setEditingInvoice(null);
+      setFormModalVisible(true);
+    }
+  }
+  useEffect(() => {
+    if (creating) onCreateHandled?.();
+  }, [creating, onCreateHandled]);
 
   const invoicesQuery = useQuery<Invoice[]>({
     queryKey: ["invoices", month],

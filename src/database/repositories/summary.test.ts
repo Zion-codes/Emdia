@@ -11,7 +11,8 @@ import {
 import { removeGoalFromMonth, setGoalForMonth } from "./goals";
 import { registerInstallmentPayment, settleInstallment } from "./installments";
 import { createOwner, deleteOwner, getSelfOwner } from "./owners";
-import { getMonthlySummary } from "./summary";
+import { createInvoice, deleteInvoice } from "./invoices";
+import { getFirstUseProgress, getMonthlySummary } from "./summary";
 import { createTransaction, deleteTransaction } from "./transactions";
 
 describe("summary repository", () => {
@@ -485,5 +486,44 @@ describe("summary repository", () => {
       referenceDate: new Date(2026, 3, 15, 12, 0, 0),
     });
     expect(summaryAfterRemovedGoal.goalAmount).toBeNull();
+  });
+
+  it("reports first-use progress across all months and ignores deleted records", async () => {
+    const empty = {
+      hasCategory: false,
+      hasTransaction: false,
+      hasInvoice: false,
+    };
+    expect(await getFirstUseProgress(db)).toEqual(empty);
+
+    const category = await createCategory(db, { name: "Mercado" });
+    const invoice = await createInvoice(db, { name: "Nubank", dueDay: 10 });
+    const ownerId = (await getSelfOwner(db))!.id;
+    const transaction = await createTransaction(db, {
+      ownerId,
+      name: "Antiga",
+      amount: 10,
+      type: "EXPENSE",
+      dueDate: "2020-01-05",
+    });
+    expect(await getFirstUseProgress(db)).toEqual({
+      hasCategory: true,
+      hasTransaction: true,
+      hasInvoice: true,
+    });
+
+    await deleteCategory(db, category.id);
+    await deleteInvoice(db, invoice.id);
+    await deleteTransaction(db, transaction.id);
+    expect(await getFirstUseProgress(db)).toEqual(empty);
+  });
+
+  it("treats a missing first-use row as no progress", async () => {
+    jest.spyOn(db, "getFirstAsync").mockResolvedValueOnce(null);
+    expect(await getFirstUseProgress(db)).toEqual({
+      hasCategory: false,
+      hasTransaction: false,
+      hasInvoice: false,
+    });
   });
 });

@@ -16,12 +16,12 @@ describe("001_initial_schema integration", () => {
     await db.closeAsync();
   });
 
-  it("creates all 10 tables, enforces constraints and partial unique indexes, and seeds idempotently", async () => {
+  it("creates all 11 tables, enforces constraints and partial unique indexes, and seeds idempotently", async () => {
     const version = await runMigrations(db);
-    expect(version).toBe(4);
-    expect(await getDatabaseVersion(db)).toBe(4);
+    expect(version).toBe(5);
+    expect(await getDatabaseVersion(db)).toBe(5);
 
-    expect(await runMigrations(db)).toBe(4);
+    expect(await runMigrations(db)).toBe(5);
 
     const tables = await db.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -31,6 +31,7 @@ describe("001_initial_schema integration", () => {
       "categories",
       "category_budgets",
       "goals",
+      "installment_payments",
       "installments",
       "investment_contributions",
       "investments",

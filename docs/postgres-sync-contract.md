@@ -7,7 +7,7 @@ Este documento define o contrato técnico entre o armazenamento local SQLite do 
 - **Offline-first**: toda operação de escrita continua sendo persistida primeiro no SQLite local, sem bloqueio de rede.
 - **Valores monetários inteiros**: todos os valores monetários (`amount`, `limit_amount`, `paid_amount`, `current_balance`) são armazenados em **centavos** (`BIGINT` no PostgreSQL, `INTEGER` no SQLite), evitando imprecisão de ponto flutuante.
 - **Multi-tenancy por `user_id` e Hardening de RLS**:
-  - No PostgreSQL, todas as 10 tabelas de domínio e `sync_batches` recebem a coluna obrigatória `user_id UUID NOT NULL` (referenciando a tabela de usuários/contas autenticadas), compondo as chaves primárias (`PRIMARY KEY (user_id, id)` ou `PRIMARY KEY (user_id, key)` / `PRIMARY KEY (user_id, batch_id)`) e chaves estrangeiras compostas `(user_id, <fk>)` para impedir referências cruzadas entre tenants.
+  - No PostgreSQL, todas as 11 tabelas de domínio e `sync_batches` recebem a coluna obrigatória `user_id UUID NOT NULL` (referenciando a tabela de usuários/contas autenticadas), compondo as chaves primárias (`PRIMARY KEY (user_id, id)` ou `PRIMARY KEY (user_id, key)` / `PRIMARY KEY (user_id, batch_id)`) e chaves estrangeiras compostas `(user_id, <fk>)` para impedir referências cruzadas entre tenants.
   - `user_id` é derivado **exclusivamente** do token JWT / contexto de sessão autenticado no servidor — valores de `user_id` eventualmente enviados no payload do cliente são ignorados ou rejeitados.
   - Todas as tabelas multi-tenant devem ter RLS ativado e forçado inclusive para o owner da tabela:
     - `ALTER TABLE <table> ENABLE ROW LEVEL SECURITY;`
@@ -17,9 +17,9 @@ Este documento define o contrato técnico entre o armazenamento local SQLite do 
 
 ## 2. Geração e Imutabilidade de UUIDs
 
-- As 9 tabelas com chave primária `id` utilizam identificadores gerados localmente pela função `generateUuid()` (`UUID v4`), em formato canônico lowercase (`xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`).
+- As 10 tabelas com chave primária `id` utilizam identificadores gerados localmente pela função `generateUuid()` (`UUID v4`), em formato canônico lowercase (`xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`).
 - No PostgreSQL, `id` é armazenado como `UUID` (não gerado pelo servidor durante o sync, preservando o `id` criado offline).
-- **Imutabilidade**: após a criação do registro, `id` (ou `key` em `app_settings`) nunca é alterado. Chaves estrangeiras (`category_id`, `owner_id`, `invoice_id`, `transaction_id`, `investment_id`) sempre apontam para o `UUID` original.
+- **Imutabilidade**: após a criação do registro, `id` (ou `key` em `app_settings`) nunca é alterado. Chaves estrangeiras (`category_id`, `owner_id`, `invoice_id`, `transaction_id`, `installment_id`, `investment_id`) sempre apontam para o `UUID` original.
 
 ## 3. Semântica de `created_at`, `updated_at` e `deleted_at`
 
@@ -31,7 +31,7 @@ Este documento define o contrato técnico entre o armazenamento local SQLite do 
   - Tombstones são preservados integralmente nos backups locais (`BackupPayloadV1`) para evitar ressurreição de registros excluídos em restaurações ou futuros syncs.
   - No servidor PostgreSQL, tombstones devem ser mantidos por janela mínima de retenção (ex.: 90 dias após o último sync bem-sucedido de dispositivos ativos) antes de eventual compactação/purge. Se um dispositivo retornar após o purge de tombstones antigos, deve executar um *full resync* a partir de snapshot completo.
 
-## 4. Mapeamento das 10 Tabelas (SQLite → PostgreSQL)
+## 4. Mapeamento das 11 Tabelas (SQLite → PostgreSQL)
 
 ### 4.1 `categories`
 
@@ -184,7 +184,24 @@ Este documento define o contrato técnico entre o armazenamento local SQLite do 
   - `CREATE UNIQUE INDEX idx_installments_transaction_number ON installments (user_id, transaction_id, number) WHERE deleted_at IS NULL;`
   - `CREATE INDEX idx_installments_due_date_pending ON installments (user_id, due_date) WHERE status = 'PENDING' AND deleted_at IS NULL;`
 
-### 4.10 `investment_contributions`
+### 4.10 `installment_payments`
+
+| Coluna SQLite | Tipo PostgreSQL | Constraints / Observações |
+|---|---|---|
+| `id` | `UUID` | `PRIMARY KEY (user_id, id)` |
+| — | `UUID` | `user_id NOT NULL` |
+| `installment_id` | `UUID` | `NOT NULL` (`FOREIGN KEY (user_id, installment_id) REFERENCES installments(user_id, id) ON DELETE CASCADE`) |
+| `amount` | `BIGINT` | `NOT NULL CHECK (amount > 0)` |
+| `paid_at` | `DATE` | `NOT NULL` (data local do pagamento; SQLite `TEXT` `AAAA-MM-DD`) |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` |
+| `deleted_at` | `TIMESTAMPTZ` | `NULL` |
+
+- **Índices**:
+  - `CREATE INDEX idx_installment_payments_installment_id ON installment_payments (user_id, installment_id);`
+  - `CREATE INDEX idx_installment_payments_paid_at ON installment_payments (user_id, paid_at);`
+
+### 4.11 `investment_contributions`
 
 | Coluna SQLite | Tipo PostgreSQL | Constraints / Observações |
 |---|---|---|
@@ -201,9 +218,9 @@ Este documento define o contrato técnico entre o armazenamento local SQLite do 
 - **Índice**:
   - `CREATE INDEX idx_investment_contributions_investment_date ON investment_contributions (user_id, investment_id, contributed_at DESC);`
 
-### 4.11 Índices de Sincronização Recomendados no PostgreSQL
+### 4.12 Índices de Sincronização Recomendados no PostgreSQL
 
-Para suportar `pull` incremental eficiente por cursor em todas as 10 tabelas:
+Para suportar `pull` incremental eficiente por cursor em todas as 11 tabelas:
 
 - `CREATE INDEX idx_<table>_sync_cursor ON <table> (user_id, server_seq);` (onde `server_seq BIGSERIAL` é atribuído monotonicamente pelo servidor a cada inserção/atualização/tombstone).
 
@@ -213,7 +230,7 @@ Para suportar `pull` incremental eficiente por cursor em todas as 10 tabelas:
 
 1. O cliente envia `GET /sync/pull?cursor=<last_server_seq>&limit=<page_size>`.
 2. O servidor retorna registros com `server_seq > cursor` pertencentes ao `user_id` autenticado, ordenados por `server_seq ASC`, incluindo registros com `deleted_at IS NOT NULL`.
-3. O payload retornado agrupa os registros em ordem topológica (tabelas pai antes de filhas: `categories`, `owners`, `invoices`, `goals`, `investments`, `app_settings`, `category_budgets`, `transactions`, `installments`, `investment_contributions`) e informa `nextCursor` e `hasMore`.
+3. O payload retornado agrupa os registros em ordem topológica (tabelas pai antes de filhas: `categories`, `owners`, `invoices`, `goals`, `investments`, `app_settings`, `category_budgets`, `transactions`, `installments`, `installment_payments`, `investment_contributions`) e informa `nextCursor` e `hasMore`.
 4. O cliente aplica o lote em transação única SQLite e persiste `nextCursor` localmente apenas após commit bem-sucedido.
 
 ### 5.2 `push` Idempotente
@@ -256,7 +273,7 @@ Para suportar `pull` incremental eficiente por cursor em todas as 10 tabelas:
 
 ## 7. Ponte entre `BackupPayloadV1` e o Sync Futuro
 
-- O formato `BackupPayloadV1` (`format: "emdia-backup"`, `backupVersion: 1`) exporta exatamente os mesmos campos estruturais das 10 tabelas descritas na seção 4, incluindo tombstones (`deleted_at`).
+- O formato `BackupPayloadV1` (`format: "emdia-backup"`, `backupVersion: 1`) exporta exatamente os mesmos campos estruturais das 11 tabelas descritas na seção 4, incluindo tombstones (`deleted_at`).
 - **Importação como seed de dispositivo novo**: ao restaurar um `BackupPayloadV1` em um dispositivo que venha a conectar-se ao PostgreSQL posteriormente, todos os UUIDs, `created_at`, `updated_at` e `deleted_at` preservados permitem reconciliar o estado com o servidor sem perder histórico nem ressuscitar registros excluídos.
 - **Migração de conta local para conta autenticada**:
   1. Ao vincular um banco local (ou restaurado via `BackupPayloadV1`) a uma conta PostgreSQL pela primeira vez, o cliente envia um *initial push* com os registros locais associando-os ao `user_id` autenticado.

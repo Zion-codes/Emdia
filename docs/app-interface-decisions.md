@@ -79,3 +79,22 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
 - **Migração `004_paid_at_local_date`:** registros existentes em `installments` com `paid_at` em formato de timestamp ISO (contendo `"T"`) são convertidos em JavaScript para a date key local **usando o fuso horário atual do aparelho no momento da migração**; valores que já estão em `YYYY-MM-DD` ou `NULL` permanecem inalterados.
 - **Backup e restauração:** o passo `v4` em `BACKUP_SCHEMA_MIGRATIONS` e a inserção em `restoreDatabaseBackup` normalizam `paid_at` com a mesma função (`normalizePaidAtToLocalDate`), convertendo timestamps de backups antigos para a date key local no fuso do aparelho no momento da restauração.
 - **Contrato de sincronização:** `installments.paid_at` em `docs/postgres-sync-contract.md` passa a ser documentado como `DATE` (`TEXT` `AAAA-MM-DD` no SQLite).
+
+## ZIO-39: Realizado em regime de caixa pela data do pagamento e registro de pagamentos parciais
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+`src/database/repositories/summary.ts` calculava `paidIncomeTotal`, `paidExpenseTotal` e `realizedCashFlow` somando `installments.paid_amount` das parcelas filtradas por `due_date`. Assim, pagar em março uma conta vencida em janeiro alterava o realizado de janeiro. Além disso, pagamentos parciais apenas acumulavam em `installments.paid_amount`, sem registrar a data nem o valor de cada pagamento individual.
+
+### Decisão
+
+- **Regime de caixa no realizado:** o "Realizado"/"Pago" de um mês (`paidIncomeTotal`, `paidExpenseTotal` e `realizedCashFlow` em `summary.ts`, além de `monthPaid`/`paidAmount` em `invoices.ts`) passa a ser a soma de `installment_payments.amount` cujo `paid_at` (date key local `YYYY-MM-DD`, conforme ZIO-38) pertence àquele mês (`substr(paid_at, 1, 7)`).
+- **Pendências e listas por vencimento:** "Falta pagar" (`toPayAmount`), "Vencidas" (`overdueCount` e `overdueAmount`), totais previstos (`incomeTotal` e `expenseTotal`), listas de contas e faturas pendentes continuam filtrando por `installments.due_date`.
+- **Exemplo:** uma conta de R$ 100,00 com vencimento em janeiro (`2026-01-10`) paga integralmente em março (`2026-03-05`) soma R$ 100,00 no realizado de março (`2026-03`), não altera o realizado de janeiro (`2026-01`) e deixa de constar como pendente/em atraso em janeiro. Pagamentos parciais em meses diferentes (ex.: R$ 40,00 em fevereiro e R$ 60,00 em março) geram dois registros individuais em `installment_payments` e são contabilizados no realizado de cada respectivo mês.
+- **Meta de gastos e orçamentos por categoria:** o gasto mensal exibido nos orçamentos por categoria (`categoryBudgets.spentAmount` em `summary.ts`) e na meta de gastos (`HomeGoal`, via `totals.expenseTotal`) já era calculado pelo vencimento/competência (`due_date`, incluindo parcelas recorrentes projetadas), não pelo realizado (`paidExpenseTotal`). Essa escolha foi mantida para que o orçamento e a meta reflitam os compromissos assumidos no mês de competência.
+- **Tabela `installment_payments` e cache derivado (migração 005):** cada pagamento (total, parcial, de fatura, de grupo ou quitação de saldo de compra) insere um registro em `installment_payments`; estornos aplicam soft delete (`deleted_at`) nos registros correspondentes. As colunas `installments.paid_amount`, `installments.status` e `installments.paid_at` são mantidas como cache derivado dos pagamentos ativos, recalculado na mesma transação por um único helper do repositório (`recordInstallmentPaymentInTxn` / `voidInstallmentPaymentsInTxn` / `syncInstallmentPaymentCacheInTxn`).
+- **Migração de dados e backup v5:** na migração `005_installment_payments` e no passo `v5` de `BACKUP_SCHEMA_MIGRATIONS`, cada parcela com `paid_amount > 0` gera 1 registro com `amount = paid_amount` e `paid_at = installments.paid_at` (ou `due_date` se nulo).
+- **UI de parcelas parcialmente pagas:** nos locais já existentes de detalhe/ações do lançamento (`PurchaseDetailScreen` e `TransactionActionsModal`), parcelas parcialmente pagas exibem a lista de pagamentos registrados (data e valor).

@@ -1,6 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { getSelfOwner } from "./owners";
+import { listPaymentsByTransaction } from "./installments";
 import { settlePurchaseBalance } from "./purchasePayments";
 import { createTransaction, getTransactionById } from "./transactions";
 
@@ -70,5 +71,19 @@ describe("purchasePayments repository", () => {
         (item) => item.updatedAt === "2026-12-01T01:00:00.000Z"
       )
     ).toBe(true);
+
+    const payments = await listPaymentsByTransaction(db, purchase.id);
+    expect(payments).toHaveLength(3);
+    expect(
+      payments.map((p) => ({ amount: p.amount, paidAt: p.paidAt }))
+    ).toEqual([
+      { amount: 100, paidAt: "2026-11-30" },
+      { amount: 100, paidAt: "2026-11-30" },
+      { amount: 100, paidAt: "2026-11-30" },
+    ]);
+
+    await expect(settlePurchaseBalance(db, "missing-tx", 100)).rejects.toThrow(
+      "O saldo mudou. Confira o valor atualizado antes de confirmar."
+    );
   });
 });

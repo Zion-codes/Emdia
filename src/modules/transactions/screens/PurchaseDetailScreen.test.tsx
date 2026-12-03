@@ -72,6 +72,9 @@ describe("PurchaseDetailScreen", () => {
     expect(
       await screen.findByText(/Pago:.*40,00.*Restante:.*60,00/)
     ).toBeTruthy();
+    expect(screen.getByTestId("installment-payments-1")).toHaveTextContent(
+      /40,00/
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: "Quitar parcela 1" })
     );
@@ -104,6 +107,7 @@ describe("PurchaseDetailScreen", () => {
     await registerInstallmentPayment(db, {
       installmentId: tx.installments[0].id,
       amount: 30,
+      paidAt: "2026-11-25",
     });
     await settleInstallment(db, tx.installments[1].id, { confirmed: true });
     await open(tx.id);
@@ -113,6 +117,9 @@ describe("PurchaseDetailScreen", () => {
     expect(
       screen.getByText(/Recebido: R\$ •••• · Restante: R\$ ••••/)
     ).toBeTruthy();
+    expect(screen.getByTestId("installment-payments-1")).toHaveTextContent(
+      "25/11/2026R$ ••••"
+    );
     expect(
       screen.getByRole("button", { name: "Receber uma parte da parcela 1" })
     ).toBeTruthy();

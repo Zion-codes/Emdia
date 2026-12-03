@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { DatabaseError } from "../errors";
 import { createCategory } from "./categories";
+import { listInstallmentPayments } from "./installments";
 import {
   createInvoice,
   deleteInvoice,
@@ -467,6 +468,7 @@ describe("invoices repository", () => {
       invoiceId: invoice.id,
       month: "2026-05",
       expectedPendingAmount: 140,
+      paidAt: "2026-05-15",
     });
 
     expect(fullResult).toMatchObject({
@@ -621,5 +623,43 @@ describe("invoices repository", () => {
         spy.mockRestore();
       }
     }
+  });
+
+  it("attributes invoice monthPaid to payment month and records installment_payments", async () => {
+    const owner = await requireSelfOwner(db);
+    const invoice = await createInvoice(db, {
+      name: "Inter",
+      limitAmount: 1000,
+      dueDay: 10,
+    });
+
+    const tx = await createTransaction(db, {
+      name: "Fatura Janeiro",
+      type: "EXPENSE",
+      amount: 180,
+      dueDate: "2026-01-10",
+      ownerId: owner.id,
+      invoiceId: invoice.id,
+    });
+
+    await payInvoice(db, {
+      invoiceId: invoice.id,
+      month: "2026-01",
+      amount: 100,
+      paidAt: "2026-03-04",
+    });
+
+    const janSummary = await getInvoiceMonthSummary(db, invoice.id, "2026-01");
+    expect(janSummary.paidAmount).toBe(0);
+    expect(janSummary.pendingAmount).toBe(80);
+    expect(janSummary.invoice.monthPaid).toBe(0);
+
+    const marSummary = await getInvoiceMonthSummary(db, invoice.id, "2026-03");
+    expect(marSummary.paidAmount).toBe(100);
+    expect(marSummary.invoice.monthPaid).toBe(100);
+
+    const payments = await listInstallmentPayments(db, tx.installments[0].id);
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ amount: 100, paidAt: "2026-03-04" });
   });
 });

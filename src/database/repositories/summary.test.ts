@@ -9,10 +9,18 @@ import {
   setCategoryBudget,
 } from "./categories";
 import { removeGoalFromMonth, setGoalForMonth } from "./goals";
-import { registerInstallmentPayment, settleInstallment } from "./installments";
+import {
+  registerInstallmentPayment,
+  revertInstallmentPayment,
+  settleInstallment,
+} from "./installments";
 import { createOwner, deleteOwner, getSelfOwner } from "./owners";
 import { createInvoice, deleteInvoice } from "./invoices";
-import { getFirstUseProgress, getMonthlySummary } from "./summary";
+import {
+  getFirstUseProgress,
+  getMonthlySummary,
+  listSummaryMonths,
+} from "./summary";
 import { createTransaction, deleteTransaction } from "./transactions";
 
 describe("summary repository", () => {
@@ -136,10 +144,12 @@ describe("summary repository", () => {
 
     await settleInstallment(db, aprilIncome.installments[0].id, {
       confirmed: true,
+      paidAt: "2026-04-05",
     });
     await registerInstallmentPayment(db, {
       installmentId: aprilExpense.installments[0].id,
       amount: 600,
+      paidAt: "2026-04-10",
     });
 
     const summary = await getMonthlySummary(db, {
@@ -594,5 +604,113 @@ describe("summary repository", () => {
         spy.mockRestore();
       }
     }
+  });
+
+  it("attributes realized totals to payment month (cash basis) while keeping pending/overdue on due_date", async () => {
+    const ownerId = (await getSelfOwner(db))!.id;
+    const category = await createCategory(db, {
+      name: "Moradia",
+      budget: 500,
+      month: "2026-01",
+    });
+
+    const janBill = await createTransaction(db, {
+      name: "Luz Janeiro",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-10",
+      ownerId,
+      categoryId: category.id,
+    });
+
+    const janBefore = await getMonthlySummary(db, {
+      month: "2026-01",
+      referenceDate: new Date(2026, 2, 15, 12, 0, 0),
+    });
+    expect(janBefore.toPayAmount).toBe(100);
+    expect(janBefore.overdueAmount).toBe(100);
+    expect(janBefore.totals.paidExpenseTotal).toBe(0);
+
+    await settleInstallment(db, janBill.installments[0].id, {
+      confirmed: true,
+      paidAt: "2026-03-05",
+    });
+
+    const janAfter = await getMonthlySummary(db, {
+      month: "2026-01",
+      referenceDate: new Date(2026, 2, 15, 12, 0, 0),
+    });
+    expect(janAfter.totals.expenseTotal).toBe(100);
+    expect(janAfter.totals.paidExpenseTotal).toBe(0);
+    expect(janAfter.toPayAmount).toBe(0);
+    expect(janAfter.overdueAmount).toBe(0);
+    expect(janAfter.categoryBudgets[0].spentAmount).toBe(100);
+
+    const marAfter = await getMonthlySummary(db, {
+      month: "2026-03",
+      referenceDate: new Date(2026, 2, 15, 12, 0, 0),
+    });
+    expect(marAfter.totals.expenseTotal).toBe(0);
+    expect(marAfter.totals.paidExpenseTotal).toBe(100);
+    expect(marAfter.totals.realizedCashFlow).toBe(-100);
+    expect(marAfter.categoryBudgets[0].spentAmount).toBe(0);
+
+    const months = await listSummaryMonths(db, ownerId);
+    expect(months.map((row) => row.month).sort()).toEqual([
+      "2026-01",
+      "2026-03",
+    ]);
+  });
+
+  it("splits partial payments across payment months and resets realized on revert", async () => {
+    const ownerId = (await getSelfOwner(db))!.id;
+    const tx = await createTransaction(db, {
+      name: "Conta Parcela Única",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-10",
+      ownerId,
+    });
+    const instId = tx.installments[0].id;
+
+    await registerInstallmentPayment(db, {
+      installmentId: instId,
+      amount: 40,
+      paidAt: "2026-02-10",
+    });
+    await registerInstallmentPayment(db, {
+      installmentId: instId,
+      amount: 60,
+      paidAt: "2026-03-05",
+    });
+
+    const ref = new Date(2026, 2, 15, 12, 0, 0);
+    expect(
+      (await getMonthlySummary(db, { month: "2026-01", referenceDate: ref }))
+        .totals.paidExpenseTotal
+    ).toBe(0);
+    expect(
+      (await getMonthlySummary(db, { month: "2026-02", referenceDate: ref }))
+        .totals.paidExpenseTotal
+    ).toBe(40);
+    expect(
+      (await getMonthlySummary(db, { month: "2026-03", referenceDate: ref }))
+        .totals.paidExpenseTotal
+    ).toBe(60);
+
+    await revertInstallmentPayment(db, instId, { confirmed: true });
+
+    expect(
+      (await getMonthlySummary(db, { month: "2026-02", referenceDate: ref }))
+        .totals.paidExpenseTotal
+    ).toBe(0);
+    expect(
+      (await getMonthlySummary(db, { month: "2026-03", referenceDate: ref }))
+        .totals.paidExpenseTotal
+    ).toBe(0);
+    expect(
+      (await getMonthlySummary(db, { month: "2026-01", referenceDate: ref }))
+        .toPayAmount
+    ).toBe(100);
   });
 });

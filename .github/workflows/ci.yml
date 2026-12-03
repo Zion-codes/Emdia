@@ -27,4 +27,4 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
-      - run: npx jest --ci --coverage
+      - run: npx jest --ci --coverage --runInBand

@@ -1103,4 +1103,167 @@ describe("TransactionFormModal", () => {
       expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
     });
   });
+
+  describe("guarda de troca de tipo na edição (ZIO-43)", () => {
+    it("não exibe o texto auxiliar de tipo na criação", async () => {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={null}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+      expect(screen.queryByTestId("tx-form-type-edit-hint")).toBeNull();
+    });
+
+    it("exibe o texto auxiliar apenas na edição e mantém o seletor habilitado", async () => {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={createEditingItem({
+            recurrence: false,
+            invoiceId: null,
+            invoiceName: null,
+          })}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+      await waitFor(() => expect(mockGetTransactionById).toHaveBeenCalled());
+
+      const hint = screen.getByTestId("tx-form-type-edit-hint");
+      expect(hint.props.children).toBe(
+        "Para alterar o tipo, estorne todos os pagamentos e salve a desvinculação da fatura antes."
+      );
+      expect(hint.props.accessibilityRole).toBe("text");
+      expect(hint.props.accessible).toBe(true);
+      expect(
+        screen.getByTestId("tx-form-type-expense").props.accessibilityState
+      ).toEqual({ selected: true });
+      expect(
+        screen.getByTestId("tx-form-type-income").props.accessibilityState
+      ).toEqual({ selected: false });
+      expect(screen.getByText("Saída")).toBeTruthy();
+      expect(screen.getByText("Entrada")).toBeTruthy();
+    });
+
+    it("exibe alertas acessíveis para os dois conflitos sem fechar o modal nem perder os campos", async () => {
+      const paymentMessage =
+        "Estorne todos os pagamentos deste lançamento antes de alterar o tipo.";
+      const invoiceMessage =
+        "Não é possível alterar o tipo de um lançamento vinculado a uma fatura. Salve a desvinculação antes de alterar o tipo.";
+
+      mockUpdateTransaction
+        .mockRejectedValueOnce(new DatabaseError("CONFLICT", paymentMessage))
+        .mockRejectedValueOnce(new DatabaseError("CONFLICT", invoiceMessage));
+
+      const onClose = jest.fn();
+      const onSuccess = jest.fn();
+
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={onClose}
+          onSuccess={onSuccess}
+          editingItem={createEditingItem({
+            recurrence: false,
+            name: "Conta Original",
+            amount: 120,
+            notes: "Nota inicial",
+          })}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+      await waitFor(() => expect(mockGetTransactionById).toHaveBeenCalled());
+
+      await fireEvent.changeText(
+        screen.getByTestId("tx-form-name-input"),
+        "Conta Editada"
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-type-income"));
+      await fireEvent.changeText(
+        screen.getByTestId("tx-form-notes-input"),
+        "Nota mantida"
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("tx-form-error")).toBeTruthy()
+      );
+      const alertText1 = screen.getByText(paymentMessage);
+      expect(alertText1.props.accessibilityRole).toBe("alert");
+      expect(alertText1.props.accessibilityLiveRegion).toBe("polite");
+      expect(
+        screen.queryByTestId("tx-form-confirm-duplicate-button")
+      ).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(screen.getByTestId("tx-form-name-input").props.value).toBe(
+        "Conta Editada"
+      );
+      expect(screen.getByTestId("tx-form-notes-input").props.value).toBe(
+        "Nota mantida"
+      );
+      expect(
+        screen.getByTestId("tx-form-type-income").props.accessibilityState
+      ).toEqual({ selected: true });
+
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+
+      await waitFor(() =>
+        expect(screen.getByText(invoiceMessage)).toBeTruthy()
+      );
+      const alertText2 = screen.getByText(invoiceMessage);
+      expect(alertText2.props.accessibilityRole).toBe("alert");
+      expect(alertText2.props.accessibilityLiveRegion).toBe("polite");
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+    });
+
+    it("permite concluir a troca livre de tipo na edição", async () => {
+      mockUpdateTransaction.mockResolvedValueOnce({} as never);
+      const onClose = jest.fn();
+      const onSuccess = jest.fn();
+
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={onClose}
+          onSuccess={onSuccess}
+          editingItem={createEditingItem({
+            recurrence: false,
+            invoiceId: null,
+            invoiceName: null,
+            type: "EXPENSE",
+          })}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+      await waitFor(() => expect(mockGetTransactionById).toHaveBeenCalled());
+
+      await fireEvent.press(screen.getByTestId("tx-form-type-income"));
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+
+      await waitFor(() =>
+        expect(mockUpdateTransaction).toHaveBeenCalledWith(
+          expect.anything(),
+          "tx-1",
+          expect.objectContaining({ type: "INCOME" })
+        )
+      );
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
 });

@@ -166,3 +166,32 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
 
 - Consultas de fatura (`INVOICE_SELECT_FROM`, `getInvoiceMonthSummary`) e `payInvoice` passam a filtrar explicitamente por `t.type = 'EXPENSE'`, mantendo `schemaVersion = 5`, contratos públicos (`Invoice`, `PayInvoiceInput`) e backup inalterados.
 - `TransactionsScreen` e `PurchaseDetailScreen` mantêm a invalidação global de `["invoices"]` e `["invoice-summary"]` após criar, editar, pagar, estornar ou excluir lançamentos, garantindo atualização do limite em todos os meses.
+
+## ZIO-43: Bloqueio de troca de tipo na edição com pagamentos ou fatura
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+`updateTransaction` (`src/database/repositories/transactions.ts`) permitia alterar `transactions.type` entre `EXPENSE` e `INCOME` mesmo quando o lançamento já possuía parcelas pagas ou parcialmente pagas, ou vínculo com fatura. Como `getMonthlySummary` (`src/database/repositories/summary.ts`) classifica o realizado pelo tipo atual da transação (`t.type`) somando `installment_payments`, trocar o tipo reescrevia silenciosamente o histórico financeiro e deixava receitas ligadas a faturas ou despesas fora da coerência esperada.
+
+### Opções Avaliadas
+
+1. **Opção 1 (Escolhida):** bloquear no repositório (`updateTransaction`) qualquer troca real de `type` (`nextType !== existing.type`) quando houver qualquer pagamento ativo em qualquer parcela do lançamento ou vínculo com fatura no estado atual ou no proposto (`existing.invoice_id !== null || nextInvoiceId !== null`), mantendo o seletor disponível na interface com orientação explícita na edição.
+2. **Opção 2:** bloquear apenas no formulário desabilitando os botões de tipo na edição.
+3. **Opção 3:** permitir a troca e estornar/desvincular automaticamente no mesmo salvamento.
+
+### Decisão
+
+- **Validação atômica no repositório (`updateTransaction`):** logo após carregar `installmentRows` e antes de qualquer escrita na transação exclusiva, somente quando `nextType !== existing.type`:
+  1. Verifica primeiro pagamentos em qualquer parcela ativa (`status = 'PAID'` ou `paid_amount > 0`) ou via `EXISTS` parametrizado em `installment_payments` unido a `installments` (ambos com `deleted_at IS NULL` para `existing.id`), respeitando o ledger da ZIO-39. Pagamentos estornados não bloqueiam. Em caso positivo, lança `DatabaseError("CONFLICT", "Estorne todos os pagamentos deste lançamento antes de alterar o tipo.")`.
+  2. Verifica em seguida vínculo com fatura (`existing.invoice_id !== null || nextInvoiceId !== null`), cobrindo fatura atual (inclusive arquivada), proposta no mesmo salvamento ou tentativa de remoção simultânea da fatura junto com a troca de tipo. Em caso positivo, lança `DatabaseError("CONFLICT", "Não é possível alterar o tipo de um lançamento vinculado a uma fatura. Salve a desvinculação antes de alterar o tipo.")`.
+- **Abrangência:** vale nas duas direções (`EXPENSE` ↔ `INCOME`), para lançamentos simples, parcelados (qualquer parcela), divididos e recorrentes (sem depender de `recurrenceScope`), enquanto edições com `type` igual ao atual ou omitido seguem sem restrição.
+- **Interface (`TransactionFormModal.tsx`):** mantém os botões `Saída` e `Entrada` habilitados e com estado `selected`, exibe apenas na edição o texto auxiliar `"Para alterar o tipo, estorne todos os pagamentos e salve a desvinculação da fatura antes."` (`testID="tx-form-type-edit-hint"`, `accessibilityRole="text"`) e reutiliza o tratamento de erro existente (`tx-form-error`, `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`), preservando o modal aberto e os campos preenchidos em caso de conflito.
+- **Sem mudança estrutural:** schema, migrações, backup, `schemaVersion` (`5`), assinaturas públicas, hooks, invalidação de cache e receitas legadas ligadas a cartão (ZIO-42) permanecem inalterados.
+
+### Consequências
+
+- Trocas legítimas de tipo em lançamentos sem pagamentos ativos e sem fatura continuam funcionando diretamente nas duas direções.
+- Para alterar o tipo de um lançamento pago ou vinculado a cartão, o usuário precisa primeiro estornar os pagamentos e/ou salvar a desvinculação da fatura antes de realizar a troca de tipo.

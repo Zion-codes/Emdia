@@ -545,6 +545,17 @@ function TransactionFormContent({
                   </Text>
                 </TouchableOpacity>
               </View>
+              {isEditing ? (
+                <Text
+                  accessible
+                  accessibilityRole="text"
+                  style={styles.helperText}
+                  testID="tx-form-type-edit-hint"
+                >
+                  Para alterar o tipo, estorne todos os pagamentos e salve a
+                  desvinculação da fatura antes.
+                </Text>
+              ) : null}
             </View>
 
             {!isEditing && (

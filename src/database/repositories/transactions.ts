@@ -1035,6 +1035,45 @@ export async function updateTransaction(
        ORDER BY number`,
       existing.id
     );
+
+    const typeChanged = nextType !== existing.type;
+    if (typeChanged) {
+      const hasInstallmentPayment = installmentRows.some(
+        (row) => row.status === "PAID" || row.paid_amount > 0
+      );
+      if (hasInstallmentPayment) {
+        throw new DatabaseError(
+          "CONFLICT",
+          "Estorne todos os pagamentos deste lançamento antes de alterar o tipo."
+        );
+      }
+
+      const ledgerPayment = (await txn.getFirstAsync<{ has_payment: number }>(
+        `SELECT EXISTS (
+           SELECT 1
+           FROM installment_payments ip
+           INNER JOIN installments i ON i.id = ip.installment_id
+           WHERE i.transaction_id = ?
+             AND i.deleted_at IS NULL
+             AND ip.deleted_at IS NULL
+         ) AS has_payment`,
+        existing.id
+      ))!;
+      if (ledgerPayment.has_payment === 1) {
+        throw new DatabaseError(
+          "CONFLICT",
+          "Estorne todos os pagamentos deste lançamento antes de alterar o tipo."
+        );
+      }
+
+      if (existing.invoice_id !== null || nextInvoiceId !== null) {
+        throw new DatabaseError(
+          "CONFLICT",
+          "Não é possível alterar o tipo de um lançamento vinculado a uma fatura. Salve a desvinculação antes de alterar o tipo."
+        );
+      }
+    }
+
     const requestedCount =
       input.installmentsCount === undefined
         ? existing.installments_count

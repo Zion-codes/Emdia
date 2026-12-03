@@ -46,8 +46,8 @@ export function ResponsiblesScreen() {
     },
     onSuccess: async () => {
       await Promise.all(
-        ["owners", "transactions", "invoice-summary"].map((key) =>
-          client.invalidateQueries({ queryKey: [key] })
+        ["owners", "transactions", "invoice-summary", "monthly-summary"].map(
+          (key) => client.invalidateQueries({ queryKey: [key] })
         )
       );
       setDialog(null);

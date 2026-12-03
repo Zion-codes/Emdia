@@ -40,7 +40,7 @@ it("shows the four earliest pending bills, opens projected bills without offerin
           <HomeBills
             bills={bills}
             month="2026-11"
-            ownerName="Ana"
+            ownerLabel="Ana"
             onOpen={onOpen}
           />
         </PrivacyProvider>

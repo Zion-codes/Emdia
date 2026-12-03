@@ -392,12 +392,14 @@ export async function getMonthlySummary(
 
 export function listSummaryMonths(
   db: SQLite.SQLiteDatabase,
-  ownerId: string
+  ownerId?: string
 ): Promise<{ month: string }[]> {
   return db.getAllAsync<{ month: string }>(
     `SELECT DISTINCT substr(i.due_date, 1, 7) AS month
        FROM installments i JOIN transactions t ON t.id = i.transaction_id
-       WHERE t.owner_id = ? AND t.deleted_at IS NULL AND i.deleted_at IS NULL`,
-    ownerId
+       WHERE (? IS NULL OR t.owner_id = ?)
+         AND t.deleted_at IS NULL AND i.deleted_at IS NULL`,
+    ownerId ?? null,
+    ownerId ?? null
   );
 }

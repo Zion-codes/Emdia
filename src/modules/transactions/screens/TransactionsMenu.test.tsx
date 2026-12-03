@@ -46,7 +46,7 @@ it.each([
       );
       await fireEvent.press(screen.getByTestId("tx-form-next-button"));
       const amountInput = screen.getByTestId("tx-form-amount-input");
-      expect(amountInput.props.secureTextEntry).toBe(hidden);
+      expect(amountInput.props.secureTextEntry).toBeUndefined();
       await fireEvent.changeText(amountInput, "47,50");
       await fireEvent.press(screen.getByTestId("tx-form-next-button"));
       await fireEvent.press(screen.getByTestId("tx-form-save-button"));

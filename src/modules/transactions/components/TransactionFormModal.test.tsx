@@ -31,12 +31,14 @@ jest.mock("../../../database", () => {
     updateTransaction: jest.fn(),
   };
 });
+let mockIsHidden = false;
+
 jest.mock("../../../state/database", () => ({
   useDatabase: jest.fn(),
 }));
 jest.mock("../../../state/privacy", () => ({
   useMoney: jest.fn(),
-  usePrivacy: () => ({ isHidden: false }),
+  usePrivacy: () => ({ isHidden: mockIsHidden }),
 }));
 
 const mockCreateTransaction = jest.mocked(createTransaction);
@@ -177,7 +179,7 @@ describe("TransactionFormModal", () => {
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
-      "12"
+      "1200"
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
@@ -202,10 +204,7 @@ describe("TransactionFormModal", () => {
       "Notebook"
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
-    await fireEvent.changeText(
-      screen.getByTestId("tx-form-amount-input"),
-      "0,001"
-    );
+    await fireEvent.changeText(screen.getByTestId("tx-form-amount-input"), "");
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
 
@@ -224,7 +223,7 @@ describe("TransactionFormModal", () => {
 
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
-      "1000"
+      "100000"
     );
     await fireEvent.changeText(
       screen.getByTestId("tx-form-installments-input"),
@@ -481,6 +480,38 @@ describe("TransactionFormModal", () => {
         })
       )
     );
+  });
+
+  it("keeps the typed amount visible and saves it with privacy mode on", async () => {
+    mockIsHidden = true;
+    try {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={createEditingItem({ recurrence: false })}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+      const input = screen.getByTestId("tx-form-amount-input");
+      await fireEvent.changeText(input, "123456");
+      expect(input.props.secureTextEntry).toBeUndefined();
+      expect(input).toHaveDisplayValue("1.234,56");
+      expect(screen.getByText(/Valor: R\$\s1\.234,56/)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await waitFor(() =>
+        expect(mockUpdateTransaction).toHaveBeenCalledWith(
+          expect.anything(),
+          "tx-1",
+          expect.objectContaining({ amount: 1234.56 })
+        )
+      );
+    } finally {
+      mockIsHidden = false;
+    }
   });
 
   it("disables protected edit fields and explains why for paid and split entries", async () => {
@@ -941,7 +972,7 @@ describe("TransactionFormModal", () => {
       await renderCreate();
       await fireEvent.changeText(
         screen.getByTestId("tx-form-amount-input"),
-        "100"
+        "10000"
       );
       await fireEvent.press(screen.getByTestId("tx-form-invoice"));
       await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));

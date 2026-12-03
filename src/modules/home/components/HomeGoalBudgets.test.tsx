@@ -43,11 +43,11 @@ it("sets and edits the local goal, retaining the prior month and recovering from
     await fireEvent.press(screen.getByLabelText("Definir meta de gastos"));
     await fireEvent.press(screen.getByRole("button", { name: "Salvar meta" }));
     expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Valor da meta"), "0");
+    await fireEvent.changeText(screen.getByLabelText(/^Valor da meta/), "0");
     await fireEvent.press(screen.getByRole("button", { name: "Salvar meta" }));
     expect(screen.getByText(/Informe um valor maior que zero/)).toBeTruthy();
     await fireEvent.changeText(
-      screen.getByLabelText("Valor da meta"),
+      screen.getByLabelText(/^Valor da meta/),
       "1.000,00"
     );
     const failure = jest
@@ -58,7 +58,7 @@ it("sets and edits the local goal, retaining the prior month and recovering from
     failure.mockRestore();
     await fireEvent.press(screen.getByRole("button", { name: "Salvar meta" }));
     await waitFor(() =>
-      expect(screen.queryByLabelText("Valor da meta")).toBeNull()
+      expect(screen.queryByLabelText(/^Valor da meta/)).toBeNull()
     );
     expect(
       (await getMonthlySummary(db, { month: "2026-10" })).goalAmount
@@ -90,8 +90,8 @@ it("sets and edits the local goal, retaining the prior month and recovering from
       expect(screen.getAllByText(`${spent / 10}%`)).toHaveLength(2);
     }
     await fireEvent.press(screen.getByLabelText("Editar meta de gastos"));
-    expect(screen.getByLabelText("Valor da meta")).toHaveDisplayValue(
-      "1000,00"
+    expect(screen.getByLabelText(/^Valor da meta/)).toHaveDisplayValue(
+      "1.000,00"
     );
     await fireEvent.press(screen.getByLabelText("Fechar"));
     jest
@@ -119,9 +119,20 @@ it("sets and edits the local goal, retaining the prior month and recovering from
     );
     expect(screen.queryByText(/%/)).toBeNull();
     await fireEvent.press(screen.getByLabelText("Editar meta de gastos"));
-    expect(screen.getByLabelText("Valor da meta")).toHaveDisplayValue("");
-    expect(screen.getByLabelText("Valor da meta").props.secureTextEntry).toBe(
-      true
+    expect(screen.getByLabelText(/^Valor da meta/)).toHaveDisplayValue("");
+    expect(
+      screen.getByLabelText(/^Valor da meta/).props.secureTextEntry
+    ).toBeUndefined();
+    await fireEvent.changeText(
+      screen.getByLabelText(/^Valor da meta/),
+      "50000"
+    );
+    expect(screen.getByLabelText(/^Valor da meta/)).toHaveDisplayValue(
+      "500,00"
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Salvar meta" }));
+    await waitFor(async () =>
+      expect((await getMonthlySummary(db, { month })).goalAmount).toBe(500)
     );
   } finally {
     await app.unmount();

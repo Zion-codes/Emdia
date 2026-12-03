@@ -233,6 +233,8 @@ describe("TransactionFormModal", () => {
 
     mockCreateTransaction.mockResolvedValueOnce({} as never);
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     await waitFor(() => {
       expect(mockCreateTransaction).toHaveBeenCalledWith(
@@ -357,6 +359,10 @@ describe("TransactionFormModal", () => {
       />
     );
 
+    await fireEvent.changeText(screen.getByTestId("tx-form-name-input"), "   ");
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    expect(screen.getByText("Informe o nome do lançamento.")).toBeTruthy();
+
     await fireEvent.changeText(
       screen.getByTestId("tx-form-name-input"),
       "Internet Fibra"
@@ -413,5 +419,8 @@ describe("TransactionFormModal", () => {
         })
       );
     });
+
+    await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 });

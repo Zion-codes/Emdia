@@ -99,6 +99,8 @@ describe("ResponsiblesScreen", () => {
       const second = fireEvent.press(button);
       await Promise.all([first, second]);
     });
+    expect(await screen.findByLabelText("Salvando")).toBeTruthy();
+    await press("Abrir extrato de EU");
     await press("Cancelar");
     expect(screen.getByLabelText("Nome do responsável")).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
@@ -166,12 +168,33 @@ describe("ResponsiblesScreen", () => {
       });
     }
     await openScreen();
-    await press("Abrir extrato de Bia");
+    const statementButton = await screen.findByRole("button", {
+      name: "Abrir extrato de Bia",
+    });
+    await fireEvent(statementButton, "responderGrant", {
+      persist: () => {},
+      nativeEvent: { touches: [], changedTouches: [] },
+    });
+    await fireEvent.press(statementButton);
     expect(await screen.findByText("Livro")).toBeTruthy();
     expect(screen.queryByText("Café")).toBeNull();
     expect(screen.getByText("Despesa · R$ ••••")).toBeTruthy();
     await press("Fechar");
+    let failDelete!: (reason: Error) => void;
+    const pendingDelete = new Promise<void>((_, reject) => {
+      failDelete = reject;
+    });
+    jest.spyOn(owners, "deleteOwner").mockReturnValueOnce(pendingDelete);
     await press("Excluir Bia");
+    await press("Confirmar exclusão");
+    await press("Fechar");
+    await act(async () => failDelete(new Error("unexpected")));
+    expect(
+      await screen.findByText(
+        "Não foi possível concluir a operação. Tente novamente."
+      )
+    ).toBeTruthy();
+    jest.restoreAllMocks();
     await press("Confirmar exclusão");
     expect(
       await screen.findByText(

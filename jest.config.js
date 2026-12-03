@@ -13,7 +13,7 @@ module.exports = {
     "!src/navigation/types.ts",
     "!src/shared/icons/iconPaths.ts",
   ],
-  coverageReporters: ["text-summary", "text"],
+  coverageReporters: ["text-summary", "text", "json-summary", "lcov"],
   coverageThreshold: {
     global: { branches: 100, functions: 100, lines: 100, statements: 100 },
   },

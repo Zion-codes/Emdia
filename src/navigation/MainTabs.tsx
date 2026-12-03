@@ -119,7 +119,9 @@ export default function MainTabs({
         name="Transactions"
         options={({ navigation }) => ({
           title: "Transações",
-          tabBarItemStyle: wide ? { display: "none" } : { flexBasis: 56, minWidth: 56, maxWidth: 56 },
+          tabBarItemStyle: wide
+            ? { display: "none" }
+            : { flexBasis: 56, minWidth: 56, maxWidth: 56 },
           tabBarButton: () => (wide ? null : renderActionMenu(navigation)),
         })}
       >

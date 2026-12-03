@@ -33,12 +33,8 @@ appId: app.zioncodes.emdia
     id: "action-menu-create"
 - assertVisible:
     id: "transaction-form-modal"
-- assertVisible: "Nome"
-- tapOn:
-    id: "tx-form-name-input"
-- hideKeyboard
-- tapOn:
-    id: "modal-sheet-close"
+- assertVisible: "Passo 1 de 3"
+- tapOn: "Fechar"
 - tapOn:
     id: "action-menu-button"
 - tapOn:

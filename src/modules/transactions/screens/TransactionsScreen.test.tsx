@@ -407,7 +407,7 @@ describe("TransactionsScreen", () => {
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
-      "90"
+      "9000"
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));

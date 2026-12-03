@@ -99,6 +99,33 @@ describe("PaymentModal", () => {
     expect(screen.getByTestId("payment-amount-input").props.value).toBe("");
   });
 
+  it("keeps the typed amount visible and submits it with privacy mode on", async () => {
+    mockUsePrivacy.mockReturnValue({ isHidden: true, toggle: jest.fn() });
+    mockRegisterPayment.mockResolvedValue({} as never);
+    const onSuccess = jest.fn();
+
+    await render(
+      <PaymentModal
+        visible
+        item={createItem()}
+        mode="pay"
+        onClose={jest.fn()}
+        onSuccess={onSuccess}
+      />
+    );
+
+    const input = screen.getByTestId("payment-amount-input");
+    await fireEvent.changeText(input, "40000");
+    expect(input.props.secureTextEntry).toBeUndefined();
+    expect(input).toHaveDisplayValue("400,00");
+    await fireEvent.press(screen.getByTestId("payment-submit-button"));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(mockRegisterPayment).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ amount: 400 })
+    );
+  });
+
   it("renders empty when item is null", async () => {
     await render(
       <PaymentModal
@@ -131,10 +158,7 @@ describe("PaymentModal", () => {
       />
     );
 
-    await fireEvent.changeText(
-      screen.getByTestId("payment-amount-input"),
-      "0,001"
-    );
+    await fireEvent.changeText(screen.getByTestId("payment-amount-input"), "");
     await fireEvent.press(screen.getByTestId("payment-submit-button"));
     expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
 
@@ -153,7 +177,7 @@ describe("PaymentModal", () => {
 
     await fireEvent.changeText(
       screen.getByTestId("payment-amount-input"),
-      "1500"
+      "150000"
     );
     await fireEvent.press(screen.getByTestId("payment-submit-button"));
     expect(
@@ -162,7 +186,7 @@ describe("PaymentModal", () => {
 
     await fireEvent.changeText(
       screen.getByTestId("payment-amount-input"),
-      "400"
+      "40000"
     );
     await fireEvent.press(screen.getByTestId("payment-submit-button"));
 

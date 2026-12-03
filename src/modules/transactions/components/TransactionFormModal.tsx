@@ -27,6 +27,7 @@ import { DateField } from "../../../shared/components/DateField";
 import { Icon } from "../../../shared/components/Icon";
 import { TransactionSelect } from "./TransactionSelect";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
+import { MoneyInput } from "../../../shared/components/MoneyInput";
 import { Text } from "../../../shared/components/Text";
 import {
   createThemedStyles,
@@ -39,7 +40,7 @@ import {
   parseAmount,
 } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
-import { useMoney, usePrivacy } from "../../../state/privacy";
+import { useMoney } from "../../../state/privacy";
 import {
   controlHeight,
   opacity,
@@ -105,7 +106,6 @@ function TransactionFormContent({
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
   const formatMoney = useMoney();
-  const { isHidden } = usePrivacy();
 
   const defaultOwner = owners.find((item) => item.isSelf) ?? owners[0];
 
@@ -738,21 +738,15 @@ function TransactionFormContent({
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>{amountLabel}</Text>
-              <TextInput
-                secureTextEntry={isHidden}
+              <MoneyInput
                 value={amountInput}
-                editable={!valuesLocked}
-                accessibilityState={{ disabled: valuesLocked }}
-                onChangeText={(value) => {
+                disabled={valuesLocked}
+                onChangeValue={(value) => {
                   setAmountInput(value);
                   setDuplicateConflict(false);
                 }}
-                placeholder="0,00"
-                placeholderTextColor={colors.placeholder}
-                keyboardType="decimal-pad"
                 accessibilityLabel={amountLabel}
                 testID="tx-form-amount-input"
-                style={styles.input}
               />
             </View>
 

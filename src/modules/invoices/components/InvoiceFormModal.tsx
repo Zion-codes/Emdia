@@ -8,17 +8,14 @@ import {
 } from "../../../database";
 import { Icon } from "../../../shared/components/Icon";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
+import { MoneyInput } from "../../../shared/components/MoneyInput";
 import { Text } from "../../../shared/components/Text";
 import {
   createThemedStyles,
   useColors,
   useThemedStyles,
 } from "../../../shared/theme";
-import {
-  formatAmountInput,
-  INVALID_AMOUNT_FORMAT_MESSAGE,
-  parseAmount,
-} from "../../../shared/utils/format";
+import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { usePrivacy } from "../../../state/privacy";
 import { avatarPalette } from "../../../theme/colors";
@@ -109,18 +106,8 @@ function InvoiceFormContent({
     if (trimmedLimit.length === 0) {
       resolvedLimit = isEditing && isHidden ? undefined : 0;
     } else {
-      const parsedLimit = parseAmount(trimmedLimit);
-      if (!Number.isFinite(parsedLimit)) {
-        setErrorMessage(INVALID_AMOUNT_FORMAT_MESSAGE);
-        return;
-      }
-
-      const limitCents = Math.round((parsedLimit + Number.EPSILON) * 100);
-      if (limitCents < 0 || !Number.isSafeInteger(limitCents)) {
-        setErrorMessage("Informe um limite válido maior ou igual a zero.");
-        return;
-      }
-      resolvedLimit = parsedLimit;
+      // O MoneyInput só emite valores já válidos (centavos, limite máximo).
+      resolvedLimit = parseAmount(trimmedLimit);
     }
 
     const parsedDueDay = parseDayInput(dueDayInput);
@@ -203,17 +190,14 @@ function InvoiceFormContent({
 
       <View style={styles.fieldGroup}>
         <Text style={styles.label}>Limite (R$)</Text>
-        <TextInput
+        <MoneyInput
           value={limitInput}
-          onChangeText={setLimitInput}
-          keyboardType="decimal-pad"
+          onChangeValue={setLimitInput}
           placeholder={
             isEditing && isHidden ? "Deixe vazio para manter" : "0,00"
           }
-          placeholderTextColor={colors.placeholder}
-          secureTextEntry={isHidden}
+          accessibilityLabel="Limite (R$)"
           testID="invoice-limit-input"
-          style={styles.input}
         />
       </View>
 

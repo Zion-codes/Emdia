@@ -109,24 +109,6 @@ describe("InvoiceFormModal", () => {
       screen.getByTestId("invoice-name-input"),
       "Inter"
     );
-    await fireEvent.changeText(
-      screen.getByTestId("invoice-limit-input"),
-      "-10"
-    );
-    await fireEvent.press(screen.getByTestId("invoice-submit-button"));
-    expect(screen.getByTestId("invoice-form-error").props.children).toBe(
-      "Informe um limite válido maior ou igual a zero."
-    );
-
-    await fireEvent.changeText(
-      screen.getByTestId("invoice-limit-input"),
-      "abc"
-    );
-    await fireEvent.press(screen.getByTestId("invoice-submit-button"));
-    expect(screen.getByTestId("invoice-form-error").props.children).toMatch(
-      /Use até duas casas decimais/
-    );
-
     await fireEvent.changeText(screen.getByTestId("invoice-limit-input"), "");
     await fireEvent.press(screen.getByTestId("invoice-submit-button"));
     expect(screen.getByTestId("invoice-form-error").props.children).toBe(
@@ -219,10 +201,9 @@ describe("InvoiceFormModal", () => {
       />
     );
 
-    expect(screen.getByTestId("invoice-limit-input")).toHaveProp(
-      "secureTextEntry",
-      true
-    );
+    expect(
+      screen.getByTestId("invoice-limit-input").props.secureTextEntry
+    ).toBeUndefined();
     expect(screen.getByTestId("invoice-limit-input").props.value).toBe("");
     await fireEvent.changeText(
       screen.getByTestId("invoice-name-input"),
@@ -282,5 +263,39 @@ describe("InvoiceFormModal", () => {
     });
     expect(onSuccess).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("keeps the typed limit visible and saves it with privacy mode on", async () => {
+    mockUsePrivacy.mockReturnValue({ isHidden: true, toggle: jest.fn() });
+    mockCreateInvoice.mockResolvedValue(createMockInvoice());
+
+    await render(
+      <InvoiceFormModal
+        visible
+        invoice={null}
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+
+    await fireEvent.changeText(
+      screen.getByTestId("invoice-name-input"),
+      "Inter"
+    );
+    const input = screen.getByTestId("invoice-limit-input");
+    await fireEvent.changeText(input, "250050");
+    expect(input.props.secureTextEntry).toBeUndefined();
+    expect(input).toHaveDisplayValue("2.500,50");
+    await fireEvent.changeText(
+      screen.getByTestId("invoice-due-day-input"),
+      "10"
+    );
+    await fireEvent.press(screen.getByTestId("invoice-submit-button"));
+    await waitFor(() =>
+      expect(mockCreateInvoice).toHaveBeenCalledWith(
+        fakeDb,
+        expect.objectContaining({ limitAmount: 2500.5 })
+      )
+    );
   });
 });

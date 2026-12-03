@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { setGoalForMonth, type MonthlySummary } from "../../../database";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
+import { MoneyInput } from "../../../shared/components/MoneyInput";
 import { Text } from "../../../shared/components/Text";
 import {
   createThemedStyles,
@@ -15,7 +16,6 @@ import {
   INVALID_AMOUNT_FORMAT_MESSAGE,
   parseAmount,
 } from "../../../shared/utils/format";
-import { fontFamily } from "../../../theme/tokens";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
 
@@ -49,7 +49,6 @@ export function HomeGoal({
   month: string;
 }) {
   const styles = useThemedStyles(themedStyles);
-  const colors = useColors();
   const { isHidden } = usePrivacy();
   const money = useMoney();
   const [editing, setEditing] = useState(false);
@@ -145,15 +144,11 @@ export function HomeGoal({
           {formatMonthYear(new Date(year, monthNumber - 1, 1))} em diante, até
           você mudar.
         </Text>
-        <TextInput
+        <MoneyInput
           accessibilityLabel="Valor da meta"
-          secureTextEntry={isHidden}
-          keyboardType="decimal-pad"
           value={amount}
-          onChangeText={setAmount}
-          style={styles.input}
-          placeholder="0,00"
-          placeholderTextColor={colors.placeholder}
+          onChangeValue={setAmount}
+          testID="home-goal-input"
         />
         {!!error && (
           <Text accessibilityRole="alert" style={styles.over}>
@@ -238,17 +233,6 @@ const themedStyles = createThemedStyles((colors) => ({
   over: { color: colors.danger },
   close: { color: colors.warning },
   budget: { marginTop: 14 },
-  input: {
-    fontFamily: fontFamily.text,
-    fontSize: 16,
-    color: colors.text,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    minHeight: 48,
-    marginVertical: 10,
-  },
   save: {
     backgroundColor: colors.primary,
     minHeight: 44,

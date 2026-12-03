@@ -148,10 +148,9 @@ describe("InvoicePaymentModal", () => {
     );
 
     await fireEvent.press(screen.getByTestId("invoice-payment-mode-partial"));
-    expect(screen.getByTestId("invoice-payment-amount-input")).toHaveProp(
-      "secureTextEntry",
-      true
-    );
+    expect(
+      screen.getByTestId("invoice-payment-amount-input").props.secureTextEntry
+    ).toBeUndefined();
     expect(screen.getByTestId("invoice-payment-amount-input").props.value).toBe(
       ""
     );
@@ -163,7 +162,7 @@ describe("InvoicePaymentModal", () => {
 
     await fireEvent.changeText(
       screen.getByTestId("invoice-payment-amount-input"),
-      "900"
+      "90000"
     );
     await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
     expect(screen.getByTestId("invoice-payment-error").props.children).toBe(
@@ -190,7 +189,7 @@ describe("InvoicePaymentModal", () => {
 
     await fireEvent.changeText(
       screen.getByTestId("invoice-payment-amount-input"),
-      "300"
+      "30000"
     );
     await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
 
@@ -231,5 +230,42 @@ describe("InvoicePaymentModal", () => {
         "Fatura já quitada"
       );
     });
+  });
+
+  it("keeps the typed amount visible and submits it with privacy mode on", async () => {
+    mockUsePrivacy.mockReturnValue({ isHidden: true, toggle: jest.fn() });
+    mockPayInvoice.mockResolvedValue({
+      invoiceId: "inv-1",
+      month: "2026-11",
+      paidAmount: 300,
+      remainingMonthAmount: 500,
+      settledCount: 0,
+      partiallyPaidCount: 1,
+      updatedInstallments: [],
+    });
+
+    await render(
+      <InvoicePaymentModal
+        visible
+        invoice={createMockInvoice()}
+        month="2026-11"
+        pendingAmount={800}
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("invoice-payment-mode-partial"));
+    const input = screen.getByTestId("invoice-payment-amount-input");
+    await fireEvent.changeText(input, "30000");
+    expect(input.props.secureTextEntry).toBeUndefined();
+    expect(input).toHaveDisplayValue("300,00");
+    await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
+    await waitFor(() =>
+      expect(mockPayInvoice).toHaveBeenCalledWith(
+        fakeDb,
+        expect.objectContaining({ amount: 300 })
+      )
+    );
   });
 });

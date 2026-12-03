@@ -1,5 +1,5 @@
 import { type JSX, useState } from "react";
-import { ScrollView, TextInput, TouchableOpacity, View } from "react-native";
+import { ScrollView, TouchableOpacity, View } from "react-native";
 import {
   registerInstallmentPayment,
   revertInstallmentPayment,
@@ -9,12 +9,9 @@ import {
 } from "../../../database";
 import { DateField } from "../../../shared/components/DateField";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
+import { MoneyInput } from "../../../shared/components/MoneyInput";
 import { Text } from "../../../shared/components/Text";
-import {
-  createThemedStyles,
-  useColors,
-  useThemedStyles,
-} from "../../../shared/theme";
+import { createThemedStyles, useThemedStyles } from "../../../shared/theme";
 import {
   formatAmountInput,
   INVALID_AMOUNT_FORMAT_MESSAGE,
@@ -93,7 +90,6 @@ function PaymentModalContent({
   onClose,
   onSuccess,
 }: PaymentModalContentProps): JSX.Element {
-  const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
   const formatMoney = useMoney();
@@ -212,15 +208,11 @@ function PaymentModalContent({
           {mode !== "settle" && (
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Valor (R$)</Text>
-              <TextInput
-                secureTextEntry={isHidden}
+              <MoneyInput
                 value={amountInput}
-                onChangeText={setAmountInput}
-                keyboardType="decimal-pad"
-                placeholder="0,00"
-                placeholderTextColor={colors.placeholder}
+                onChangeValue={setAmountInput}
+                accessibilityLabel="Valor (R$)"
                 testID="payment-amount-input"
-                style={styles.input}
               />
             </View>
           )}
@@ -377,16 +369,6 @@ const themedStyles = createThemedStyles((colors) => ({
   label: {
     ...typography.label,
     color: colors.text,
-  },
-  input: {
-    minHeight: controlHeight.input,
-    borderRadius: radii.control,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    paddingHorizontal: spacing.s12,
-    color: colors.text,
-    ...typography.body,
   },
   actionsColumn: {
     gap: spacing.s10,

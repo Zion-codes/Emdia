@@ -30,6 +30,7 @@ Principais recursos:
 • Categorias e orçamentos: organize seus gastos por categoria, defina limites mensais por categoria e acompanhe o percentual utilizado.
 • Meta de gastos mensal: defina um teto mensal de despesas e acompanhe sua evolução na tela inicial.
 • Responsáveis: associe lançamentos a responsáveis e consulte o extrato individual de cada um.
+• Backup local sob seu controle: exporte e restaure um arquivo de backup local protegido por biometria ou senha do dispositivo, sem depender de nuvem.
 • Privacidade, segurança e aparência: oculte valores na tela com o modo privacidade, proteja o acesso com bloqueio biométrico e escolha entre tema automático, claro ou escuro.
 
 Privacidade em primeiro lugar:
@@ -45,6 +46,7 @@ Lançamento do Em Dia 2.0:
 • Arquitetura 100% local em SQLite com visão geral mensal, lançamentos de receitas e despesas, categorias, orçamentos e meta de gastos.
 • Controle de cartões e faturas com pagamento parcial ou total, compras parceladas e despesas com recorrência mensal.
 • Cadastro de responsáveis com extrato individual de lançamentos.
+• Exportação e restauração de backup local com proteção por biometria ou senha do dispositivo.
 • Bloqueio biométrico, modo privacidade para ocultar valores e temas automático, claro e escuro.
 ```
 

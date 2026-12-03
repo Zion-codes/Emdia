@@ -8,6 +8,9 @@ import {
   exportDatabaseBackup,
   getUtf8ByteLength,
   MAX_BACKUP_FILE_SIZE_BYTES,
+  MAX_BACKUP_NAME_LENGTH,
+  MAX_BACKUP_NOTES_LENGTH,
+  migrateBackupPayload,
   parseAndValidateBackup,
   restoreDatabaseBackup,
   summarizeBackup,
@@ -160,6 +163,9 @@ describe("database backup", () => {
     expectValidationError(() =>
       parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 2 }), 1)
     );
+    expect(() =>
+      parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 2 }), 1)
+    ).toThrow("Versão de schema do backup (v2) é maior que a suportada (v1).");
     expectValidationError(() =>
       parseAndValidateBackup(JSON.stringify({ ...base, schemaVersion: 1.5 }))
     );
@@ -374,6 +380,68 @@ describe("database backup", () => {
     expectValidationError(() =>
       parseAndValidateBackup(JSON.stringify(dupActiveInstallment))
     );
+
+    const longName = "a".repeat(MAX_BACKUP_NAME_LENGTH + 1);
+    const badCategoryName = clone();
+    badCategoryName.data.categories[0].name = longName;
+    expectValidationError(() =>
+      parseAndValidateBackup(JSON.stringify(badCategoryName))
+    );
+
+    const badTxName = clone();
+    badTxName.data.transactions[0].name = longName;
+    expectValidationError(() =>
+      parseAndValidateBackup(JSON.stringify(badTxName))
+    );
+
+    const longNotes = "n".repeat(MAX_BACKUP_NOTES_LENGTH + 1);
+    const badTxNotes = clone();
+    badTxNotes.data.transactions[0].notes = longNotes;
+    expectValidationError(() =>
+      parseAndValidateBackup(JSON.stringify(badTxNotes))
+    );
+
+    const badInvestNotes = clone();
+    badInvestNotes.data.investments[0].notes = longNotes;
+    expectValidationError(() =>
+      parseAndValidateBackup(JSON.stringify(badInvestNotes))
+    );
+
+    const validBoundary = clone();
+    validBoundary.data.categories[0].name = "a".repeat(MAX_BACKUP_NAME_LENGTH);
+    validBoundary.data.transactions[0].notes = "n".repeat(
+      MAX_BACKUP_NOTES_LENGTH
+    );
+    expect(
+      parseAndValidateBackup(JSON.stringify(validBoundary)).data.categories[0]
+        .name
+    ).toHaveLength(MAX_BACKUP_NAME_LENGTH);
+  });
+
+  it("migrates older schemaVersion payloads up to the target schema version", async () => {
+    await seedFullSample(db);
+    const backup = await exportDatabaseBackup(db);
+
+    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 2);
+    expect(parsedOlder.schemaVersion).toBe(2);
+
+    expect(migrateBackupPayload(backup).schemaVersion).toBe(1);
+
+    const migrated = migrateBackupPayload(backup, 2, {
+      2: (tables) => ({
+        ...tables,
+        categories: tables.categories.map((cat) => ({
+          ...cat,
+          icon: cat.icon ?? "tag",
+        })),
+      }),
+    });
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.data.categories[1].icon).toBe("tag");
+
+    expect(() =>
+      migrateBackupPayload({ ...backup, schemaVersion: 3 }, 2)
+    ).toThrow("Versão de schema do backup (v3) é maior que a suportada (v2).");
   });
 
   it("rolls back entire restore when recurring installment step fails inside transaction", async () => {
@@ -451,7 +519,32 @@ describe("database backup", () => {
     expect(restoredInstallments.map((item) => item.number)).toEqual([1, 2, 3]);
   });
 
-  it("rejects restore when backup schemaVersion differs from database version without overwriting data", async () => {
+  it("migrates and restores backup when payload schemaVersion is older than database version", async () => {
+    await seedFullSample(db);
+    const backup = await exportDatabaseBackup(db);
+
+    await db.execAsync(`
+      DELETE FROM investment_contributions;
+      DELETE FROM installments;
+      DELETE FROM transactions;
+      DELETE FROM category_budgets;
+      DELETE FROM app_settings;
+      DELETE FROM investments;
+      DELETE FROM goals;
+      DELETE FROM invoices;
+      DELETE FROM categories;
+      PRAGMA user_version = 2;
+    `);
+
+    const result = await restoreDatabaseBackup(db, backup, {
+      referenceDate: new Date("2026-03-15T12:00:00.000Z"),
+    });
+
+    expect(result.schemaVersion).toBe(2);
+    expect(result.restoredCounts.categories).toBe(2);
+  });
+
+  it("rejects restore when backup schemaVersion is newer than database version without overwriting data", async () => {
     await seedFullSample(db);
     const backup = await exportDatabaseBackup(db);
     const mismatchedPayload: BackupPayloadV1 = {

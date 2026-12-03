@@ -377,8 +377,146 @@ describe("InvoicesScreen", () => {
     expect(screen.queryByTestId("invoice-pay-button")).toBeNull();
   });
 
-  it("conceals the limit usage indicators in privacy mode", async () => {
-    const invoice = createMockInvoice({ availableLimit: -200 });
+  it("shows 120% usage with bar capped at 100%, excess amount, rules text, and keeps global limit on month switch", async () => {
+    const invNov = createMockInvoice({
+      id: "inv-1",
+      name: "Nubank",
+      limitAmount: 500,
+      usedLimit: 600,
+      availableLimit: -100,
+      monthTotal: 200,
+      monthPaid: 0,
+      monthPending: 200,
+    });
+    const invDec = createMockInvoice({
+      id: "inv-1",
+      name: "Nubank",
+      limitAmount: 500,
+      usedLimit: 600,
+      availableLimit: -100,
+      monthTotal: 200,
+      monthPaid: 50,
+      monthPending: 150,
+    });
+    mockListInvoices
+      .mockResolvedValueOnce([invNov])
+      .mockResolvedValueOnce([invDec]);
+    mockGetInvoiceMonthSummary
+      .mockResolvedValueOnce(
+        createMockSummary(invNov, {
+          totalAmount: 200,
+          paidAmount: 0,
+          pendingAmount: 200,
+          overdueCount: 0,
+        })
+      )
+      .mockResolvedValueOnce(
+        createMockSummary(invDec, {
+          month: "2026-12",
+          totalAmount: 200,
+          paidAmount: 50,
+          pendingAmount: 150,
+          overdueCount: 0,
+        })
+      );
+
+    await renderWithQuery(<InvoicesScreen />);
+
+    expect(await screen.findByText("Limite usado agora")).toBeTruthy();
+    expect(screen.getByText("Fatura do mês")).toBeTruthy();
+    expect(screen.getByText("Pago neste mês")).toBeTruthy();
+    expect(
+      screen.getByText("Inclui parcelas pendentes de todos os meses")
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Pagamentos liberam limite na hora; estornar um pagamento volta a consumi-lo"
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Receitas vinculadas não abatem o limite nem a fatura")
+    ).toBeTruthy();
+
+    const percentText = screen.getByTestId("invoice-limit-percent");
+    expect(percentText).toHaveTextContent("120% do limite utilizado");
+    expect(percentText.props.accessibilityLabel).toBe(
+      "120% do limite utilizado. Limite excedido em R$ 100,00"
+    );
+
+    const progressBar = screen.getByRole("progressbar");
+    expect(progressBar.props.accessibilityLabel).toBe(
+      "120% do limite utilizado. Limite excedido em R$ 100,00"
+    );
+    expect(progressBar.props.accessibilityValue).toEqual({
+      min: 0,
+      max: 100,
+      now: 100,
+    });
+
+    const progressFill = screen.getByTestId("invoice-limit-progress");
+    expect(progressFill.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ width: "100%" })])
+    );
+
+    expect(screen.getByTestId("invoice-over-limit")).toHaveTextContent(
+      "Limite excedido em R$ 100,00"
+    );
+    expect(screen.getByTestId("invoice-month-pending")).toHaveTextContent(
+      "R$ 200,00"
+    );
+
+    await fireEvent.press(screen.getByTestId("invoices-next-month"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("invoice-month-pending")).toHaveTextContent(
+        "R$ 150,00"
+      );
+    });
+    expect(screen.getByTestId("invoice-used-limit")).toHaveTextContent(
+      "R$ 600,00"
+    );
+    expect(screen.getByTestId("invoice-available-limit")).toHaveTextContent(
+      "R$ -100,00"
+    );
+    expect(screen.getByTestId("invoice-limit-percent")).toHaveTextContent(
+      "120% do limite utilizado"
+    );
+  });
+
+  it("treats zero limit as unconfigured without bar, percentage, or over-limit alert", async () => {
+    const invoice = createMockInvoice({
+      limitAmount: 0,
+      usedLimit: 600,
+      availableLimit: -600,
+    });
+    mockListInvoices.mockResolvedValue([invoice]);
+    mockGetInvoiceMonthSummary.mockResolvedValue(
+      createMockSummary(invoice, { overdueCount: 0 })
+    );
+
+    await renderWithQuery(<InvoicesScreen />);
+
+    expect(await screen.findByTestId("invoice-total-limit")).toHaveTextContent(
+      "Limite não informado"
+    );
+    expect(screen.getByTestId("invoice-used-limit")).toHaveTextContent(
+      "R$ 600,00"
+    );
+    expect(screen.getByTestId("invoice-available-limit")).toHaveTextContent(
+      "Disponível não calculado"
+    );
+    expect(screen.queryByTestId("invoice-limit-percent")).toBeNull();
+    expect(screen.queryByTestId("invoice-limit-progress")).toBeNull();
+    expect(screen.queryByTestId("invoice-limit-progressbar")).toBeNull();
+    expect(screen.queryByTestId("invoice-over-limit")).toBeNull();
+  });
+
+  it("conceals the limit usage indicators, excess, and accessible values in privacy mode while keeping static rules", async () => {
+    const invoice = createMockInvoice({
+      limitAmount: 500,
+      usedLimit: 600,
+      availableLimit: -100,
+    });
     mockListInvoices.mockResolvedValue([invoice]);
     mockGetInvoiceMonthSummary.mockResolvedValue(createMockSummary(invoice));
     mockUsePrivacy.mockReturnValue({ isHidden: true, toggle: jest.fn() });
@@ -387,8 +525,33 @@ describe("InvoicesScreen", () => {
     expect(
       await screen.findByTestId("invoice-month-pending")
     ).toHaveTextContent(HIDDEN_MONEY);
+    expect(screen.getByTestId("invoice-total-limit")).toHaveTextContent(
+      HIDDEN_MONEY
+    );
+    expect(screen.getByTestId("invoice-used-limit")).toHaveTextContent(
+      HIDDEN_MONEY
+    );
+    expect(screen.getByTestId("invoice-available-limit")).toHaveTextContent(
+      HIDDEN_MONEY
+    );
+    expect(screen.queryByTestId("invoice-limit-percent")).toBeNull();
     expect(screen.queryByTestId("invoice-limit-progress")).toBeNull();
+    expect(screen.queryByTestId("invoice-limit-progressbar")).toBeNull();
     expect(screen.queryByTestId("invoice-over-limit")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByLabelText(/120%|100,00|500,00|600,00/)).toBeNull();
+    expect(screen.getByText("Limite usado agora")).toBeTruthy();
+    expect(
+      screen.getByText("Inclui parcelas pendentes de todos os meses")
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Pagamentos liberam limite na hora; estornar um pagamento volta a consumi-lo"
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Receitas vinculadas não abatem o limite nem a fatura")
+    ).toBeTruthy();
   });
 
   it("deletes a card from the edit modal without changing selection", async () => {

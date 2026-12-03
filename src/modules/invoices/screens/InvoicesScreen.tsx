@@ -168,7 +168,19 @@ export function InvoicesScreen({
       invoice.limitAmount,
       invoice.usedLimit
     );
-    const isOverLimit = invoice.availableLimit < 0;
+    const hasConfiguredLimit = usagePercent !== null;
+    const barWidthPercent = Math.min(100, Math.max(0, usagePercent ?? 0));
+    const isOverLimit = hasConfiguredLimit && invoice.availableLimit < 0;
+    const showUsageIndicators = !isHidden && usagePercent !== null;
+    const excessAmountText =
+      showUsageIndicators && isOverLimit
+        ? formatMoney(Math.abs(invoice.availableLimit))
+        : null;
+    const limitStatusAccessibilityLabel = showUsageIndicators
+      ? excessAmountText !== null
+        ? `${usagePercent}% do limite utilizado. Limite excedido em ${excessAmountText}`
+        : `${usagePercent}% do limite utilizado`
+      : undefined;
     const summary = summaryQuery.isSuccess ? summaryQuery.data : undefined;
 
     const totalAmount = summary?.totalAmount ?? invoice.monthTotal;
@@ -221,14 +233,19 @@ export function InvoicesScreen({
           </View>
           <View style={styles.limitRow}>
             <View style={styles.limitMetric}>
-              <Text style={styles.metricLabel}>Pago</Text>
-              <Text style={[styles.metricValue, styles.metricSuccess]}>
+              <Text style={styles.metricLabel}>Pago neste mês</Text>
+              <Text
+                style={[styles.metricValue, styles.metricSuccess]}
+                testID="invoice-month-paid"
+              >
                 {formatMoney(summary?.paidAmount ?? invoice.monthPaid)}
               </Text>
             </View>
             <View style={styles.limitMetric}>
               <Text style={styles.metricLabel}>Total lançado</Text>
-              <Text style={styles.metricValue}>{formatMoney(totalAmount)}</Text>
+              <Text style={styles.metricValue} testID="invoice-month-total">
+                {formatMoney(totalAmount)}
+              </Text>
             </View>
           </View>
 
@@ -264,17 +281,35 @@ export function InvoicesScreen({
             </TouchableOpacity>
           ) : null}
 
-          <View style={styles.limitSection}>
+          <View style={styles.limitSection} testID="invoice-limit-section">
+            <View style={styles.limitHeader}>
+              <Text style={styles.limitTitle}>Limite usado agora</Text>
+              {showUsageIndicators ? (
+                <Text
+                  style={[
+                    styles.limitPercentText,
+                    isOverLimit && styles.metricDanger,
+                  ]}
+                  accessibilityLabel={limitStatusAccessibilityLabel}
+                  testID="invoice-limit-percent"
+                >
+                  {`${usagePercent}% do limite utilizado`}
+                </Text>
+              ) : null}
+            </View>
+
             <View style={styles.limitRow}>
               <View style={styles.limitMetric}>
                 <Text style={styles.metricLabel}>Limite total</Text>
-                <Text style={styles.metricValue}>
-                  {formatMoney(invoice.limitAmount)}
+                <Text style={styles.metricValue} testID="invoice-total-limit">
+                  {isHidden || hasConfiguredLimit
+                    ? formatMoney(invoice.limitAmount)
+                    : "Limite não informado"}
                 </Text>
               </View>
               <View style={styles.limitMetric}>
                 <Text style={styles.metricLabel}>Usado</Text>
-                <Text style={styles.metricValue}>
+                <Text style={styles.metricValue} testID="invoice-used-limit">
                   {formatMoney(invoice.usedLimit)}
                 </Text>
               </View>
@@ -287,18 +322,27 @@ export function InvoicesScreen({
                   ]}
                   testID="invoice-available-limit"
                 >
-                  {formatMoney(invoice.availableLimit)}
+                  {isHidden || hasConfiguredLimit
+                    ? formatMoney(invoice.availableLimit)
+                    : "Disponível não calculado"}
                 </Text>
               </View>
             </View>
 
-            {!isHidden && (
-              <View style={styles.progressTrack}>
+            {showUsageIndicators ? (
+              <View
+                style={styles.progressTrack}
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={limitStatusAccessibilityLabel}
+                accessibilityValue={{ min: 0, max: 100, now: barWidthPercent }}
+                testID="invoice-limit-progressbar"
+              >
                 <View
                   style={[
                     styles.progressFill,
                     {
-                      width: `${usagePercent}%`,
+                      width: `${barWidthPercent}%`,
                       backgroundColor: isOverLimit
                         ? colors.danger
                         : colors.accent,
@@ -307,12 +351,25 @@ export function InvoicesScreen({
                   testID="invoice-limit-progress"
                 />
               </View>
-            )}
-            {!isHidden && isOverLimit ? (
+            ) : null}
+            {excessAmountText !== null ? (
               <Text style={styles.overLimitText} testID="invoice-over-limit">
-                Limite excedido
+                {`Limite excedido em ${excessAmountText}`}
               </Text>
             ) : null}
+
+            <View style={styles.limitRulesBox} testID="invoice-limit-rules">
+              <Text style={styles.limitRuleText}>
+                Inclui parcelas pendentes de todos os meses
+              </Text>
+              <Text style={styles.limitRuleText}>
+                Pagamentos liberam limite na hora; estornar um pagamento volta a
+                consumi-lo
+              </Text>
+              <Text style={styles.limitRuleText}>
+                Receitas vinculadas não abatem o limite nem a fatura
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -707,6 +764,30 @@ const themedStyles = createThemedStyles((colors) => ({
     borderTopWidth: 1,
     borderTopColor: colors.border,
     gap: spacing.s10,
+  },
+  limitHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing.s6,
+  },
+  limitTitle: {
+    ...typography.label,
+    color: colors.text,
+  },
+  limitPercentText: {
+    ...typography.meta,
+    color: colors.accent,
+    fontWeight: "600",
+  },
+  limitRulesBox: {
+    gap: spacing.s4,
+    paddingTop: spacing.s4,
+  },
+  limitRuleText: {
+    ...typography.meta,
+    color: colors.textMuted,
   },
   limitRow: {
     flexWrap: "wrap",

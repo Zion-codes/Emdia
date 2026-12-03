@@ -136,3 +136,33 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
   - Apenas responsável: `"Meta de gastos oculta enquanto o filtro de responsável está ativo. Selecione Todos para acompanhar a meta mensal."`
   - Ambos: `"Meta de gastos oculta enquanto há filtros ativos. Selecione Todas as categorias e Todos os responsáveis para acompanhar a meta mensal."`
 - **Cálculo preservado:** o cálculo da meta e dos gastos continua inalterado por competência/vencimento (`due_date`), incluindo recorrências projetadas (`totals.expenseTotal`, sem usar `paidExpenseTotal`). `HomeGoalBudgets`, `HomeBudgets` (orçamentos por categoria), `MonthlySummary`, consultas, cache, schema e backup não mudam.
+
+## ZIO-42: Limite do cartão (saldo total vs. fatura) e tratamento de estorno
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+`src/database/repositories/invoices.ts` já calculava `used_cents` somando o saldo pendente de todas as parcelas `EXPENSE` / `PENDING` ativas do cartão, enquanto `month_total_cents`, `month_paid_cents`, `month_pending_cents`, `getInvoiceMonthSummary` e `payInvoice` ainda não filtravam por `t.type = 'EXPENSE'`. Além disso, `getLimitUsagePercent` limitava o percentual a `100%` e tratava limite zero como `100%`/`0%`, e `InvoicesScreen.tsx` não explicava a diferença entre o limite usado global e a fatura do mês nem ocultava todos os indicadores quando o limite era zero ou o modo privado estava ativo.
+
+### Decisão
+
+- **Regra do limite usado (`usedLimit`):** o limite usado é o saldo atual (`SUM(i.amount - i.paid_amount)`) de **todas** as despesas (`EXPENSE`) parceladas reais e ativas (`PENDING`, sem soft delete) vinculadas ao cartão (vencidas, atuais e futuras), independentemente do mês consultado na tela.
+- **Pagamentos e estornos de pagamento:** qualquer pagamento confirmado (total, parcial, de parcela isolada, antecipado de parcela futura ou quitação de fatura) libera imediatamente o valor pago do limite usado. Estornar um pagamento (soft delete em `installment_payments` com recálculo do cache em `installments`) desfaz a liberação e aumenta `usedLimit` no valor revertido.
+- **Receitas (`INCOME`) vinculadas ao cartão:** uma receita vinculada ao cartão — mesmo chamada `"Estorno"` — não representa crédito da operadora. Ela **não** abate o limite usado, **não** entra nos totais, pendências, pagos ou lista de lançamentos da fatura (`INVOICE_SELECT_FROM` e `getInvoiceMonthSummary`) e **não** é quitada por `payInvoice`. Receitas existentes não são apagadas nem reclassificadas; permanecem disponíveis em **Lançamentos**. Crédito/estorno da operadora será tratado em tarefa dedicada futura.
+- **Meses passados e recorrências projetadas:** consultar um mês passado exibe o estado atual do limite e das parcelas, não uma fotografia histórica. Recorrências projetadas sem parcela persistida em `installments` não comprometem o limite.
+- **Limite zero (não configurado):** cartão com `limitAmount <= 0` é tratado como limite não configurado — `getLimitUsagePercent` retorna `null`; a tela exibe `"Limite não informado"` no limite total, mantém o valor usado e mostra `"Disponível não calculado"` no lugar do disponível, sem percentual, sem barra de progresso e sem alerta de limite excedido.
+- **Percentual real e barra limitada:** `getLimitUsagePercent` retorna o percentual arredondado real (podendo passar de `100%`, ou `null` quando `limitAmount <= 0`). A largura visual da barra e `accessibilityValue.now` ficam limitados ao intervalo `[0, 100]` (`min(100, max(0, percentual ?? 0))`), enquanto o texto (`"{percentual}% do limite utilizado"`), o alerta (`"Limite excedido em {valor}"`) e os rótulos acessíveis (`accessibilityLabel`) informam o percentual real e o excesso.
+- **Privacidade:** com o modo privado ativo, barra, percentual, alerta de excesso e valores monetários (inclusive nos rótulos acessíveis) são ocultados, mantendo apenas os textos explicativos estáticos na tela de faturas.
+
+### Exemplos
+
+1. **Compra parcelada com receita vinculada:** cartão com limite de R$ 500,00, compra de R$ 600,00 em 3x (R$ 200,00 em maio, junho e julho) e uma receita `"Estorno"` de R$ 50,00 em maio. Em qualquer mês consultado, `usedLimit = 600`, `availableLimit = -100`, `usagePercent = 120%` (barra em 100%, texto `"120% do limite utilizado"` e `"Limite excedido em R$ 100,00"`), e a fatura de maio soma apenas R$ 200,00 (a receita de R$ 50,00 fica fora da fatura).
+2. **Pagamento antecipado e estorno:** pagando R$ 50,00 de uma parcela futura (julho), o limite usado cai imediatamente para R$ 550,00 (`availableLimit = -50`) em todos os meses, e o pagamento de maio não inclui o valor pago em julho se pago em outro mês (regime de caixa em `monthPaid` pelo mês de `paid_at`). Ao estornar o pagamento de R$ 50,00, `usedLimit` volta a R$ 600,00 (`availableLimit = -100`).
+3. **Cartão com limite zero:** limite R$ 0,00 e compra pendente de R$ 100,00 exibe `"Limite não informado"`, usado `R$ 100,00` e `"Disponível não calculado"`, sem barra, sem percentual e sem alerta de excedido.
+
+### Consequências
+
+- Consultas de fatura (`INVOICE_SELECT_FROM`, `getInvoiceMonthSummary`) e `payInvoice` passam a filtrar explicitamente por `t.type = 'EXPENSE'`, mantendo `schemaVersion = 5`, contratos públicos (`Invoice`, `PayInvoiceInput`) e backup inalterados.
+- `TransactionsScreen` e `PurchaseDetailScreen` mantêm a invalidação global de `["invoices"]` e `["invoice-summary"]` após criar, editar, pagar, estornar ou excluir lançamentos, garantindo atualização do limite em todos os meses.

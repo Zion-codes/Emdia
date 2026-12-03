@@ -178,6 +178,7 @@ const INVOICE_SELECT_FROM = `SELECT
     FROM installments i
     INNER JOIN transactions t ON t.id = i.transaction_id
     WHERE t.invoice_id = inv.id
+      AND t.type = 'EXPENSE'
       AND t.deleted_at IS NULL
       AND i.deleted_at IS NULL
       AND substr(i.due_date, 1, 10) BETWEEN ? AND ?
@@ -188,6 +189,7 @@ const INVOICE_SELECT_FROM = `SELECT
     INNER JOIN installments i ON i.id = ip.installment_id
     INNER JOIN transactions t ON t.id = i.transaction_id
     WHERE t.invoice_id = inv.id
+      AND t.type = 'EXPENSE'
       AND t.deleted_at IS NULL
       AND i.deleted_at IS NULL
       AND ip.deleted_at IS NULL
@@ -198,6 +200,7 @@ const INVOICE_SELECT_FROM = `SELECT
     FROM installments i
     INNER JOIN transactions t ON t.id = i.transaction_id
     WHERE t.invoice_id = inv.id
+      AND t.type = 'EXPENSE'
       AND t.deleted_at IS NULL
       AND i.deleted_at IS NULL
       AND substr(i.due_date, 1, 10) BETWEEN ? AND ?
@@ -554,6 +557,7 @@ export async function getInvoiceMonthSummary(
      INNER JOIN owners o ON o.id = t.owner_id
      LEFT JOIN categories c ON c.id = t.category_id AND c.deleted_at IS NULL
      WHERE t.invoice_id = ?
+       AND t.type = 'EXPENSE'
        AND t.deleted_at IS NULL
        AND i.deleted_at IS NULL
        AND substr(i.due_date, 1, 10) BETWEEN ? AND ?
@@ -626,6 +630,7 @@ export async function payInvoice(
        FROM installments i
        INNER JOIN transactions t ON t.id = i.transaction_id
        WHERE t.invoice_id = ?
+         AND t.type = 'EXPENSE'
          AND t.deleted_at IS NULL
          AND i.deleted_at IS NULL
          AND i.status = 'PENDING'

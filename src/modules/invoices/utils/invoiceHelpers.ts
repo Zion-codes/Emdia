@@ -34,17 +34,23 @@ export function getInvoiceInstallmentBadge(
 }
 
 export function getLimitUsagePercent(
-  limitAmount: number,
+  limitAmount: number | null | undefined,
   usedLimit: number
-): number {
-  if (limitAmount <= 0) {
-    return usedLimit > 0 ? 100 : 0;
+): number | null {
+  if (
+    limitAmount === null ||
+    limitAmount === undefined ||
+    !Number.isFinite(limitAmount) ||
+    limitAmount <= 0
+  ) {
+    return null;
   }
 
-  return Math.min(
-    100,
-    Math.max(0, Math.round((usedLimit / limitAmount) * 100))
-  );
+  if (!Number.isFinite(usedLimit) || usedLimit <= 0) {
+    return 0;
+  }
+
+  return Math.round((usedLimit / limitAmount) * 100);
 }
 
 export function parseDayInput(value: string): number | null {

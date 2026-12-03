@@ -1,6 +1,6 @@
 import * as SQLite from "expo-sqlite";
 import { toMonthKey } from "../../shared/utils/format";
-import { addMonthsToMonthKey, assertMonthKey, toLocalDateKey } from "../dates";
+import { addMonthsToMonthKey, assertMonthKey } from "../dates";
 import { DatabaseError } from "../errors";
 import { fromCents, toCents } from "../money";
 import { listTransactions, type TransactionListItem } from "./transactions";
@@ -53,6 +53,8 @@ export interface MonthlySummary {
   comparison: MonthlyComparison;
   overdueCount: number;
   overdueAmount: number;
+  previousMonthsOverdueCount: number;
+  previousMonthsOverdueAmount: number;
   toPayAmount: number;
   categoryBudgets: CategoryBudgetProgress[];
   goalAmount: number | null;
@@ -132,14 +134,18 @@ function transactionScope(
 interface MonthAmountsInCents {
   income: number;
   expense: number;
-  pendingOutsideOverdue: number;
+  pendingExpense: number;
+  overdueCount: number;
+  overdueAmountCents: number;
   categoryExpenses: Map<string, number>;
 }
 
 function sumMonth(items: TransactionListItem[]): MonthAmountsInCents {
   let income = 0;
   let expense = 0;
-  let pendingOutsideOverdue = 0;
+  let pendingExpense = 0;
+  let overdueCount = 0;
+  let overdueAmountCents = 0;
   const categoryExpenses = new Map<string, number>();
 
   for (const item of items) {
@@ -155,15 +161,22 @@ function sumMonth(items: TransactionListItem[]): MonthAmountsInCents {
       const spent = categoryExpenses.get(item.categoryId) ?? 0;
       categoryExpenses.set(item.categoryId, spent + amount);
     }
-    if (item.status === "PENDING" && (item.isProjected || !item.isOverdue)) {
-      pendingOutsideOverdue += amount - paid;
+    if (item.status === "PENDING") {
+      const remaining = amount - paid;
+      pendingExpense += remaining;
+      if (!item.isProjected && item.isOverdue) {
+        overdueCount += 1;
+        overdueAmountCents += remaining;
+      }
     }
   }
 
   return {
     income,
     expense,
-    pendingOutsideOverdue,
+    pendingExpense,
+    overdueCount,
+    overdueAmountCents,
     categoryExpenses,
   };
 }
@@ -196,10 +209,10 @@ async function getRealizedTotalsForMonth(
 
 async function getOverdueSummary(
   db: SQLite.SQLiteDatabase,
-  todayKey: string,
+  exclusiveCutoff: string,
   scope: TransactionScope
 ): Promise<{ overdueCount: number; overdueAmount: number }> {
-  const params: string[] = [todayKey];
+  const params: string[] = [exclusiveCutoff];
   params.push(...scope.params);
 
   const row = await db.getFirstAsync<OverdueRow>(
@@ -326,7 +339,7 @@ export async function getMonthlySummaryWithTransactions(
 
   const scope = transactionScope(ownerId, options?.categoryId);
   const previousMonth = addMonthsToMonthKey(month, -1);
-  const todayKey = toLocalDateKey(referenceDate);
+  const isCurrentMonth = month === toMonthKey(referenceDate);
   const filter = {
     ownerId: options?.ownerId,
     categoryId: options?.categoryId,
@@ -336,14 +349,16 @@ export async function getMonthlySummaryWithTransactions(
     transactions,
     previousTransactions,
     realized,
-    overdue,
+    previousMonthsOverdue,
     budgetRows,
     goalAmount,
   ] = await Promise.all([
     listTransactions(db, { ...filter, month }),
     listTransactions(db, { ...filter, month: previousMonth }),
     getRealizedTotalsForMonth(db, month, scope),
-    getOverdueSummary(db, todayKey, scope),
+    isCurrentMonth
+      ? getOverdueSummary(db, `${month}-01`, scope)
+      : Promise.resolve({ overdueCount: 0, overdueAmount: 0 }),
     getCategoryBudgets(db, month),
     getEffectiveGoalAmount(db, month),
   ]);
@@ -354,9 +369,7 @@ export async function getMonthlySummaryWithTransactions(
     budgetRows,
     current.categoryExpenses
   );
-  const toPayAmount = fromCents(
-    toCents(overdue.overdueAmount) + current.pendingOutsideOverdue
-  );
+  const toPayAmount = fromCents(current.pendingExpense);
   const cashFlowCents = current.income - current.expense;
   const realizedCashFlowCents = realized.paidIncome - realized.paidExpense;
 
@@ -398,8 +411,10 @@ export async function getMonthlySummaryWithTransactions(
         prevCashFlowCents
       ),
     },
-    overdueCount: overdue.overdueCount,
-    overdueAmount: overdue.overdueAmount,
+    overdueCount: current.overdueCount,
+    overdueAmount: fromCents(current.overdueAmountCents),
+    previousMonthsOverdueCount: previousMonthsOverdue.overdueCount,
+    previousMonthsOverdueAmount: previousMonthsOverdue.overdueAmount,
     toPayAmount,
     categoryBudgets: options?.categoryId
       ? categoryBudgets.filter(

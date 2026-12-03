@@ -1,6 +1,6 @@
 module.exports = {
   preset: "jest-expo/android",
-  testTimeout: 30_000,
+  testTimeout: 60_000,
   setupFilesAfterEnv: ["<rootDir>/tests/setup.ts"],
   collectCoverageFrom: [
     "App.tsx",

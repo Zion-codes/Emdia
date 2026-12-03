@@ -24,6 +24,7 @@ import {
   spacing,
   typography,
 } from "../../../theme/tokens";
+import { useBackupActions } from "../hooks/useBackupActions";
 
 const APPEARANCE_OPTIONS: {
   value: AppearancePreference;
@@ -33,6 +34,10 @@ const APPEARANCE_OPTIONS: {
   { value: "light", label: "Claro" },
   { value: "dark", label: "Escuro" },
 ];
+
+function formatBackupDate(isoDate: string): string {
+  return new Date(isoDate).toLocaleString("pt-BR");
+}
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -59,6 +64,18 @@ export function SettingsScreen(): JSX.Element {
     enable: enableLock,
     disable: disableLock,
   } = useAppLock();
+  const {
+    isExporting,
+    isRestoring,
+    isConfirmingRestore,
+    isBusy: isBackupBusy,
+    pendingRestore,
+    feedback: backupFeedback,
+    exportBackup,
+    startRestore,
+    cancelRestore,
+    confirmRestore,
+  } = useBackupActions();
 
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
@@ -236,6 +253,78 @@ export function SettingsScreen(): JSX.Element {
             ) : null}
           </View>
         </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Backup</Text>
+          <View style={styles.card}>
+            <Text style={styles.toggleSubtitle}>
+              Exporte ou restaure uma cópia local dos seus dados. Cada operação
+              exige confirmação por biometria ou senha do dispositivo.
+            </Text>
+            <View style={styles.backupActions}>
+              <TouchableOpacity
+                onPress={() => {
+                  void exportBackup();
+                }}
+                disabled={isBackupBusy}
+                activeOpacity={opacity.pressed}
+                accessibilityRole="button"
+                accessibilityLabel="Exportar backup"
+                accessibilityState={{ disabled: isBackupBusy }}
+                testID="export-backup-button"
+                style={[
+                  styles.backupButton,
+                  isBackupBusy ? styles.disabled : undefined,
+                ]}
+              >
+                <Icon name="share" size={18} color={colors.accent} />
+                <Text style={styles.backupButtonText}>
+                  {isExporting ? "Exportando..." : "Exportar backup"}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  void startRestore();
+                }}
+                disabled={isBackupBusy}
+                activeOpacity={opacity.pressed}
+                accessibilityRole="button"
+                accessibilityLabel="Restaurar backup"
+                accessibilityState={{ disabled: isBackupBusy }}
+                testID="restore-backup-button"
+                style={[
+                  styles.backupButton,
+                  isBackupBusy ? styles.disabled : undefined,
+                ]}
+              >
+                <Icon
+                  name="arrow-undo-outline"
+                  size={18}
+                  color={colors.accent}
+                />
+                <Text style={styles.backupButtonText}>
+                  {isRestoring ? "Validando..." : "Restaurar backup"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            {backupFeedback ? (
+              <Text
+                style={
+                  backupFeedback.kind === "error"
+                    ? styles.errorText
+                    : styles.successText
+                }
+                testID={
+                  backupFeedback.kind === "error"
+                    ? "backup-error-text"
+                    : "backup-success-text"
+                }
+              >
+                {backupFeedback.message}
+              </Text>
+            ) : null}
+          </View>
+        </View>
       </View>
 
       <ModalSheet
@@ -329,6 +418,86 @@ export function SettingsScreen(): JSX.Element {
             </TouchableOpacity>
           </View>
         </View>
+      </ModalSheet>
+
+      <ModalSheet
+        scrollable
+        visible={pendingRestore !== null}
+        onClose={cancelRestore}
+        title="Confirmar restauração"
+        testID="restore-backup-modal"
+      >
+        {pendingRestore ? (
+          <View style={styles.modalBody}>
+            <View style={styles.summaryBox} testID="restore-backup-summary">
+              <Text style={styles.summaryTitle}>Resumo do backup</Text>
+              <Text style={styles.summaryLine}>
+                Arquivo: {pendingRestore.fileName}
+              </Text>
+              <Text style={styles.summaryLine}>
+                Exportado em:{" "}
+                {formatBackupDate(pendingRestore.summary.exportedAt)}
+              </Text>
+              <Text style={styles.summaryLine}>
+                Schema: v{pendingRestore.summary.schemaVersion} • Registros:{" "}
+                {pendingRestore.summary.totalRecords}
+              </Text>
+              <Text style={styles.summaryLine}>
+                Lançamentos: {pendingRestore.summary.counts.transactions} •
+                Parcelas: {pendingRestore.summary.counts.installments} •
+                Categorias: {pendingRestore.summary.counts.categories}
+              </Text>
+              <Text style={styles.summaryLine}>
+                Cartões: {pendingRestore.summary.counts.invoices} •
+                Responsáveis: {pendingRestore.summary.counts.owners} •
+                Investimentos: {pendingRestore.summary.counts.investments}
+              </Text>
+            </View>
+
+            <Text style={styles.warningText}>
+              Esta ação substituirá todos os dados atuais do aplicativo pelos
+              dados do arquivo selecionado. Uma cópia de segurança automática
+              será salva no dispositivo antes da restauração.
+            </Text>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={cancelRestore}
+                disabled={isConfirmingRestore}
+                activeOpacity={opacity.pressed}
+                accessibilityRole="button"
+                accessibilityLabel="Cancelar restauração"
+                accessibilityState={{ disabled: isConfirmingRestore }}
+                testID="cancel-restore-button"
+                style={[
+                  styles.secondaryButton,
+                  isConfirmingRestore ? styles.disabled : undefined,
+                ]}
+              >
+                <Text style={styles.secondaryButtonText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  void confirmRestore();
+                }}
+                disabled={isConfirmingRestore}
+                activeOpacity={opacity.pressed}
+                accessibilityRole="button"
+                accessibilityLabel="Confirmar restauração"
+                accessibilityState={{ disabled: isConfirmingRestore }}
+                testID="confirm-restore-button"
+                style={[
+                  styles.dangerButton,
+                  isConfirmingRestore ? styles.disabled : undefined,
+                ]}
+              >
+                <Text style={styles.dangerButtonText}>
+                  {isConfirmingRestore ? "Restaurando..." : "Restaurar agora"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
       </ModalSheet>
     </ScreenContainer>
   );
@@ -446,6 +615,64 @@ const themedStyles = createThemedStyles((colors) => ({
   errorText: {
     ...typography.meta,
     color: colors.danger,
+  },
+  successText: {
+    ...typography.meta,
+    color: colors.success,
+  },
+  backupActions: {
+    flexDirection: "row",
+    gap: spacing.s10,
+  },
+  backupButton: {
+    flex: 1,
+    minHeight: controlHeight.target,
+    borderRadius: radii.controlSm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.s12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.s6,
+  },
+  backupButtonText: {
+    ...typography.label,
+    color: colors.text,
+  },
+  summaryBox: {
+    borderRadius: radii.controlSm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    padding: spacing.s12,
+    gap: spacing.s4,
+  },
+  summaryTitle: {
+    ...typography.label,
+    color: colors.text,
+    marginBottom: spacing.s4,
+  },
+  summaryLine: {
+    ...typography.meta,
+    color: colors.textMuted,
+  },
+  warningText: {
+    ...typography.meta,
+    color: colors.danger,
+  },
+  dangerButton: {
+    flex: 1,
+    height: controlHeight.dialogButton,
+    borderRadius: radii.button,
+    backgroundColor: colors.danger,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dangerButtonText: {
+    ...typography.button,
+    color: colors.textOnPrimary,
   },
   modalBody: {
     gap: spacing.s16,

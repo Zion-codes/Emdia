@@ -7,12 +7,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import * as DocumentPicker from "expo-document-picker";
+import { File, Paths } from "expo-file-system";
+import * as LocalAuthentication from "expo-local-authentication";
+import * as Sharing from "expo-sharing";
 import * as SQLite from "expo-sqlite";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import {
   createInvoice,
   createTransaction,
+  exportDatabaseBackup,
   getSelfOwner,
   toLocalDateKey,
 } from "../../../database";
@@ -166,6 +171,92 @@ describe("SettingsScreen integration with real in-memory SQLite", () => {
       screen.getByRole("button", { name: "Revelar valores" })
     );
     await expectAmountsVisible();
+    queryClient.clear();
+  });
+
+  it("exports and restores a backup end-to-end with biometrics and SQLite refresh", async () => {
+    const owner = await getSelfOwner(db);
+    await createInvoice(db, {
+      name: "Cartão Backup",
+      dueDay: 15,
+      limitAmount: 1200,
+    });
+    await createTransaction(db, {
+      type: "EXPENSE",
+      name: "Internet",
+      amount: 99.9,
+      dueDate: toLocalDateKey(new Date()),
+      ownerId: owner!.id,
+    });
+
+    const exportedPayload = await exportDatabaseBackup(db);
+    exportedPayload.data.owners = exportedPayload.data.owners.map((item) =>
+      item.is_self === 1 ? { ...item, name: "Carlos Silva" } : item
+    );
+
+    const backupFile = new File(Paths.cache, "integration-restore.json");
+    backupFile.create({ intermediates: true, overwrite: true });
+    backupFile.write(JSON.stringify(exportedPayload));
+
+    await db.execAsync("DELETE FROM transactions; DELETE FROM invoices;");
+
+    jest
+      .spyOn(LocalAuthentication, "authenticateAsync")
+      .mockResolvedValue({ success: true });
+    jest.spyOn(Sharing, "isAvailableAsync").mockResolvedValue(true);
+    const shareSpy = jest
+      .spyOn(Sharing, "shareAsync")
+      .mockResolvedValue(undefined);
+    jest.spyOn(DocumentPicker, "getDocumentAsync").mockResolvedValue({
+      canceled: false,
+      assets: [
+        {
+          name: "integration-restore.json",
+          uri: backupFile.uri,
+          lastModified: 1,
+        },
+      ],
+    });
+
+    const { queryClient } = await renderSettingsWithRealProviders();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("settings-screen")).toBeTruthy();
+    });
+
+    await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await waitFor(() => {
+      expect(shareSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("backup-success-text")).toHaveTextContent(
+        "Backup exportado com sucesso."
+      );
+    });
+
+    await fireEvent.press(screen.getByTestId("restore-backup-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("restore-backup-modal")).toBeTruthy();
+    });
+    expect(screen.getByTestId("restore-backup-summary")).toHaveTextContent(
+      /integration-restore\.json/
+    );
+
+    await fireEvent.press(screen.getByTestId("confirm-restore-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("backup-success-text")).toHaveTextContent(
+        "Backup restaurado com sucesso."
+      );
+      expect(screen.getByTestId("profile-name")).toHaveTextContent(
+        "Carlos Silva"
+      );
+    });
+
+    const restoredOwner = await getSelfOwner(db);
+    expect(restoredOwner?.name).toBe("Carlos Silva");
+    const txRow = await db.getFirstAsync<{ name: string }>(
+      "SELECT name FROM transactions WHERE deleted_at IS NULL"
+    );
+    expect(txRow?.name).toBe("Internet");
+
     queryClient.clear();
   });
 });

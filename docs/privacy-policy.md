@@ -14,6 +14,7 @@ Todas as informações registradas no aplicativo — incluindo categorias, respo
 - Não mantemos servidores remotos para receber, processar ou armazenar seus dados financeiros.
 - Não enviamos, vendemos, alugamos ou compartilhamos qualquer dado com terceiros.
 - No Android, o backup automático em nuvem do sistema operacional é desativado (`allowBackup: false`) para evitar cópias não autorizadas dos dados financeiros locais.
+- O aplicativo oferece exportação e restauração manual de backup local em arquivo JSON; o arquivo gerado fica inteiramente sob controle do usuário, no destino que ele escolher, e ambas as operações exigem confirmação por biometria ou senha do dispositivo. Antes de restaurar um arquivo, uma cópia de segurança local temporária é criada no dispositivo.
 
 ## 2. Coleta automática, telemetria e publicidade
 
@@ -24,7 +25,7 @@ O **Em Dia** **não** utiliza:
 
 ## 3. Biometria e segurança no dispositivo
 
-O aplicativo oferece bloqueio opcional por autenticação biométrica (Face ID, Touch ID ou impressão digital) por meio da API nativa do sistema operacional (`expo-local-authentication`).
+O aplicativo oferece bloqueio opcional por autenticação biométrica (Face ID, Touch ID ou impressão digital) e exige reautenticação por biometria ou senha do dispositivo antes de exportar ou restaurar backups locais, por meio da API nativa do sistema operacional (`expo-local-authentication`).
 
 - A verificação biométrica é realizada inteiramente pelo sistema operacional (Android ou iOS).
 - O **Em Dia** **não** acessa, captura, armazena ou transmite dados biométricos.

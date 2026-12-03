@@ -12,6 +12,8 @@ export const BACKUP_APP = "emdia" as const;
 export const BACKUP_FORMAT = "emdia-backup" as const;
 export const BACKUP_VERSION = 1 as const;
 export const MAX_BACKUP_FILE_SIZE_BYTES = 20 * 1024 * 1024;
+export const MAX_BACKUP_NAME_LENGTH = 120;
+export const MAX_BACKUP_NOTES_LENGTH = 2000;
 const MIN_BACKUP_DATE_YEAR = 1970;
 const MAX_BACKUP_DATE_YEAR = 2100;
 const ISO_TIMESTAMP_REGEX =
@@ -183,6 +185,12 @@ export interface RestoreBackupOptions {
   referenceDate?: Date;
 }
 
+export type BackupPayloadMigrationStep = (
+  tables: BackupTablesV1
+) => BackupTablesV1;
+
+const BACKUP_SCHEMA_MIGRATIONS: Record<number, BackupPayloadMigrationStep> = {};
+
 const BACKUP_TABLE_NAMES: readonly (keyof BackupTablesV1)[] = [
   "categories",
   "owners",
@@ -204,9 +212,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function assertNonEmptyString(value: unknown, field: string): string {
+function assertNonEmptyString(
+  value: unknown,
+  field: string,
+  maxLength?: number
+): string {
   if (typeof value !== "string" || value.trim().length === 0) {
     validationError(`Campo obrigatório inválido: ${field}.`);
+  }
+  if (maxLength !== undefined && value.length > maxLength) {
+    validationError(
+      `Campo ${field} excede o limite máximo de ${maxLength} caracteres.`
+    );
   }
   return value;
 }
@@ -218,9 +235,18 @@ function assertString(value: unknown, field: string): string {
   return value;
 }
 
-function assertNullableString(value: unknown, field: string): string | null {
+function assertNullableString(
+  value: unknown,
+  field: string,
+  maxLength?: number
+): string | null {
   if (value !== null && typeof value !== "string") {
     validationError(`Campo texto opcional inválido: ${field}.`);
+  }
+  if (value !== null && maxLength !== undefined && value.length > maxLength) {
+    validationError(
+      `Campo ${field} excede o limite máximo de ${maxLength} caracteres.`
+    );
   }
   return value;
 }
@@ -315,7 +341,11 @@ function validateCategoryRow(
   const prefix = `categories[${index}]`;
   return {
     id: assertNonEmptyString(row.id, `${prefix}.id`),
-    name: assertNonEmptyString(row.name, `${prefix}.name`),
+    name: assertNonEmptyString(
+      row.name,
+      `${prefix}.name`,
+      MAX_BACKUP_NAME_LENGTH
+    ),
     color: assertNullableString(row.color, `${prefix}.color`),
     icon: assertNullableString(row.icon, `${prefix}.icon`),
     created_at: assertIsoTimestamp(row.created_at, `${prefix}.created_at`),
@@ -334,7 +364,11 @@ function validateOwnerRow(
   const prefix = `owners[${index}]`;
   return {
     id: assertNonEmptyString(row.id, `${prefix}.id`),
-    name: assertNonEmptyString(row.name, `${prefix}.name`),
+    name: assertNonEmptyString(
+      row.name,
+      `${prefix}.name`,
+      MAX_BACKUP_NAME_LENGTH
+    ),
     is_self: assertBinaryFlag(row.is_self, `${prefix}.is_self`),
     created_at: assertIsoTimestamp(row.created_at, `${prefix}.created_at`),
     updated_at: assertIsoTimestamp(row.updated_at, `${prefix}.updated_at`),
@@ -356,7 +390,11 @@ function validateInvoiceRow(
       : assertInteger(row.closing_day, `${prefix}.closing_day`, 1, 31);
   return {
     id: assertNonEmptyString(row.id, `${prefix}.id`),
-    name: assertNonEmptyString(row.name, `${prefix}.name`),
+    name: assertNonEmptyString(
+      row.name,
+      `${prefix}.name`,
+      MAX_BACKUP_NAME_LENGTH
+    ),
     limit_amount: assertInteger(row.limit_amount, `${prefix}.limit_amount`, 0),
     color: assertNullableString(row.color, `${prefix}.color`),
     due_day: assertInteger(row.due_day, `${prefix}.due_day`, 1, 31),
@@ -395,7 +433,11 @@ function validateInvestmentRow(
   const prefix = `investments[${index}]`;
   return {
     id: assertNonEmptyString(row.id, `${prefix}.id`),
-    name: assertNonEmptyString(row.name, `${prefix}.name`),
+    name: assertNonEmptyString(
+      row.name,
+      `${prefix}.name`,
+      MAX_BACKUP_NAME_LENGTH
+    ),
     type: assertNullableString(row.type, `${prefix}.type`),
     institution: assertNullableString(row.institution, `${prefix}.institution`),
     current_balance: assertInteger(
@@ -403,7 +445,11 @@ function validateInvestmentRow(
       `${prefix}.current_balance`,
       0
     ),
-    notes: assertNullableString(row.notes, `${prefix}.notes`),
+    notes: assertNullableString(
+      row.notes,
+      `${prefix}.notes`,
+      MAX_BACKUP_NOTES_LENGTH
+    ),
     created_at: assertIsoTimestamp(row.created_at, `${prefix}.created_at`),
     updated_at: assertIsoTimestamp(row.updated_at, `${prefix}.updated_at`),
     deleted_at: assertNullableIsoTimestamp(
@@ -459,7 +505,11 @@ function validateTransactionRow(
   }
   return {
     id: assertNonEmptyString(row.id, `${prefix}.id`),
-    name: assertNonEmptyString(row.name, `${prefix}.name`),
+    name: assertNonEmptyString(
+      row.name,
+      `${prefix}.name`,
+      MAX_BACKUP_NAME_LENGTH
+    ),
     type: row.type,
     amount: assertInteger(row.amount, `${prefix}.amount`, 1),
     category_id: assertNullableString(row.category_id, `${prefix}.category_id`),
@@ -473,7 +523,11 @@ function validateTransactionRow(
     ),
     recurrence: assertBinaryFlag(row.recurrence, `${prefix}.recurrence`),
     active: assertBinaryFlag(row.active, `${prefix}.active`),
-    notes: assertNullableString(row.notes, `${prefix}.notes`),
+    notes: assertNullableString(
+      row.notes,
+      `${prefix}.notes`,
+      MAX_BACKUP_NOTES_LENGTH
+    ),
     created_at: assertIsoTimestamp(row.created_at, `${prefix}.created_at`),
     updated_at: assertIsoTimestamp(row.updated_at, `${prefix}.updated_at`),
     deleted_at: assertNullableIsoTimestamp(
@@ -535,7 +589,11 @@ function validateInvestmentContributionRow(
       row.contributed_at,
       `${prefix}.contributed_at`
     ),
-    notes: assertNullableString(row.notes, `${prefix}.notes`),
+    notes: assertNullableString(
+      row.notes,
+      `${prefix}.notes`,
+      MAX_BACKUP_NOTES_LENGTH
+    ),
     created_at: assertIsoTimestamp(row.created_at, `${prefix}.created_at`),
     updated_at: assertIsoTimestamp(row.updated_at, `${prefix}.updated_at`),
     deleted_at: assertNullableIsoTimestamp(
@@ -801,6 +859,39 @@ export async function exportDatabaseBackup(
   };
 }
 
+export function migrateBackupPayload(
+  payload: BackupPayloadV1,
+  targetSchemaVersion: number = MIGRATIONS.length,
+  migrationSteps: Record<
+    number,
+    BackupPayloadMigrationStep
+  > = BACKUP_SCHEMA_MIGRATIONS
+): BackupPayloadV1 {
+  if (payload.schemaVersion > targetSchemaVersion) {
+    validationError(
+      `Versão de schema do backup (v${payload.schemaVersion}) é maior que a suportada (v${targetSchemaVersion}).`
+    );
+  }
+
+  let currentTables = payload.data;
+  for (
+    let nextVersion = payload.schemaVersion + 1;
+    nextVersion <= targetSchemaVersion;
+    nextVersion += 1
+  ) {
+    const step = migrationSteps[nextVersion];
+    if (step) {
+      currentTables = step(currentTables);
+    }
+  }
+
+  return {
+    ...payload,
+    schemaVersion: targetSchemaVersion,
+    data: currentTables,
+  };
+}
+
 export function parseAndValidateBackup(
   rawJson: string,
   maxSupportedSchemaVersion: number = MIGRATIONS.length
@@ -838,12 +929,12 @@ export function parseAndValidateBackup(
     validationError("Versão de arquivo de backup não suportada.");
   }
 
-  const schemaVersion = assertInteger(
-    parsed.schemaVersion,
-    "schemaVersion",
-    1,
-    maxSupportedSchemaVersion
-  );
+  const schemaVersion = assertInteger(parsed.schemaVersion, "schemaVersion", 1);
+  if (schemaVersion > maxSupportedSchemaVersion) {
+    validationError(
+      `Versão de schema do backup (v${schemaVersion}) é maior que a suportada (v${maxSupportedSchemaVersion}).`
+    );
+  }
 
   const exportedAt = assertIsoTimestamp(parsed.exportedAt, "exportedAt");
 
@@ -882,14 +973,17 @@ export function parseAndValidateBackup(
 
   validateReferentialIntegrity(tables);
 
-  return {
-    app: BACKUP_APP,
-    format: BACKUP_FORMAT,
-    backupVersion: BACKUP_VERSION,
-    schemaVersion,
-    exportedAt,
-    data: tables,
-  };
+  return migrateBackupPayload(
+    {
+      app: BACKUP_APP,
+      format: BACKUP_FORMAT,
+      backupVersion: BACKUP_VERSION,
+      schemaVersion,
+      exportedAt,
+      data: tables,
+    },
+    maxSupportedSchemaVersion
+  );
 }
 
 export async function restoreDatabaseBackup(
@@ -898,13 +992,18 @@ export async function restoreDatabaseBackup(
   options?: RestoreBackupOptions
 ): Promise<RestoreBackupResult> {
   const currentSchemaVersion = await getDatabaseVersion(db);
-  if (payload.schemaVersion !== currentSchemaVersion) {
+  if (payload.schemaVersion > currentSchemaVersion) {
     validationError(
-      `Versão de schema incompatível para restauração: esperado v${currentSchemaVersion}, recebido v${payload.schemaVersion}.`
+      `Versão de schema incompatível para restauração: backup v${payload.schemaVersion} é mais recente que a versão atual v${currentSchemaVersion}.`
     );
   }
 
-  const { data } = payload;
+  const migratedPayload =
+    payload.schemaVersion < currentSchemaVersion
+      ? migrateBackupPayload(payload, currentSchemaVersion)
+      : payload;
+
+  const { data } = migratedPayload;
   let recurrence: EnsureRecurringInstallmentsResult | null = null;
 
   await db.withExclusiveTransactionAsync(async (txn) => {
@@ -1081,7 +1180,7 @@ export async function restoreDatabaseBackup(
   });
 
   return {
-    schemaVersion: payload.schemaVersion,
+    schemaVersion: migratedPayload.schemaVersion,
     restoredCounts: buildBackupCounts(data),
     recurrence: recurrence as unknown as EnsureRecurringInstallmentsResult,
   };

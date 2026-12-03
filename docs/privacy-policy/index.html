@@ -135,6 +135,14 @@
           desativado (<code>allowBackup: false</code>) para evitar cópias não
           autorizadas dos dados financeiros locais.
         </li>
+        <li>
+          O aplicativo oferece exportação e restauração manual de backup local
+          em arquivo JSON; o arquivo gerado fica inteiramente sob controle do
+          usuário, no destino que ele escolher, e ambas as operações exigem
+          confirmação por biometria ou senha do dispositivo. Antes de restaurar
+          um arquivo, uma cópia de segurança local temporária é criada no
+          dispositivo.
+        </li>
       </ul>
 
       <h2>2. Coleta automática, telemetria e publicidade</h2>
@@ -148,8 +156,9 @@
       <h2>3. Biometria e segurança no dispositivo</h2>
       <p>
         O aplicativo oferece bloqueio opcional por autenticação biométrica (Face
-        ID, Touch ID ou impressão digital) por meio da API nativa do sistema
-        operacional.
+        ID, Touch ID ou impressão digital) e exige reautenticação por biometria
+        ou senha do dispositivo antes de exportar ou restaurar backups locais,
+        por meio da API nativa do sistema operacional.
       </p>
       <ul>
         <li>

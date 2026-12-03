@@ -193,6 +193,16 @@ describe("InvoicesScreen", () => {
     });
   });
 
+  it("opens the card form when asked by another screen", async () => {
+    mockListInvoices.mockResolvedValue([]);
+    const onCreateHandled = jest.fn();
+    await renderWithQuery(
+      <InvoicesScreen creating onCreateHandled={onCreateHandled} />
+    );
+    expect(await screen.findByTestId("invoice-name-input")).toBeTruthy();
+    expect(onCreateHandled).toHaveBeenCalled();
+  });
+
   it("renders cards, switches selection, handles summary error, over-limit, and payments", async () => {
     const inv1 = createMockInvoice({ id: "inv-1", name: "Nubank" });
     const inv2 = createMockInvoice({

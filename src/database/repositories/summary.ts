@@ -403,3 +403,31 @@ export function listSummaryMonths(
     ownerId ?? null
   );
 }
+
+export interface FirstUseProgress {
+  hasCategory: boolean;
+  hasTransaction: boolean;
+  hasInvoice: boolean;
+}
+
+/** Progresso global (qualquer mês, sem filtros) usado no estado de primeiro uso. */
+export async function getFirstUseProgress(
+  db: SQLite.SQLiteDatabase
+): Promise<FirstUseProgress> {
+  const row = await db.getFirstAsync<{
+    categories: number;
+    transactions: number;
+    invoices: number;
+  }>(
+    `SELECT
+       EXISTS (SELECT 1 FROM categories WHERE deleted_at IS NULL) AS categories,
+       EXISTS (SELECT 1 FROM transactions WHERE deleted_at IS NULL) AS transactions,
+       EXISTS (SELECT 1 FROM invoices WHERE deleted_at IS NULL) AS invoices`
+  );
+
+  return {
+    hasCategory: row?.categories === 1,
+    hasTransaction: row?.transactions === 1,
+    hasInvoice: row?.invoices === 1,
+  };
+}

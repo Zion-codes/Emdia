@@ -110,11 +110,14 @@ export default function MainTabs({
           />
         )}
       </Tab.Screen>
-      <Tab.Screen
-        name="Categories"
-        component={CategoriesScreen}
-        options={{ title: "Categorias" }}
-      />
+      <Tab.Screen name="Categories" options={{ title: "Categorias" }}>
+        {({ route, navigation }) => (
+          <CategoriesScreen
+            creating={route.params?.create}
+            onCreateHandled={() => navigation.setParams({ create: false })}
+          />
+        )}
+      </Tab.Screen>
       <Tab.Screen
         name="Transactions"
         options={({ navigation }) => ({
@@ -149,13 +152,19 @@ export default function MainTabs({
       />
       <Tab.Screen
         name="Invoices"
-        component={InvoicesScreen}
         options={{
           title: "Faturas",
           tabBarItemStyle: { display: "none" },
           tabBarButton: () => null,
         }}
-      />
+      >
+        {({ route, navigation }) => (
+          <InvoicesScreen
+            creating={route.params?.create}
+            onCreateHandled={() => navigation.setParams({ create: false })}
+          />
+        )}
+      </Tab.Screen>
       <Tab.Screen
         name="Recurrences"
         component={RecurrencesScreen}

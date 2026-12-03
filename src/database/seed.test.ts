@@ -34,7 +34,8 @@ describe("seedDatabase", () => {
     expect(id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
     );
-    expect(name).toBe(DEFAULT_SELF_OWNER_NAME);
+    expect(name).toBe("Você");
+    expect(DEFAULT_SELF_OWNER_NAME).toBe("Você");
     expect(createdAt).toBe("2026-06-01T10:00:00.000Z");
     expect(updatedAt).toBe("2026-06-01T10:00:00.000Z");
   });

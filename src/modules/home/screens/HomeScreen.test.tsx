@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -8,6 +9,7 @@ import {
 import { type SQLiteDatabase } from "expo-sqlite";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import {
+  createInvoice,
   createOwner,
   createCategory,
   createTransaction,
@@ -25,8 +27,9 @@ jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
+let mockProfileName = "Ana Paula";
 jest.mock("../../../state/profile", () => ({
-  useProfile: () => ({ profile: { name: "Ana Paula" } }),
+  useProfile: () => ({ profile: { name: mockProfileName } }),
 }));
 jest.mock("../../../state/database", () => ({ useDatabase: jest.fn() }));
 jest.mock("../../../theme/breakpoints", () => ({ useIsWide: jest.fn() }));
@@ -44,6 +47,7 @@ describe("HomeScreen", () => {
     jest.mocked(useIsWide).mockReturnValue(false);
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     mockNavigate.mockClear();
+    mockProfileName = "Ana Paula";
   });
   afterEach(async () => {
     client.clear();
@@ -62,6 +66,13 @@ describe("HomeScreen", () => {
     expect(homeMonthLabel("2025-11")).toBe("novembro de 2025");
   });
   it("loads, retries a failed database read and opens manual entry", async () => {
+    await createTransaction(db, {
+      ownerId,
+      name: "Salário",
+      amount: 100,
+      type: "INCOME",
+      dueDate: "2026-11-01",
+    });
     jest
       .spyOn(db, "getFirstAsync")
       .mockRejectedValueOnce(new Error("read failed"));
@@ -242,5 +253,111 @@ describe("HomeScreen", () => {
         /300,00/
       )
     );
+  });
+  describe("primeiro uso", () => {
+    const stepLabel = (id: string) =>
+      screen.getByTestId(`home-first-use-${id}`).props.accessibilityLabel;
+
+    it("shows the checklist instead of success messages when there are no transactions", async () => {
+      await open();
+      expect(await screen.findByTestId("home-first-use")).toBeTruthy();
+      expect(screen.getByText("Comece por aqui")).toBeTruthy();
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "Vamos organizar suas contas"
+      );
+      expect(screen.queryByText(/você está em dia/)).toBeNull();
+      expect(screen.queryByText("Tudo pago")).toBeNull();
+      expect(screen.queryByTestId("home-to-pay-amount")).toBeNull();
+      expect(screen.queryByTestId("home-cash-flow")).toBeNull();
+      expect(stepLabel("name")).toBe("Defina seu nome, concluído");
+      expect(stepLabel("category")).toBe("Crie sua primeira categoria");
+      expect(stepLabel("transaction")).toBe("Registre seu primeiro lançamento");
+      expect(stepLabel("card")).toBe("Adicione um cartão, opcional");
+      expect(screen.getByText("Opcional")).toBeTruthy();
+    });
+
+    it("sends each step to the existing flow", async () => {
+      await open();
+      await screen.findByTestId("home-first-use");
+      await fireEvent(
+        screen.getByTestId("home-first-use-name"),
+        "responderGrant",
+        { persist: () => {}, nativeEvent: { touches: [], changedTouches: [] } }
+      );
+      await fireEvent.press(screen.getByTestId("home-first-use-name"));
+      expect(mockNavigate).toHaveBeenLastCalledWith("Settings");
+      await fireEvent.press(screen.getByTestId("home-first-use-category"));
+      expect(mockNavigate).toHaveBeenLastCalledWith("Categories", {
+        create: true,
+      });
+      await fireEvent.press(screen.getByTestId("home-first-use-transaction"));
+      expect(mockNavigate).toHaveBeenLastCalledWith("Transactions", {
+        create: true,
+      });
+      await fireEvent.press(screen.getByTestId("home-first-use-card"));
+      expect(mockNavigate).toHaveBeenLastCalledWith("Invoices", {
+        create: true,
+      });
+    });
+
+    it("marks steps as the data appears and hides the card after the first transaction", async () => {
+      mockProfileName = "Você";
+      await createCategory(db, { name: "Mercado" });
+      await createInvoice(db, { name: "Nubank", dueDay: 10 });
+      await open();
+      await screen.findByTestId("home-first-use");
+      expect(stepLabel("name")).toBe("Defina seu nome");
+      expect(stepLabel("category")).toBe(
+        "Crie sua primeira categoria, concluído"
+      );
+      expect(stepLabel("transaction")).toBe("Registre seu primeiro lançamento");
+      expect(stepLabel("card")).toBe("Adicione um cartão, opcional, concluído");
+      await createTransaction(db, {
+        ownerId,
+        name: "Aluguel",
+        amount: 50,
+        type: "EXPENSE",
+        dueDate: "2025-01-05",
+      });
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await waitFor(() =>
+        expect(screen.queryByTestId("home-first-use")).toBeNull()
+      );
+      expect(screen.getByTestId("home-cash-flow")).toBeTruthy();
+    });
+
+    it("keeps the checklist hidden for a transaction in a month other than the current one", async () => {
+      await createTransaction(db, {
+        ownerId,
+        name: "Antiga",
+        amount: 10,
+        type: "INCOME",
+        dueDate: "2024-02-01",
+      });
+      await open();
+      expect(await screen.findByTestId("home-cash-flow")).toBeTruthy();
+      expect(screen.queryByTestId("home-first-use")).toBeNull();
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "Nenhum lançamento neste mês"
+      );
+      expect(screen.queryByText("Tudo pago")).toBeNull();
+    });
+  });
+
+  describe("saudação", () => {
+    it("omits the name when it is the default Você", async () => {
+      mockProfileName = "Você";
+      await open();
+      await screen.findByTestId("home-summary");
+      expect(screen.getByTestId("home-greeting")).toHaveTextContent(/^Olá$/);
+    });
+
+    it("greets a custom name by its first word", async () => {
+      await open();
+      await screen.findByTestId("home-summary");
+      expect(screen.getByTestId("home-greeting")).toHaveTextContent("Olá, Ana");
+    });
   });
 });

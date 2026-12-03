@@ -6,6 +6,9 @@ import {
   within,
 } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
+import * as SQLite from "expo-sqlite";
+import { closeDatabase } from "./src/database";
+import { createTestDatabase } from "./tests/helpers/inMemorySqlite";
 import App from "./App";
 import { palettes } from "./src/theme/colors";
 import { Icon } from "./src/shared/components/Icon";
@@ -64,6 +67,24 @@ describe("App", () => {
     expect(await screen.findByText("Novo responsável")).toBeTruthy();
 
     spy.mockRestore();
+  });
+
+  it("guides a first-time user from Início to creating a category and a card", async () => {
+    await closeDatabase();
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(await createTestDatabase());
+    await render(<App />);
+    expect(await screen.findByTestId("home-first-use")).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("home-first-use-category"));
+    expect(await screen.findByLabelText("Nome da categoria")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+
+    await fireEvent.press(screen.getAllByText("Início")[0]);
+    await fireEvent.press(await screen.findByTestId("home-first-use-card"));
+    expect(await screen.findByTestId("invoice-name-input")).toBeTruthy();
+    await closeDatabase();
   });
 
   it.each(["light", "dark"] as const)(

@@ -18,10 +18,10 @@ describe("001_initial_schema integration", () => {
 
   it("creates all 10 tables, enforces constraints and partial unique indexes, and seeds idempotently", async () => {
     const version = await runMigrations(db);
-    expect(version).toBe(2);
-    expect(await getDatabaseVersion(db)).toBe(2);
+    expect(version).toBe(3);
+    expect(await getDatabaseVersion(db)).toBe(3);
 
-    expect(await runMigrations(db)).toBe(2);
+    expect(await runMigrations(db)).toBe(3);
 
     const tables = await db.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -46,7 +46,7 @@ describe("001_initial_schema integration", () => {
       "SELECT id, name FROM owners WHERE is_self = 1 AND deleted_at IS NULL"
     );
     expect(selfOwners).toHaveLength(1);
-    expect(selfOwners[0]?.name).toBe("EU");
+    expect(selfOwners[0]?.name).toBe("Você");
 
     await expect(
       db.runAsync(

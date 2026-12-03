@@ -289,7 +289,7 @@ export async function deleteOwner(
     if (existing.is_self === 1) {
       throw new DatabaseError(
         "FORBIDDEN",
-        'Não é possível excluir o responsável padrão "EU".'
+        'Não é possível excluir o responsável padrão "Você".'
       );
     }
 

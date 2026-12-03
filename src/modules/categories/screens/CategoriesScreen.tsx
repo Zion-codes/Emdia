@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, TextInput, View } from "react-native";
 import { DatabaseError } from "../../../database/errors";
 import {
@@ -34,7 +34,13 @@ type Dialog =
   | { kind: "edit"; category: Category; month: string; monthLabel: string }
   | { kind: "delete"; category: Category };
 
-export function CategoriesScreen() {
+export function CategoriesScreen({
+  creating = false,
+  onCreateHandled,
+}: {
+  creating?: boolean;
+  onCreateHandled?: () => void;
+}) {
   const styles = useThemedStyles(categoryStyles);
   const db = useDatabase();
   const client = useQueryClient();
@@ -93,6 +99,20 @@ export function CategoriesScreen() {
     );
     setDialog(action);
   }
+
+  // Pedido de "nova categoria" vindo de outra tela: abre o formulário uma vez.
+  const [creatingSeen, setCreatingSeen] = useState(false);
+  if (creating !== creatingSeen) {
+    setCreatingSeen(creating);
+    if (creating) {
+      setName("");
+      setAmount("");
+      setDialog({ kind: "create" });
+    }
+  }
+  useEffect(() => {
+    if (creating) onCreateHandled?.();
+  }, [creating, onCreateHandled]);
 
   function close() {
     if (!submitting.current) setDialog(null);
@@ -154,6 +174,15 @@ export function CategoriesScreen() {
             resizeMode="contain"
           />
           <Text style={styles.meta}>Nenhuma categoria cadastrada.</Text>
+          <Text style={styles.meta}>
+            Categorias agrupam seus lançamentos e permitem definir um orçamento
+            mensal.
+          </Text>
+          <CatalogAction
+            label="Criar categoria"
+            primary
+            onPress={() => open({ kind: "create" })}
+          />
         </View>
       )}
       {categories.data?.map((category) => (

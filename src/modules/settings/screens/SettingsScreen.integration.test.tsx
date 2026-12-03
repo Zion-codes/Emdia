@@ -99,7 +99,7 @@ describe("SettingsScreen integration with real in-memory SQLite", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("settings-screen")).toBeTruthy();
-      expect(screen.getByTestId("profile-name")).toHaveTextContent("EU");
+      expect(screen.getByTestId("profile-name")).toHaveTextContent("Você");
     });
 
     await fireEvent.press(screen.getByTestId("edit-profile-button"));

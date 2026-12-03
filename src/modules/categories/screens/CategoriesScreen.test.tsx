@@ -209,3 +209,46 @@ it("persists a category and its budget across SQLite connections and requires co
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("explains the empty state and opens creation from the Criar categoria button", async () => {
+  const db = await createTestDatabase();
+  try {
+    jest.mocked(useDatabase).mockReturnValue(db);
+    await openScreen();
+    expect(
+      await screen.findByText("Nenhuma categoria cadastrada.")
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Categorias agrupam seus lançamentos/)
+    ).toBeTruthy();
+    await press("Criar categoria");
+    expect(screen.getByLabelText("Nome da categoria")).toBeTruthy();
+  } finally {
+    await db.closeAsync();
+  }
+});
+
+it("opens creation once when asked by another screen", async () => {
+  const db = await createTestDatabase();
+  try {
+    jest.mocked(useDatabase).mockReturnValue(db);
+    const onCreateHandled = jest.fn();
+    const client = new QueryClient();
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <CategoriesScreen creating onCreateHandled={onCreateHandled} />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByLabelText("Nome da categoria")).toBeTruthy();
+    expect(onCreateHandled).toHaveBeenCalled();
+    await view.rerender(
+      <QueryClientProvider client={client}>
+        <CategoriesScreen creating={false} onCreateHandled={onCreateHandled} />
+      </QueryClientProvider>
+    );
+    await press("Cancelar");
+    expect(screen.queryByLabelText("Nome da categoria")).toBeNull();
+  } finally {
+    await db.closeAsync();
+  }
+});

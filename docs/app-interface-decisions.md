@@ -118,3 +118,21 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
   - `HomeScreen`: o headline do mês corrente soma `overdueCount + previousMonthsOverdueCount`; nos meses não correntes, o texto delimita o atraso ou a ausência dele ao próprio mês (`"Nenhuma conta atrasada em {mês}"`, `"1 conta atrasada em {mês}"`, `"N contas atrasadas em {mês}"`), evitando o `"você está em dia"` global.
   - `HomeBills`: continua exclusivamente mensal e exibe ícone neutro no estado vazio quando `previousMonthsOverdueCount > 0`.
   - Gráficos (`HomeExpenses`), orçamentos (`HomeBudgets`) e lista `bills` permanecem estritamente mensais.
+
+## ZIO-41: Meta mensal global condicionada aos filtros da Início
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+`HomeGoal` (`src/modules/home/components/HomeGoalBudgets.tsx`) compara `summary.goalAmount` (meta global do mês) com `summary.totals.expenseTotal`, que é filtrado por categoria e por responsável. `HomeScreen.tsx` ocultava `HomeGoal` quando `categoryId !== null` sem explicar o motivo e continuava exibindo o cartão quando apenas o filtro de responsável (ZIO-35) estava ativo, comparando a meta global da casa com os gastos de um único responsável.
+
+### Decisão
+
+- **Meta mensal estritamente global:** `HomeGoal` só é exibido no bloco `primary` de `HomeScreen.tsx` quando nenhum filtro que reduza o total mensal está ativo (`categoria = Todas` **e** `responsável = Todos`).
+- **Aviso explícito quando filtrada:** com qualquer filtro de categoria ativo (inclusive `"Sem categoria"`) ou com responsável diferente de `Todos` (ou ambos), `HomeScreen.tsx` substitui `HomeGoal` por um aviso informativo (`testID="home-goal-filter-notice"`, `accessible`, `accessibilityRole="text"`), sem ação interativa, sem valor financeiro e sem anúncio de alerta, inclusive quando não há meta definida ou quando o recorte filtrado não tem despesas:
+  - Apenas categoria: `"Meta de gastos oculta enquanto o filtro de categoria está ativo. Selecione Todas para acompanhar a meta mensal."`
+  - Apenas responsável: `"Meta de gastos oculta enquanto o filtro de responsável está ativo. Selecione Todos para acompanhar a meta mensal."`
+  - Ambos: `"Meta de gastos oculta enquanto há filtros ativos. Selecione Todas as categorias e Todos os responsáveis para acompanhar a meta mensal."`
+- **Cálculo preservado:** o cálculo da meta e dos gastos continua inalterado por competência/vencimento (`due_date`), incluindo recorrências projetadas (`totals.expenseTotal`, sem usar `paidExpenseTotal`). `HomeGoalBudgets`, `HomeBudgets` (orçamentos por categoria), `MonthlySummary`, consultas, cache, schema e backup não mudam.

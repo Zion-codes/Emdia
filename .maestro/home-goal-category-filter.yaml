@@ -1,0 +1,99 @@
+# Cria categoria, despesa e meta mensal, filtra por categoria para validar o aviso e remove o filtro para confirmar o retorno da meta.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+
+# Categoria
+- tapOn:
+    id: "tab-categories"
+- tapOn: "Nova categoria"
+- inputText: "Mercado E2E"
+- hideKeyboard
+- tapOn: "Salvar"
+- assertVisible: "Mercado E2E"
+
+# Despesa na categoria
+- tapOn:
+    id: "action-menu-button"
+- tapOn:
+    id: "action-menu-create"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Compra E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-type-expense"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "5000"
+- hideKeyboard
+- assertVisible:
+    id: "tx-form-amount-input-preview"
+    text: "Valor: R\\$.*50,00"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-category"
+- tapOn: "Mercado E2E"
+- tapOn:
+    id: "tx-form-save-button"
+
+# Meta mensal na Início
+- tapOn:
+    id: "tab-home"
+- scrollUntilVisible:
+    element:
+      id: "home-goal-card"
+    direction: DOWN
+- tapOn:
+    id: "home-goal-card"
+- tapOn:
+    id: "home-goal-input"
+- inputText: "20000"
+- hideKeyboard
+- assertVisible:
+    id: "home-goal-input-preview"
+    text: "Valor: R\\$.*200,00"
+- tapOn: "Salvar meta"
+- assertVisible:
+    id: "home-goal-progress"
+    text: "R\\$.*50,00 de R\\$.*200,00 · restam R\\$.*150,00"
+
+# Filtra por categoria e verifica o aviso
+- scrollUntilVisible:
+    element: "Categoria: Todas"
+    direction: UP
+- tapOn: "Categoria: Todas"
+- tapOn: "Mercado E2E"
+- scrollUntilVisible:
+    element:
+      id: "home-goal-filter-notice"
+    direction: DOWN
+- assertNotVisible:
+    id: "home-goal-card"
+- assertVisible:
+    id: "home-goal-filter-notice"
+    text: "Meta de gastos oculta enquanto o filtro de categoria está ativo. Selecione Todas para acompanhar a meta mensal."
+
+# Remove o filtro e confere que a meta volta
+- scrollUntilVisible:
+    element: "Categoria: Mercado E2E"
+    direction: UP
+- tapOn: "Categoria: Mercado E2E"
+- tapOn: "Todas"
+- scrollUntilVisible:
+    element:
+      id: "home-goal-card"
+    direction: DOWN
+- assertNotVisible:
+    id: "home-goal-filter-notice"
+- assertVisible:
+    id: "home-goal-progress"
+    text: "R\\$.*50,00 de R\\$.*200,00 · restam R\\$.*150,00"

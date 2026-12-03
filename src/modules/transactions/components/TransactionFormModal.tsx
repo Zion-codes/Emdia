@@ -180,12 +180,22 @@ function TransactionFormContent({
   const isProjectedEntry = editingItem?.isProjected === true;
   const valuesLocked = isPaidSingle || isSplitEntry || isProjectedEntry;
   const installmentsLocked = valuesLocked || editingItem?.recurrence === true;
+  // Lançamentos antigos (sem data da compra) só usam o ciclo ao trocar de
+  // cartão; nos demais casos a data é o vencimento.
+  const isCardCycleInvoice = (id: string | null): boolean => {
+    const invoice = invoices.find((item) => item.id === id);
+    return (
+      invoice !== undefined &&
+      isValidCardDay(invoice.closingDay) &&
+      !recurrence &&
+      editingItem?.recurrence !== true &&
+      (editingItem === null ||
+        purchaseDateKey !== null ||
+        id !== editingItem.invoiceId)
+    );
+  };
   const selectedInvoice = invoices.find((item) => item.id === invoiceId);
-  const usesCardCycle =
-    selectedInvoice !== undefined &&
-    isValidCardDay(selectedInvoice.closingDay) &&
-    !recurrence &&
-    editingItem?.recurrence !== true;
+  const usesCardCycle = isCardCycleInvoice(invoiceId);
   const dateFieldLabel = usesCardCycle
     ? "Data da compra"
     : "Primeiro vencimento";
@@ -197,12 +207,21 @@ function TransactionFormContent({
     if (!isValidCardDay(selectedInvoice.closingDay)) {
       return "Este cartão não tem dia de fechamento: a data informada é o vencimento da 1ª parcela.";
     }
+    if (!usesCardCycle) {
+      return "Lançamento criado antes do uso do fechamento: a data informada é o vencimento da 1ª parcela em aberto.";
+    }
     const purchaseKey = toLocalDateKey(dueDate);
-    const firstDueKey = computeCardFirstDueDate({
-      purchaseDate: purchaseKey,
-      closingDay: selectedInvoice.closingDay,
-      dueDay: selectedInvoice.dueDay,
-    });
+    let firstDueKey: string;
+    try {
+      firstDueKey = computeCardFirstDueDate({
+        purchaseDate: purchaseKey,
+        closingDay: selectedInvoice.closingDay,
+        dueDay: selectedInvoice.dueDay,
+      });
+    } catch {
+      // Datas no limite do calendário (ano 9999) não têm fatura calculável.
+      return "Não foi possível calcular a fatura para esta data.";
+    }
     const dueLabel =
       firstDueKey.slice(0, 4) === purchaseKey.slice(0, 4)
         ? `${firstDueKey.slice(8, 10)}/${firstDueKey.slice(5, 7)}`
@@ -282,12 +301,7 @@ function TransactionFormContent({
   };
 
   const handleInvoiceChange = (id: string): void => {
-    const nextInvoice = invoices.find((item) => item.id === id);
-    const nextUsesCardCycle =
-      nextInvoice !== undefined &&
-      isValidCardDay(nextInvoice.closingDay) &&
-      !recurrence &&
-      editingItem?.recurrence !== true;
+    const nextUsesCardCycle = isCardCycleInvoice(id || null);
     if (purchaseDateKey !== null && nextUsesCardCycle !== usesCardCycle) {
       // Ao mudar entre "data da compra" e "vencimento", a data exibida volta
       // para a que corresponde ao novo modo.
@@ -745,7 +759,7 @@ function TransactionFormContent({
             {invoices.length > 0 && (
               <View testID="tx-form-invoice-section">
                 <TransactionSelect
-                  label="Fatura (opcional)"
+                  label="Cartão (opcional)"
                   testID="tx-form-invoice"
                   value={invoiceId ?? ""}
                   options={[{ id: "", name: "Sem fatura" }, ...invoices]}
@@ -761,7 +775,11 @@ function TransactionFormContent({
               testID="tx-form-due-date"
             />
             {dateHelperText !== null ? (
-              <Text style={styles.helperText} testID="tx-form-due-date-helper">
+              <Text
+                style={styles.helperText}
+                accessibilityLiveRegion="polite"
+                testID="tx-form-due-date-helper"
+              >
                 {dateHelperText}
               </Text>
             ) : null}

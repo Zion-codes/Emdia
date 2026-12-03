@@ -1045,12 +1045,18 @@ export async function updateTransaction(
       ) ?? installmentRows[0];
     const isRecurring = existing.recurrence === 1;
     const isSplit = existing.group_id !== null;
+    const invoiceChanged =
+      input.invoiceId !== undefined && input.invoiceId !== existing.invoice_id;
     // Em cartão com dia de fechamento (não recorrente), a data do formulário é
     // a data da compra; senão, é o vencimento da primeira parcela em aberto.
-    const nextCycle =
+    // Lançamentos antigos (sem data da compra) só passam a usar o ciclo ao
+    // serem movidos para outro cartão com fechamento.
+    const cycle =
       isRecurring || nextRecurrence
         ? null
         : await resolveInvoiceCycle(txn, nextInvoiceId);
+    const nextCycle =
+      existing.purchase_date !== null || invoiceChanged ? cycle : null;
     const formDate =
       nextCycle !== null && existing.purchase_date !== null
         ? existing.purchase_date
@@ -1060,11 +1066,7 @@ export async function updateTransaction(
     const parsedDate =
       input.dueDate === undefined ? null : normalizeDateKey(input.dueDate);
     const movedToCycleInvoice =
-      !isRecurring &&
-      !isSplit &&
-      nextCycle !== null &&
-      input.invoiceId !== undefined &&
-      input.invoiceId !== existing.invoice_id;
+      !isRecurring && !isSplit && nextCycle !== null && invoiceChanged;
     let requestedDate =
       !isRecurring && parsedDate === formDate ? null : parsedDate;
     if (movedToCycleInvoice && requestedDate === null) {
@@ -1136,11 +1138,7 @@ export async function updateTransaction(
         "Escolha o escopo da alteração recorrente."
       );
     }
-    if (
-      paidRows.length > 0 &&
-      input.invoiceId !== undefined &&
-      input.invoiceId !== existing.invoice_id
-    ) {
+    if (paidRows.length > 0 && invoiceChanged) {
       throw new DatabaseError(
         "CONFLICT",
         "A fatura de parcelas pagas não pode ser alterada."

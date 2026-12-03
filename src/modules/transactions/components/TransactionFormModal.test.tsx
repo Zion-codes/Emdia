@@ -830,6 +830,13 @@ describe("TransactionFormModal", () => {
         closingDay: null,
         dueDay: 12,
       },
+      {
+        ...invoices[0],
+        id: "card-cycle-2",
+        name: "Fecha 10",
+        closingDay: 10,
+        dueDay: 17,
+      },
     ];
 
     async function renderCreate(): Promise<void> {
@@ -884,6 +891,17 @@ describe("TransactionFormModal", () => {
       await pickDate(new Date(2026, 10, 20));
       expect(
         screen.getByText("1ª parcela na fatura que vence em 05/12")
+      ).toBeTruthy();
+    });
+
+    it("não quebra quando a fatura da data escolhida não é calculável", async () => {
+      await renderCreate();
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+      await pickDate(new Date(9999, 11, 30));
+
+      expect(
+        screen.getByText("Não foi possível calcular a fatura para esta data.")
       ).toBeTruthy();
     });
 
@@ -1016,6 +1034,42 @@ describe("TransactionFormModal", () => {
       await fireEvent.press(screen.getByTestId("tx-form-save-button"));
       await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
       expect(mockUpdateTransaction.mock.calls[0][2].dueDate).toBeUndefined();
+    });
+
+    it("lançamento antigo no cartão mantém a data como vencimento até trocar de cartão", async () => {
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={createEditingItem({
+            recurrence: false,
+            invoiceId: "card-cycle",
+            invoiceName: "Fecha 25",
+            dueDate: "2027-01-05",
+            purchaseDate: null,
+          })}
+          categories={categories}
+          owners={owners}
+          invoices={cardInvoices}
+        />
+      );
+      await waitFor(() => expect(mockGetTransactionById).toHaveBeenCalled());
+
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Lançamento criado antes do uso do fechamento: a data informada é o vencimento da 1ª parcela em aberto."
+        )
+      ).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle-2"));
+      expect(screen.getByText("Data da compra")).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("tx-form-invoice"));
+      await fireEvent.press(screen.getByTestId("tx-form-invoice-card-cycle"));
+      expect(screen.getByText("Primeiro vencimento")).toBeTruthy();
     });
   });
 });

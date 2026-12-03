@@ -299,7 +299,7 @@ describe("transactions repository: card closing day", () => {
       ]);
     });
 
-    it("lançamento antigo sem data da compra só vira compra quando a data é alterada", async () => {
+    it("lançamento antigo sem data da compra continua usando a data como vencimento", async () => {
       const created = await create("2026-11-28", { installmentsCount: 2 });
       await db.runAsync(
         "UPDATE transactions SET purchase_date = NULL WHERE id = ?",
@@ -314,16 +314,15 @@ describe("transactions repository: card closing day", () => {
         "2027-01-05",
         "2027-02-05",
       ]);
-      expect(await purchaseDateOf(created.id)).toBeNull();
 
       const changed = await updateTransaction(db, created.id, {
-        dueDate: "2026-11-20",
+        dueDate: "2027-03-10",
       });
       expect(changed.installments.map((i) => i.dueDate)).toEqual([
-        "2026-12-05",
-        "2027-01-05",
+        "2027-03-10",
+        "2027-04-10",
       ]);
-      expect(await purchaseDateOf(created.id)).toBe("2026-11-20");
+      expect(await purchaseDateOf(created.id)).toBeNull();
     });
 
     it("trocar para um cartão com fechamento trata a data exibida como data da compra", async () => {

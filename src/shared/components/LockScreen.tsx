@@ -1,5 +1,5 @@
 import { type JSX } from "react";
-import { Modal, TouchableOpacity, View } from "react-native";
+import { Alert, Modal, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAppLock } from "../../state/appLock";
 import { layout } from "../../theme/layout";
@@ -15,12 +15,43 @@ import { createThemedStyles, useColors, useThemedStyles } from "../theme";
 import { Icon } from "./Icon";
 import { Text } from "./Text";
 
+const lockIssueMessages = {
+  biometrics_unavailable:
+    "A biometria ou o bloqueio de tela do aparelho foi removido. Configure novamente nas configurações do aparelho e toque em Tentar novamente.",
+  preference_unreadable: "Não foi possível verificar o bloqueio.",
+} as const;
+
 export function LockScreen(): JSX.Element {
-  const { isLocked, isAuthenticating, errorMessage, unlock } = useAppLock();
+  const {
+    isLocked,
+    isAuthenticating,
+    errorMessage,
+    lockIssue,
+    unlock,
+    retry,
+    disableWithoutAuthentication,
+  } = useAppLock();
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
 
   useAndroidBackHandler((): boolean => true, isLocked);
+
+  const confirmDisable = (): void => {
+    Alert.alert(
+      "Desativar bloqueio?",
+      "Sem biometria nem senha no aparelho, o Em Dia ficará visível para quem estiver com ele. Desativar o bloqueio?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Desativar bloqueio",
+          style: "destructive",
+          onPress: () => {
+            void disableWithoutAuthentication();
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <Modal
@@ -39,6 +70,15 @@ export function LockScreen(): JSX.Element {
           <Text style={styles.subtitle}>
             Confirme sua biometria ou senha do dispositivo para continuar.
           </Text>
+          {lockIssue ? (
+            <Text
+              style={styles.errorText}
+              accessibilityLiveRegion="polite"
+              testID="lock-screen-issue"
+            >
+              {lockIssueMessages[lockIssue]}
+            </Text>
+          ) : null}
           {errorMessage ? (
             <Text style={styles.errorText} testID="lock-screen-error">
               {errorMessage}
@@ -46,11 +86,12 @@ export function LockScreen(): JSX.Element {
           ) : null}
           <TouchableOpacity
             onPress={() => {
-              void unlock();
+              void (lockIssue ? retry() : unlock());
             }}
             disabled={isAuthenticating}
             activeOpacity={opacity.pressed}
             accessibilityRole="button"
+            accessibilityState={{ disabled: isAuthenticating }}
             testID="lock-screen-unlock-button"
             style={[
               styles.button,
@@ -58,9 +99,29 @@ export function LockScreen(): JSX.Element {
             ]}
           >
             <Text style={styles.buttonText}>
-              {isAuthenticating ? "Validando..." : "Desbloquear"}
+              {isAuthenticating
+                ? "Validando..."
+                : lockIssue
+                  ? "Tentar novamente"
+                  : "Desbloquear"}
             </Text>
           </TouchableOpacity>
+          {lockIssue === "biometrics_unavailable" ? (
+            <TouchableOpacity
+              onPress={confirmDisable}
+              disabled={isAuthenticating}
+              activeOpacity={opacity.pressed}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isAuthenticating }}
+              testID="lock-screen-disable-button"
+              style={[
+                styles.secondaryButton,
+                isAuthenticating ? styles.disabled : undefined,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Desativar bloqueio</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </SafeAreaView>
     </Modal>
@@ -122,6 +183,19 @@ const themedStyles = createThemedStyles((colors) => ({
   buttonText: {
     ...typography.button,
     color: colors.textOnPrimary,
+  },
+  secondaryButton: {
+    width: "100%",
+    height: controlHeight.button,
+    borderRadius: radii.button,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryButtonText: {
+    ...typography.button,
+    color: colors.danger,
   },
   disabled: {
     opacity: opacity.disabled,

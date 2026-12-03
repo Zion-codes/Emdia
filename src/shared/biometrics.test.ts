@@ -2,6 +2,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import {
   authenticateWithBiometrics,
   checkBiometricAvailability,
+  hasDeviceAuthentication,
 } from "./biometrics";
 
 const mockHasHardware = jest.mocked(LocalAuthentication.hasHardwareAsync);
@@ -106,5 +107,18 @@ describe("biometrics", () => {
     await expect(authenticateWithBiometrics("Desbloquear")).resolves.toBe(
       "error"
     );
+  });
+
+  it("detects whether any device credential is enrolled, failing safe on errors", async () => {
+    const mockLevel = jest.mocked(LocalAuthentication.getEnrolledLevelAsync);
+
+    mockLevel.mockResolvedValueOnce(LocalAuthentication.SecurityLevel.SECRET);
+    await expect(hasDeviceAuthentication()).resolves.toBe(true);
+
+    mockLevel.mockResolvedValueOnce(LocalAuthentication.SecurityLevel.NONE);
+    await expect(hasDeviceAuthentication()).resolves.toBe(false);
+
+    mockLevel.mockRejectedValueOnce(new Error("native"));
+    await expect(hasDeviceAuthentication()).resolves.toBe(true);
   });
 });

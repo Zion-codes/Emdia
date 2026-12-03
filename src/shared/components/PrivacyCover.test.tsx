@@ -20,6 +20,9 @@ function mockState(isObscured: boolean, isLocked: boolean): void {
     enable: jest.fn(),
     disable: jest.fn(),
     unlock: jest.fn(),
+    lockIssue: null,
+    retry: jest.fn(),
+    disableWithoutAuthentication: jest.fn(),
   });
 }
 

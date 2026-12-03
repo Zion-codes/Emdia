@@ -60,6 +60,22 @@ function headline(
     : `Você tem ${overdue} contas atrasadas`;
 }
 
+function goalFilterNotice(
+  hasCategoryFilter: boolean,
+  hasOwnerFilter: boolean
+): string | null {
+  if (hasCategoryFilter && hasOwnerFilter) {
+    return "Meta de gastos oculta enquanto há filtros ativos. Selecione Todas as categorias e Todos os responsáveis para acompanhar a meta mensal.";
+  }
+  if (hasCategoryFilter) {
+    return "Meta de gastos oculta enquanto o filtro de categoria está ativo. Selecione Todas para acompanhar a meta mensal.";
+  }
+  if (hasOwnerFilter) {
+    return "Meta de gastos oculta enquanto o filtro de responsável está ativo. Selecione Todos para acompanhar a meta mensal.";
+  }
+  return null;
+}
+
 export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
@@ -129,6 +145,8 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
     />
   );
   const budgets = data && <HomeBudgets summary={data.summary} />;
+  const notice =
+    data && goalFilterNotice(categoryId !== null, data.ownerId !== undefined);
   const primary = data && (
     <>
       <HomeBalance
@@ -143,7 +161,20 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
         hasPreviousMonthsOverdue={data.summary.previousMonthsOverdueCount > 0}
         onOpen={open}
       />
-      {categoryId === null && <HomeGoal summary={data.summary} month={month} />}
+      {notice ? (
+        <View style={styles.message}>
+          <Text
+            testID="home-goal-filter-notice"
+            accessible
+            accessibilityRole="text"
+            style={styles.notice}
+          >
+            {notice}
+          </Text>
+        </View>
+      ) : (
+        <HomeGoal summary={data.summary} month={month} />
+      )}
     </>
   );
   const categories = data?.categories ?? [];
@@ -325,6 +356,7 @@ const themedStyles = createThemedStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
+  notice: { ...typography.body, color: colors.textMuted },
   retry: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
   retryLabel: { ...typography.label, color: colors.accent },
 }));

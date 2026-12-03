@@ -330,6 +330,298 @@ describe("HomeScreen", () => {
       screen.getByRole("button", { name: "Categoria: Sem categoria" })
     ).toBeTruthy();
   });
+
+  describe("aviso da meta mensal com filtros", () => {
+    const CATEGORY_NOTICE =
+      "Meta de gastos oculta enquanto o filtro de categoria está ativo. Selecione Todas para acompanhar a meta mensal.";
+    const OWNER_NOTICE =
+      "Meta de gastos oculta enquanto o filtro de responsável está ativo. Selecione Todos para acompanhar a meta mensal.";
+    const BOTH_NOTICE =
+      "Meta de gastos oculta enquanto há filtros ativos. Selecione Todas as categorias e Todos os responsáveis para acompanhar a meta mensal.";
+
+    it("hides the goal card on category filter from selector and chart (including uncategorized) and restores total and percent on Todas", async () => {
+      const market = await createCategory(db, { name: "Mercado" });
+      const transport = await createCategory(db, { name: "Transporte" });
+      await createTransaction(db, {
+        ownerId,
+        name: "Feira",
+        amount: 150,
+        type: "EXPENSE",
+        dueDate: "2026-11-05",
+        categoryId: market.id,
+      });
+      await createTransaction(db, {
+        ownerId,
+        name: "Ônibus",
+        amount: 100,
+        type: "EXPENSE",
+        dueDate: "2026-11-06",
+        categoryId: transport.id,
+      });
+      await createTransaction(db, {
+        ownerId,
+        name: "Avulsa",
+        amount: 50,
+        type: "EXPENSE",
+        dueDate: "2026-11-07",
+      });
+      await setGoalForMonth(db, "2026-11", 500);
+
+      await open();
+      expect(await screen.findByTestId("home-goal-card")).toBeTruthy();
+      expect(screen.getByTestId("home-goal-progress")).toHaveTextContent(
+        /300,00 de.*500,00/
+      );
+      expect(screen.getByText("60%")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Editar meta de gastos" })
+      ).toBeTruthy();
+      expect(screen.queryByTestId("home-goal-filter-notice")).toBeNull();
+
+      // Filtra pelo seletor (Mercado)
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Todas" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Mercado" }));
+      const selectorNotice = await screen.findByTestId(
+        "home-goal-filter-notice"
+      );
+      expect(selectorNotice).toHaveTextContent(CATEGORY_NOTICE);
+      expect(selectorNotice.props.accessible).toBe(true);
+      expect(selectorNotice.props.accessibilityRole).toBe("text");
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Editar meta de gastos" })
+      ).toBeNull();
+
+      // Volta para Todas e confirma retorno com total e percentual do mês
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Mercado" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Todas" }));
+      expect(await screen.findByTestId("home-goal-card")).toBeTruthy();
+      expect(screen.queryByTestId("home-goal-filter-notice")).toBeNull();
+      expect(screen.getByTestId("home-goal-progress")).toHaveTextContent(
+        /300,00 de.*500,00/
+      );
+      expect(screen.getByText("60%")).toBeTruthy();
+
+      // Filtra pelo seletor ("Sem categoria")
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Todas" })
+      );
+      await fireEvent.press(
+        screen.getByRole("radio", { name: "Sem categoria" })
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("home-expense-total")).toHaveTextContent(
+          /50,00/
+        )
+      );
+      expect(screen.getByTestId("home-goal-filter-notice")).toHaveTextContent(
+        CATEGORY_NOTICE
+      );
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+
+      // Volta para Todas novamente
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Sem categoria" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Todas" }));
+      expect(await screen.findByTestId("home-goal-card")).toBeTruthy();
+      expect(screen.queryByTestId("home-goal-filter-notice")).toBeNull();
+      expect(screen.getByTestId("home-goal-progress")).toHaveTextContent(
+        /300,00 de.*500,00/
+      );
+      expect(screen.getByText("60%")).toBeTruthy();
+
+      // Filtra pelo gráfico (Transporte)
+      await fireEvent.press(screen.getByRole("button", { name: /Transporte/ }));
+      expect(
+        await screen.findByTestId("home-goal-filter-notice")
+      ).toHaveTextContent(CATEGORY_NOTICE);
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Editar meta de gastos" })
+      ).toBeNull();
+
+      // Volta para Todas novamente
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Transporte" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Todas" }));
+      expect(await screen.findByTestId("home-goal-card")).toBeTruthy();
+      expect(screen.getByText("60%")).toBeTruthy();
+    });
+
+    it("shows distinct notices for category, owner, and both filters in desktop layout", async () => {
+      jest.mocked(useIsWide).mockReturnValue(true);
+      const maria = await createOwner(db, { name: "Maria" });
+      const market = await createCategory(db, { name: "Mercado" });
+      await createTransaction(db, {
+        ownerId,
+        name: "Minha compra",
+        amount: 100,
+        type: "EXPENSE",
+        dueDate: "2026-11-05",
+        categoryId: market.id,
+      });
+      await createTransaction(db, {
+        ownerId: maria.id,
+        name: "Compra Maria",
+        amount: 200,
+        type: "EXPENSE",
+        dueDate: "2026-11-06",
+      });
+      await setGoalForMonth(db, "2026-11", 500);
+
+      await open();
+      expect(await screen.findByTestId("home-goal-card")).toBeTruthy();
+
+      // Só responsável
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Responsável: Todos" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Maria" }));
+      expect(
+        await screen.findByTestId("home-goal-filter-notice")
+      ).toHaveTextContent(OWNER_NOTICE);
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+
+      // Responsável + Categoria
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Todas" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Mercado" }));
+      expect(
+        await screen.findByTestId("home-goal-filter-notice")
+      ).toHaveTextContent(BOTH_NOTICE);
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+
+      // Remove responsável, mantém só categoria
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Responsável: Maria" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Todos" }));
+      expect(
+        await screen.findByTestId("home-goal-filter-notice")
+      ).toHaveTextContent(CATEGORY_NOTICE);
+
+      // Remove categoria -> meta volta
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Mercado" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Todas" }));
+      expect(await screen.findByTestId("home-goal-card")).toBeTruthy();
+      expect(screen.queryByTestId("home-goal-filter-notice")).toBeNull();
+    });
+
+    it("shows the notice even without a goal set and for an empty filtered category", async () => {
+      const market = await createCategory(db, { name: "Mercado" });
+      await createCategory(db, { name: "Lazer" });
+      await createTransaction(db, {
+        ownerId,
+        name: "Feira",
+        amount: 80,
+        type: "EXPENSE",
+        dueDate: "2026-11-05",
+        categoryId: market.id,
+      });
+
+      await open();
+      expect(await screen.findByTestId("home-goal-empty")).toBeTruthy();
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Todas" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Lazer" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("home-expense-total")).toHaveTextContent(
+          /0,00/
+        )
+      );
+      expect(screen.getByTestId("home-goal-filter-notice")).toHaveTextContent(
+        CATEGORY_NOTICE
+      );
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Definir meta de gastos" })
+      ).toBeNull();
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Lazer" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Todas" }));
+      expect(await screen.findByTestId("home-goal-empty")).toBeTruthy();
+    });
+
+    it("keeps the notice when changing months with an active filter and stays readable with privacy mode enabled", async () => {
+      const market = await createCategory(db, { name: "Mercado" });
+      await createTransaction(db, {
+        ownerId,
+        name: "Feira Outubro",
+        amount: 120,
+        type: "EXPENSE",
+        dueDate: "2026-10-10",
+        categoryId: market.id,
+      });
+      await createTransaction(db, {
+        ownerId,
+        name: "Feira Novembro",
+        amount: 80,
+        type: "EXPENSE",
+        dueDate: "2026-11-10",
+        categoryId: market.id,
+      });
+      await setGoalForMonth(db, "2026-10", 400);
+      await setGoalForMonth(db, "2026-11", 200);
+
+      await open();
+      expect(await screen.findByTestId("home-goal-card")).toBeTruthy();
+
+      // Ativa privacidade
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Ocultar valores" })
+      );
+      expect(screen.getByTestId("home-goal-progress")).toHaveTextContent(
+        /••••/
+      );
+      expect(screen.queryByText(/%/)).toBeNull();
+
+      // Filtra por categoria com privacidade ativa
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Todas" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Mercado" }));
+      expect(
+        await screen.findByTestId("home-goal-filter-notice")
+      ).toHaveTextContent(CATEGORY_NOTICE);
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+
+      // Troca de mês mantendo o filtro
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Contas de novembro, trocar mês" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Outubro" }));
+      expect(
+        await screen.findByTestId("home-goal-filter-notice")
+      ).toHaveTextContent(CATEGORY_NOTICE);
+      expect(screen.queryByTestId("home-goal-card")).toBeNull();
+
+      // Desativa privacidade e limpa filtro no mês de outubro -> mostra meta de outubro
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Mostrar valores" })
+      );
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Categoria: Mercado" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Todas" }));
+      expect(await screen.findByTestId("home-goal-progress")).toHaveTextContent(
+        /120,00 de.*400,00/
+      );
+      expect(screen.getByText("30%")).toBeTruthy();
+    });
+  });
   it("lets the user switch the responsible filter and explains it in the labels", async () => {
     const maria = await createOwner(db, { name: "Maria" });
     await createTransaction(db, {

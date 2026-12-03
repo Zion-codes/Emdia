@@ -779,8 +779,90 @@ describe("transactions repository", () => {
       confirmed: true,
     });
     await expect(
-      updateTransaction(db, recurring.id, { recurrenceScope: "this" })
+      updateTransaction(db, recurring.id, {
+        amount: 15,
+        recurrenceScope: "this",
+      })
     ).rejects.toThrow("Não há ocorrências em aberto neste escopo.");
+    const renamed = await updateTransaction(db, recurring.id, {
+      name: "Mensal renomeada",
+      recurrenceScope: "this",
+    });
+    expect(renamed.name).toBe("Mensal renomeada");
+    expect(renamed.installments[0].amount).toBe(10);
+  });
+
+  it("excludes partially paid occurrences from recurring scopes", async () => {
+    const owner = await getSelfOwner(db);
+    const recurring = await createTransaction(db, {
+      name: "Aluguel",
+      type: "EXPENSE",
+      amount: 10,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      recurrence: true,
+    });
+    await db.runAsync(
+      "UPDATE installments SET paid_amount = 3 WHERE id = ?",
+      recurring.installments[0].id
+    );
+    await expect(
+      updateTransaction(db, recurring.id, {
+        amount: 20,
+        recurrenceScope: "all",
+      })
+    ).rejects.toThrow("Não há ocorrências em aberto neste escopo.");
+    const renamed = await updateTransaction(db, recurring.id, {
+      name: "Aluguel renomeado",
+    });
+    expect(renamed.name).toBe("Aluguel renomeado");
+  });
+
+  it("applies date-only and amount-only recurring edits to open occurrences", async () => {
+    const owner = await getSelfOwner(db);
+    const recurring = await createTransaction(db, {
+      name: "Streaming",
+      type: "EXPENSE",
+      amount: 10,
+      dueDate: "2026-01-10",
+      ownerId: owner!.id,
+      recurrence: true,
+    });
+    for (const [number, due] of [
+      [2, "2026-02-10"],
+      [3, "2026-03-10"],
+    ] as const) {
+      await db.runAsync(
+        `INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, 1000, 0, ?, NULL, 'PENDING', 'x', 'x', NULL)`,
+        `extra-${number}`,
+        recurring.id,
+        number,
+        due
+      );
+    }
+    const moved = await updateTransaction(db, recurring.id, {
+      dueDate: "2026-02-15",
+      recurrenceScope: "this_and_future",
+      occurrenceNumber: 2,
+    });
+    expect(moved.installments.map((item) => item.dueDate)).toEqual([
+      "2026-01-10",
+      "2026-02-15",
+      "2026-03-15",
+    ]);
+    const repriced = await updateTransaction(db, recurring.id, {
+      amount: 20,
+      recurrenceScope: "all",
+    });
+    expect(repriced.installments.map((item) => item.amount)).toEqual([
+      20, 20, 20,
+    ]);
+    expect(repriced.installments.map((item) => item.dueDate)).toEqual([
+      "2026-01-10",
+      "2026-02-15",
+      "2026-03-15",
+    ]);
   });
 
   it("enforces installment minimums and handles edits with no remaining balance", async () => {

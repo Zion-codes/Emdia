@@ -80,6 +80,7 @@ function buildBackupJson(): string {
       category_budgets: [],
       transactions: [],
       installments: [],
+      installment_payments: [],
       investment_contributions: [],
     },
   };
@@ -171,6 +172,7 @@ describe("useBackupActions guards", () => {
         category_budgets: 0,
         transactions: 0,
         installments: 0,
+        installment_payments: 0,
         investment_contributions: 0,
       },
       recurrence: {

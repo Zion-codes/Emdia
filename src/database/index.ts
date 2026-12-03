@@ -15,6 +15,7 @@ export {
   type BackupCategoryBudgetRow,
   type BackupCategoryRow,
   type BackupGoalRow,
+  type BackupInstallmentPaymentRow,
   type BackupInstallmentRow,
   type BackupInvestmentContributionRow,
   type BackupInvestmentRow,

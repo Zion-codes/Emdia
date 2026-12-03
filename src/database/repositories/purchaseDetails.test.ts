@@ -36,6 +36,7 @@ describe("installment purchase details", () => {
     await registerInstallmentPayment(db, {
       installmentId: mine.installments[0].id,
       amount: 10.01,
+      paidAt: "2026-11-12",
     });
     const detail = await getInstallmentPurchaseDetail(db, mine.id);
     expect(detail).toMatchObject({
@@ -50,6 +51,13 @@ describe("installment purchase details", () => {
         { transactionId: other.id, ownerName: "Ana", amount: 80.01 },
       ],
     });
+    expect(detail!.paymentsByInstallment[mine.installments[0].id]).toEqual([
+      expect.objectContaining({
+        installmentId: mine.installments[0].id,
+        amount: 10.01,
+        paidAt: "2026-11-12",
+      }),
+    ]);
     expect(detail!.transaction.installments.map((item) => item.number)).toEqual(
       [1, 2, 3]
     );

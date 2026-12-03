@@ -9,7 +9,10 @@ import {
 import { DatabaseError } from "../errors";
 import { fromCents, toCents, toPositiveCents } from "../money";
 import { generateUuid, nowIsoUtc } from "../utils";
-import type { InstallmentStatus } from "./installments";
+import {
+  type InstallmentStatus,
+  recordInstallmentPaymentInTxn,
+} from "./installments";
 import type { TransactionType } from "./transactions";
 
 export interface Invoice {
@@ -180,13 +183,15 @@ const INVOICE_SELECT_FROM = `SELECT
       AND substr(i.due_date, 1, 10) BETWEEN ? AND ?
   ), 0) AS month_total_cents,
   COALESCE((
-    SELECT SUM(i.paid_amount)
-    FROM installments i
+    SELECT SUM(ip.amount)
+    FROM installment_payments ip
+    INNER JOIN installments i ON i.id = ip.installment_id
     INNER JOIN transactions t ON t.id = i.transaction_id
     WHERE t.invoice_id = inv.id
       AND t.deleted_at IS NULL
       AND i.deleted_at IS NULL
-      AND substr(i.due_date, 1, 10) BETWEEN ? AND ?
+      AND ip.deleted_at IS NULL
+      AND substr(ip.paid_at, 1, 7) = ?
   ), 0) AS month_paid_cents,
   COALESCE((
     SELECT SUM(i.amount - i.paid_amount)
@@ -348,8 +353,7 @@ export async function listInvoices(
      ORDER BY inv.name COLLATE NOCASE ASC`,
     range.start,
     range.end,
-    range.start,
-    range.end,
+    month,
     range.start,
     range.end
   );
@@ -370,8 +374,7 @@ export async function getInvoiceById(
      WHERE inv.id = ? AND inv.deleted_at IS NULL`,
     range.start,
     range.end,
-    range.start,
-    range.end,
+    month,
     range.start,
     range.end,
     id
@@ -561,13 +564,11 @@ export async function getInvoiceMonthSummary(
   );
 
   let totalCents = 0;
-  let paidCents = 0;
   let pendingCents = 0;
   let overdueCount = 0;
 
   const installments = rows.map((row) => {
     totalCents += row.amount;
-    paidCents += row.paid_amount;
     pendingCents += row.amount - row.paid_amount;
 
     const item = mapInvoiceInstallmentRow(row, todayKey);
@@ -582,7 +583,7 @@ export async function getInvoiceMonthSummary(
     invoice,
     month: validMonth,
     totalAmount: fromCents(totalCents),
-    paidAmount: fromCents(paidCents),
+    paidAmount: invoice.monthPaid,
     pendingAmount: fromCents(pendingCents),
     overdueCount,
     installments,
@@ -682,21 +683,13 @@ export async function payInvoice(
 
       const rowPending = row.amount - row.paid_amount;
       const allocated = Math.min(remaining, rowPending);
-      const nextPaid = row.paid_amount + allocated;
-      const isSettled = nextPaid === row.amount;
-      const nextStatus: InstallmentStatus = isSettled ? "PAID" : "PENDING";
-      const nextPaidAt = isSettled ? resolvedPaidAt : null;
-
-      await txn.runAsync(
-        `UPDATE installments
-         SET paid_amount = ?, status = ?, paid_at = ?, updated_at = ?
-         WHERE id = ? AND deleted_at IS NULL`,
-        nextPaid,
-        nextStatus,
-        nextPaidAt,
+      const cache = await recordInstallmentPaymentInTxn(txn, {
+        installmentId: row.id,
+        amountCents: allocated,
+        paidAt: resolvedPaidAt,
         timestamp,
-        row.id
-      );
+      });
+      const isSettled = cache.status === "PAID";
 
       if (isSettled) {
         settledCount += 1;
@@ -709,9 +702,9 @@ export async function payInvoice(
         transactionId: row.transaction_id,
         number: row.number,
         allocatedAmount: fromCents(allocated),
-        paidAmount: fromCents(nextPaid),
-        remainingAmount: fromCents(row.amount - nextPaid),
-        status: nextStatus,
+        paidAmount: fromCents(cache.paidAmountCents),
+        remainingAmount: fromCents(row.amount - cache.paidAmountCents),
+        status: cache.status,
       });
 
       remaining -= allocated;

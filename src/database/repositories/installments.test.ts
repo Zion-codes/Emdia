@@ -3,7 +3,9 @@ import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { DatabaseError } from "../errors";
 import {
   getInstallmentById,
+  listInstallmentPayments,
   listInstallmentsByTransaction,
+  listPaymentsByTransaction,
   registerInstallmentPayment,
   revertInstallmentPayment,
   revertTransactionGroup,
@@ -108,6 +110,7 @@ describe("installments repository", () => {
     const partial = await registerInstallmentPayment(db, {
       installmentId,
       amount: 40,
+      paidAt: "2026-05-01",
     });
     expect(partial.paidAmount).toBe(40);
     expect(partial.remainingAmount).toBe(60);
@@ -455,5 +458,67 @@ describe("installments repository", () => {
         spy.mockRestore();
       }
     }
+  });
+
+  it("records individual payment rows across dates, syncs cache, and soft-deletes them on revert", async () => {
+    const selfOwner = (await getSelfOwner(db))!;
+    const tx = await createTransaction(db, {
+      name: "Seguro",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-15",
+      ownerId: selfOwner.id,
+    });
+    const instId = tx.installments[0].id;
+
+    await expect(listInstallmentPayments(db, "   ")).rejects.toThrow(
+      "O identificador da parcela é obrigatório."
+    );
+    await expect(listPaymentsByTransaction(db, "   ")).rejects.toThrow(
+      "O identificador do lançamento é obrigatório."
+    );
+
+    const afterFirst = await registerInstallmentPayment(db, {
+      installmentId: instId,
+      amount: 35,
+      paidAt: "2026-02-01",
+    });
+    expect(afterFirst.paidAmount).toBe(35);
+    expect(afterFirst.status).toBe("PENDING");
+    expect(afterFirst.paidAt).toBeNull();
+
+    const afterSecond = await registerInstallmentPayment(db, {
+      installmentId: instId,
+      amount: 65,
+      paidAt: "2026-03-10",
+    });
+    expect(afterSecond.paidAmount).toBe(100);
+    expect(afterSecond.status).toBe("PAID");
+    expect(afterSecond.paidAt).toBe("2026-03-10");
+
+    const payments = await listInstallmentPayments(db, instId);
+    expect(payments).toHaveLength(2);
+    expect(
+      payments.map((p) => ({ amount: p.amount, paidAt: p.paidAt }))
+    ).toEqual([
+      { amount: 35, paidAt: "2026-02-01" },
+      { amount: 65, paidAt: "2026-03-10" },
+    ]);
+    expect(await listPaymentsByTransaction(db, tx.id)).toEqual(payments);
+
+    const reverted = await revertInstallmentPayment(db, instId, {
+      confirmed: true,
+    });
+    expect(reverted.paidAmount).toBe(0);
+    expect(reverted.status).toBe("PENDING");
+    expect(reverted.paidAt).toBeNull();
+    expect(await listInstallmentPayments(db, instId)).toEqual([]);
+
+    const rawVoided = await db.getAllAsync<{ deleted_at: string | null }>(
+      "SELECT deleted_at FROM installment_payments WHERE installment_id = ?",
+      instId
+    );
+    expect(rawVoided).toHaveLength(2);
+    expect(rawVoided.every((row) => row.deleted_at !== null)).toBe(true);
   });
 });

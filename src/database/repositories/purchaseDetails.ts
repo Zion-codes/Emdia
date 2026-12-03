@@ -1,5 +1,9 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { fromCents, toCents } from "../money";
+import {
+  listPaymentsByTransaction,
+  type InstallmentPayment,
+} from "./installments";
 import { getOwnerById } from "./owners";
 import {
   getTransactionById,
@@ -21,6 +25,7 @@ export interface InstallmentPurchaseDetail {
   shares: PurchaseShare[];
   groupTotal: number;
   groupSettlement: { month: string; remainingAmount: number } | null;
+  paymentsByInstallment: Record<string, InstallmentPayment[]>;
 }
 
 interface ShareRow {
@@ -47,26 +52,33 @@ export async function getInstallmentPurchaseDetail(
   );
   const pending = installments.find((item) => item.status === "PENDING");
   const month = pending?.dueDate.slice(0, 7);
-  const rows = transaction.groupId
-    ? await db.getAllAsync<ShareRow>(
-        `SELECT t.id AS transactionId, o.name AS ownerName, t.amount AS amountCents,
-                COALESCE(SUM(i.amount - i.paid_amount), 0) AS monthlyRemainingCents
-         FROM transactions t
-         JOIN owners o ON o.id = t.owner_id
-         LEFT JOIN installments i ON i.transaction_id = t.id AND i.deleted_at IS NULL
-           AND i.status = 'PENDING' AND substr(i.due_date, 1, 7) = ?
-         WHERE t.group_id = ? AND t.deleted_at IS NULL
-         GROUP BY t.id
-         ORDER BY o.is_self DESC, o.name COLLATE NOCASE, t.id`,
-        month ?? null,
-        transaction.groupId
-      )
-    : [];
+  const [rows, payments] = await Promise.all([
+    transaction.groupId
+      ? db.getAllAsync<ShareRow>(
+          `SELECT t.id AS transactionId, o.name AS ownerName, t.amount AS amountCents,
+                  COALESCE(SUM(i.amount - i.paid_amount), 0) AS monthlyRemainingCents
+           FROM transactions t
+           JOIN owners o ON o.id = t.owner_id
+           LEFT JOIN installments i ON i.transaction_id = t.id AND i.deleted_at IS NULL
+             AND i.status = 'PENDING' AND substr(i.due_date, 1, 7) = ?
+           WHERE t.group_id = ? AND t.deleted_at IS NULL
+           GROUP BY t.id
+           ORDER BY o.is_self DESC, o.name COLLATE NOCASE, t.id`,
+          month ?? null,
+          transaction.groupId
+        )
+      : Promise.resolve<ShareRow[]>([]),
+    listPaymentsByTransaction(db, transactionId),
+  ]);
   const groupCents = rows.reduce((sum, row) => sum + row.amountCents, 0);
   const monthlyRemainingCents = rows.reduce(
     (sum, row) => sum + row.monthlyRemainingCents,
     0
   );
+  const paymentsByInstallment: Record<string, InstallmentPayment[]> = {};
+  for (const payment of payments) {
+    (paymentsByInstallment[payment.installmentId] ??= []).push(payment);
+  }
 
   return {
     transaction,
@@ -86,5 +98,6 @@ export async function getInstallmentPurchaseDetail(
       month && monthlyRemainingCents > 0
         ? { month, remainingAmount: fromCents(monthlyRemainingCents) }
         : null,
+    paymentsByInstallment,
   };
 }

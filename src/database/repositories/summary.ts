@@ -63,6 +63,11 @@ interface OverdueRow {
   overdue_cents: number;
 }
 
+interface RealizedRow {
+  paid_income_cents: number;
+  paid_expense_cents: number;
+}
+
 interface CategoryBudgetRow {
   category_id: string;
   category_name: string;
@@ -127,8 +132,6 @@ function transactionScope(
 interface MonthAmountsInCents {
   income: number;
   expense: number;
-  paidIncome: number;
-  paidExpense: number;
   pendingOutsideOverdue: number;
   categoryExpenses: Map<string, number>;
 }
@@ -136,8 +139,6 @@ interface MonthAmountsInCents {
 function sumMonth(items: TransactionListItem[]): MonthAmountsInCents {
   let income = 0;
   let expense = 0;
-  let paidIncome = 0;
-  let paidExpense = 0;
   let pendingOutsideOverdue = 0;
   const categoryExpenses = new Map<string, number>();
 
@@ -146,12 +147,10 @@ function sumMonth(items: TransactionListItem[]): MonthAmountsInCents {
     const paid = toCents(item.paidAmount);
     if (item.type === "INCOME") {
       income += amount;
-      paidIncome += paid;
       continue;
     }
 
     expense += amount;
-    paidExpense += paid;
     if (item.categoryId) {
       const spent = categoryExpenses.get(item.categoryId) ?? 0;
       categoryExpenses.set(item.categoryId, spent + amount);
@@ -164,10 +163,34 @@ function sumMonth(items: TransactionListItem[]): MonthAmountsInCents {
   return {
     income,
     expense,
-    paidIncome,
-    paidExpense,
     pendingOutsideOverdue,
     categoryExpenses,
+  };
+}
+
+async function getRealizedTotalsForMonth(
+  db: SQLite.SQLiteDatabase,
+  month: string,
+  scope: TransactionScope
+): Promise<{ paidIncome: number; paidExpense: number }> {
+  const row = (await db.getFirstAsync<RealizedRow>(
+    `SELECT
+       COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN ip.amount ELSE 0 END), 0) AS paid_income_cents,
+       COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN ip.amount ELSE 0 END), 0) AS paid_expense_cents
+     FROM installment_payments ip
+     INNER JOIN installments i ON i.id = ip.installment_id
+     INNER JOIN transactions t ON t.id = i.transaction_id
+     WHERE ip.deleted_at IS NULL
+       AND i.deleted_at IS NULL
+       AND t.deleted_at IS NULL
+       AND substr(ip.paid_at, 1, 7) = ?
+       ${scope.clause}`,
+    [month, ...scope.params]
+  ))!;
+
+  return {
+    paidIncome: row.paid_income_cents,
+    paidExpense: row.paid_expense_cents,
   };
 }
 
@@ -309,14 +332,21 @@ export async function getMonthlySummaryWithTransactions(
     categoryId: options?.categoryId,
     referenceDate,
   };
-  const [transactions, previousTransactions, overdue, budgetRows, goalAmount] =
-    await Promise.all([
-      listTransactions(db, { ...filter, month }),
-      listTransactions(db, { ...filter, month: previousMonth }),
-      getOverdueSummary(db, todayKey, scope),
-      getCategoryBudgets(db, month),
-      getEffectiveGoalAmount(db, month),
-    ]);
+  const [
+    transactions,
+    previousTransactions,
+    realized,
+    overdue,
+    budgetRows,
+    goalAmount,
+  ] = await Promise.all([
+    listTransactions(db, { ...filter, month }),
+    listTransactions(db, { ...filter, month: previousMonth }),
+    getRealizedTotalsForMonth(db, month, scope),
+    getOverdueSummary(db, todayKey, scope),
+    getCategoryBudgets(db, month),
+    getEffectiveGoalAmount(db, month),
+  ]);
 
   const current = sumMonth(transactions);
   const previous = sumMonth(previousTransactions);
@@ -328,7 +358,7 @@ export async function getMonthlySummaryWithTransactions(
     toCents(overdue.overdueAmount) + current.pendingOutsideOverdue
   );
   const cashFlowCents = current.income - current.expense;
-  const realizedCashFlowCents = current.paidIncome - current.paidExpense;
+  const realizedCashFlowCents = realized.paidIncome - realized.paidExpense;
 
   const prevCashFlowCents = previous.income - previous.expense;
 
@@ -343,8 +373,8 @@ export async function getMonthlySummaryWithTransactions(
       incomeTotal: fromCents(current.income),
       expenseTotal: fromCents(current.expense),
       cashFlow: fromCents(cashFlowCents),
-      paidIncomeTotal: fromCents(current.paidIncome),
-      paidExpenseTotal: fromCents(current.paidExpense),
+      paidIncomeTotal: fromCents(realized.paidIncome),
+      paidExpenseTotal: fromCents(realized.paidExpense),
       realizedCashFlow: fromCents(realizedCashFlowCents),
     },
     comparison: {
@@ -394,13 +424,23 @@ export function listSummaryMonths(
   db: SQLite.SQLiteDatabase,
   ownerId?: string
 ): Promise<{ month: string }[]> {
+  const ownerParam = ownerId ?? null;
   return db.getAllAsync<{ month: string }>(
     `SELECT DISTINCT substr(i.due_date, 1, 7) AS month
        FROM installments i JOIN transactions t ON t.id = i.transaction_id
        WHERE (? IS NULL OR t.owner_id = ?)
-         AND t.deleted_at IS NULL AND i.deleted_at IS NULL`,
-    ownerId ?? null,
-    ownerId ?? null
+         AND t.deleted_at IS NULL AND i.deleted_at IS NULL
+     UNION
+     SELECT DISTINCT substr(ip.paid_at, 1, 7) AS month
+       FROM installment_payments ip
+       JOIN installments i ON i.id = ip.installment_id
+       JOIN transactions t ON t.id = i.transaction_id
+       WHERE (? IS NULL OR t.owner_id = ?)
+         AND t.deleted_at IS NULL AND i.deleted_at IS NULL AND ip.deleted_at IS NULL`,
+    ownerParam,
+    ownerParam,
+    ownerParam,
+    ownerParam
   );
 }
 

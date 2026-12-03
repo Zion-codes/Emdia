@@ -11,6 +11,8 @@ import {
   advanceRecurringInstallment,
   deleteTransaction,
   getTransactionDeletionSummary,
+  type InstallmentPayment,
+  listInstallmentPayments,
   stopRecurrence,
   type TransactionListItem,
 } from "../../../database";
@@ -24,6 +26,7 @@ jest.mock("../../../database", () => {
   return {
     ...actual,
     advanceRecurringInstallment: jest.fn(),
+    listInstallmentPayments: jest.fn(),
     stopRecurrence: jest.fn(),
     deleteTransaction: jest.fn(),
     getTransactionDeletionSummary: jest.fn(),
@@ -37,6 +40,7 @@ jest.mock("../../../state/privacy", () => ({
 }));
 
 const mockAdvance = jest.mocked(advanceRecurringInstallment);
+const mockListPayments = jest.mocked(listInstallmentPayments);
 const mockStopRecurrence = jest.mocked(stopRecurrence);
 const mockDeleteTransaction = jest.mocked(deleteTransaction);
 const mockGetDeletionSummary = jest.mocked(getTransactionDeletionSummary);
@@ -83,6 +87,7 @@ describe("TransactionActionsModal", () => {
     jest.clearAllMocks();
     mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
     mockUseMoney.mockReturnValue((value: number) => `R$ ${value.toFixed(2)}`);
+    mockListPayments.mockResolvedValue([]);
     mockGetDeletionSummary.mockResolvedValue({
       paidInstallments: 0,
       partiallyPaidInstallments: 0,
@@ -452,5 +457,117 @@ describe("TransactionActionsModal", () => {
       await screen.findByText("Não foi possível verificar as parcelas.")
     ).toBeTruthy();
     expect(screen.queryByTestId("actions-confirm-box")).toBeNull();
+  });
+
+  it("displays registered partial payments and ignores failed or stale fetches", async () => {
+    const payments: InstallmentPayment[] = [
+      {
+        id: "pay-1",
+        installmentId: "inst-1",
+        amount: 40,
+        paidAt: "2026-02-10",
+        createdAt: "2026-02-10T12:00:00.000Z",
+        updatedAt: "2026-02-10T12:00:00.000Z",
+      },
+      {
+        id: "pay-2",
+        installmentId: "inst-1",
+        amount: 20,
+        paidAt: "2026-03-01",
+        createdAt: "2026-03-01T12:00:00.000Z",
+        updatedAt: "2026-03-01T12:00:00.000Z",
+      },
+    ];
+    mockListPayments.mockResolvedValueOnce(payments);
+
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({
+          paidAmount: 60,
+          remainingAmount: 60,
+          recurrence: false,
+        })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+
+    const box = await screen.findByTestId("actions-partial-payments");
+    expect(box).toHaveTextContent(/Pagamentos parciais/);
+    expect(box).toHaveTextContent(/10\/02\/2026/);
+    expect(box).toHaveTextContent(/R\$ 40\.00/);
+    expect(box).toHaveTextContent(/01\/03\/2026/);
+    expect(box).toHaveTextContent(/R\$ 20\.00/);
+
+    mockListPayments.mockResolvedValueOnce([payments[0]]);
+    const incomeRender = await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({
+          type: "INCOME",
+          paidAmount: 40,
+          remainingAmount: 80,
+          recurrence: false,
+        })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+    const incomeBox = await screen.findByTestId("actions-partial-payments");
+    expect(incomeBox).toHaveTextContent(/Recebimentos parciais/);
+    await incomeRender.unmount();
+
+    mockListPayments.mockRejectedValueOnce(new Error("db"));
+    const errorRender = await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({
+          paidAmount: 60,
+          remainingAmount: 60,
+          recurrence: false,
+        })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+    await waitFor(() => expect(mockListPayments).toHaveBeenCalledTimes(3));
+    expect(screen.queryByTestId("actions-partial-payments")).toBeNull();
+    await errorRender.unmount();
+
+    let resolveLate!: (rows: InstallmentPayment[]) => void;
+    mockListPayments.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLate = resolve;
+        })
+    );
+    const unmountRender = await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({
+          paidAmount: 60,
+          remainingAmount: 60,
+          recurrence: false,
+        })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+    await unmountRender.unmount();
+    resolveLate(payments);
+    await Promise.resolve();
   });
 });

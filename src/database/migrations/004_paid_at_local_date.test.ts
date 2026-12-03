@@ -3,6 +3,7 @@ import { createInMemorySqliteAdapter } from "../../../tests/helpers/inMemorySqli
 import { migration001InitialSchema } from "./001_initial_schema";
 import { migration002TransactionPurchaseDate } from "./002_transaction_purchase_date";
 import { migration003SelfOwnerDefaultName } from "./003_self_owner_default_name";
+import { migration004PaidAtLocalDate } from "./004_paid_at_local_date";
 import { getDatabaseVersion, runMigrations } from "./index";
 
 describe("004_paid_at_local_date", () => {
@@ -64,7 +65,14 @@ describe("004_paid_at_local_date", () => {
         ('i-deleted', 't1', 1, 1000, 1000, '2026-11-30', '2026-12-01T01:00:00.000Z', 'PAID', '${ts}', '${ts}', '${ts}');
     `);
 
-    expect(await runMigrations(db)).toBe(4);
+    expect(
+      await runMigrations(db, [
+        migration001InitialSchema,
+        migration002TransactionPurchaseDate,
+        migration003SelfOwnerDefaultName,
+        migration004PaidAtLocalDate,
+      ])
+    ).toBe(4);
     expect(await getDatabaseVersion(db)).toBe(4);
 
     const rows = await db.getAllAsync<{

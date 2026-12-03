@@ -64,6 +64,10 @@ async function seedFullSample(db: SQLite.SQLiteDatabase): Promise<void> {
       ('inst-1', 'tx-1', 1, 180000, 180000, '2026-01-10', '2026-01-10', 'PAID', '${ts}', '${ts}', NULL),
       ('inst-deleted', 'tx-1', 1, 180000, 0, '2026-01-10', NULL, 'PENDING', '${ts}', '${ts}', '${ts}');
 
+    INSERT INTO installment_payments (id, installment_id, amount, paid_at, created_at, updated_at, deleted_at)
+    VALUES
+      ('pay-1', 'inst-1', 180000, '2026-01-10', '${ts}', '${ts}', NULL);
+
     INSERT INTO investment_contributions (id, investment_id, amount, contributed_at, notes, created_at, updated_at, deleted_at)
     VALUES
       ('contrib-1', 'invest-1', 50000, '2026-01-05', 'Aporte inicial', '${ts}', '${ts}', NULL);
@@ -81,7 +85,7 @@ describe("database backup", () => {
     await db.closeAsync();
   });
 
-  it("exports all 10 tables including soft-deleted records inside a transaction and summarizes counts", async () => {
+  it("exports all 11 tables including soft-deleted records inside a transaction and summarizes counts", async () => {
     await seedFullSample(db);
     const txSpy = jest.spyOn(db, "withTransactionAsync");
 
@@ -93,7 +97,7 @@ describe("database backup", () => {
     expect(payload.app).toBe(BACKUP_APP);
     expect(payload.format).toBe(BACKUP_FORMAT);
     expect(payload.backupVersion).toBe(BACKUP_VERSION);
-    expect(payload.schemaVersion).toBe(4);
+    expect(payload.schemaVersion).toBe(5);
     expect(payload.exportedAt).toBeTruthy();
 
     expect(payload.data.categories).toHaveLength(2);
@@ -108,12 +112,13 @@ describe("database backup", () => {
     expect(payload.data.category_budgets).toHaveLength(2);
     expect(payload.data.transactions).toHaveLength(2);
     expect(payload.data.installments).toHaveLength(2);
+    expect(payload.data.installment_payments).toHaveLength(1);
     expect(payload.data.investment_contributions).toHaveLength(1);
 
     const summary = summarizeBackup(payload);
-    expect(summary.schemaVersion).toBe(4);
+    expect(summary.schemaVersion).toBe(5);
     expect(summary.backupVersion).toBe(1);
-    expect(summary.totalRecords).toBe(17);
+    expect(summary.totalRecords).toBe(18);
     expect(summary.counts.transactions).toBe(2);
   });
 
@@ -292,6 +297,53 @@ describe("database backup", () => {
       parseAndValidateBackup(JSON.stringify(brokenInstallmentFk))
     );
 
+    const brokenPaymentFk = clone();
+    brokenPaymentFk.data.installment_payments[0].installment_id =
+      "missing-inst";
+    expectValidationError(() =>
+      parseAndValidateBackup(JSON.stringify(brokenPaymentFk))
+    );
+
+    const missingPaymentsV5 = JSON.parse(JSON.stringify(base)) as Record<
+      string,
+      unknown
+    >;
+    const v5Data = { ...(missingPaymentsV5.data as Record<string, unknown>) };
+    delete v5Data.installment_payments;
+    missingPaymentsV5.data = v5Data;
+    expectValidationError(() =>
+      parseAndValidateBackup(JSON.stringify(missingPaymentsV5))
+    );
+
+    const inconsistentPayments = clone();
+    inconsistentPayments.data.installment_payments.push({
+      id: "pay-extra",
+      installment_id: "inst-1",
+      amount: 5000,
+      paid_at: "2026-01-11",
+      created_at: "2026-01-11T10:00:00.000Z",
+      updated_at: "2026-01-11T10:00:00.000Z",
+      deleted_at: null,
+    });
+    expectValidationError(() =>
+      parseAndValidateBackup(JSON.stringify(inconsistentPayments))
+    );
+
+    const voidedPaymentValid = clone();
+    voidedPaymentValid.data.installment_payments.push({
+      id: "pay-voided",
+      installment_id: "inst-deleted",
+      amount: 1000,
+      paid_at: "2026-01-11",
+      created_at: "2026-01-11T10:00:00.000Z",
+      updated_at: "2026-01-11T10:00:00.000Z",
+      deleted_at: "2026-01-11T10:00:00.000Z",
+    });
+    expect(
+      parseAndValidateBackup(JSON.stringify(voidedPaymentValid)).data
+        .installment_payments
+    ).toHaveLength(2);
+
     const brokenContributionFk = clone();
     brokenContributionFk.data.investment_contributions[0].investment_id =
       "missing-invest";
@@ -423,13 +475,13 @@ describe("database backup", () => {
     await seedFullSample(db);
     const backup = await exportDatabaseBackup(db);
 
-    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 5);
-    expect(parsedOlder.schemaVersion).toBe(5);
+    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 6);
+    expect(parsedOlder.schemaVersion).toBe(6);
 
-    expect(migrateBackupPayload(backup).schemaVersion).toBe(4);
+    expect(migrateBackupPayload(backup).schemaVersion).toBe(5);
 
-    const migrated = migrateBackupPayload(backup, 5, {
-      5: (tables) => ({
+    const migrated = migrateBackupPayload(backup, 6, {
+      6: (tables) => ({
         ...tables,
         categories: tables.categories.map((cat) => ({
           ...cat,
@@ -437,12 +489,12 @@ describe("database backup", () => {
         })),
       }),
     });
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.data.categories[1].icon).toBe("tag");
 
     expect(() =>
-      migrateBackupPayload({ ...backup, schemaVersion: 6 }, 5)
-    ).toThrow("Versão de schema do backup (v6) é maior que a suportada (v5).");
+      migrateBackupPayload({ ...backup, schemaVersion: 7 }, 6)
+    ).toThrow("Versão de schema do backup (v7) é maior que a suportada (v6).");
   });
 
   it("rolls back entire restore when recurring installment step fails inside transaction", async () => {
@@ -451,6 +503,7 @@ describe("database backup", () => {
 
     await db.execAsync(`
       DELETE FROM investment_contributions;
+      DELETE FROM installment_payments;
       DELETE FROM installments;
       DELETE FROM transactions;
       DELETE FROM category_budgets;
@@ -484,6 +537,7 @@ describe("database backup", () => {
 
     await db.execAsync(`
       DELETE FROM investment_contributions;
+      DELETE FROM installment_payments;
       DELETE FROM installments;
       DELETE FROM transactions;
       DELETE FROM category_budgets;
@@ -500,7 +554,7 @@ describe("database backup", () => {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
 
-    expect(result.schemaVersion).toBe(4);
+    expect(result.schemaVersion).toBe(5);
     expect(result.restoredCounts.categories).toBe(2);
     expect(result.restoredCounts.transactions).toBe(2);
     expect(result.recurrence.createdInstallmentsCount).toBe(2);
@@ -527,6 +581,7 @@ describe("database backup", () => {
 
     await db.execAsync(`
       DELETE FROM investment_contributions;
+      DELETE FROM installment_payments;
       DELETE FROM installments;
       DELETE FROM transactions;
       DELETE FROM category_budgets;
@@ -551,7 +606,7 @@ describe("database backup", () => {
     const backup = await exportDatabaseBackup(db);
     const mismatchedPayload: BackupPayloadV1 = {
       ...backup,
-      schemaVersion: 5,
+      schemaVersion: 6,
     };
 
     await expect(
@@ -581,6 +636,7 @@ describe("database backup", () => {
 
     await db.execAsync(`
       DELETE FROM investment_contributions;
+      DELETE FROM installment_payments;
       DELETE FROM installments;
       DELETE FROM transactions;
     `);
@@ -646,7 +702,7 @@ describe("database backup", () => {
     });
 
     const parsed = parseAndValidateBackup(v1Json);
-    expect(parsed.schemaVersion).toBe(4);
+    expect(parsed.schemaVersion).toBe(5);
     expect(parsed.data.transactions.map((row) => row.purchase_date)).toEqual([
       null,
       null,
@@ -656,13 +712,14 @@ describe("database backup", () => {
     const v1Payload = JSON.parse(v1Json) as BackupPayloadV1;
     await db.execAsync(`
       DELETE FROM investment_contributions;
+      DELETE FROM installment_payments;
       DELETE FROM installments;
       DELETE FROM transactions;
     `);
     const result = await restoreDatabaseBackup(db, v1Payload, {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
-    expect(result.schemaVersion).toBe(4);
+    expect(result.schemaVersion).toBe(5);
     expect(result.restoredCounts.transactions).toBe(2);
 
     const restored = await db.getAllAsync<{ purchase_date: string | null }>(
@@ -732,10 +789,18 @@ describe("database backup", () => {
       };
 
       const parsed = parseAndValidateBackup(JSON.stringify(v3Payload));
-      expect(parsed.schemaVersion).toBe(4);
+      expect(parsed.schemaVersion).toBe(5);
       expect(parsed.data.installments.map((row) => row.paid_at)).toEqual([
         "2026-11-30",
         null,
+      ]);
+      expect(parsed.data.installment_payments).toEqual([
+        expect.objectContaining({
+          installment_id: "inst-1",
+          amount: 180000,
+          paid_at: "2026-11-30",
+          deleted_at: null,
+        }),
       ]);
 
       await restoreDatabaseBackup(db, v3Payload, {
@@ -757,5 +822,76 @@ describe("database backup", () => {
         spy.mockRestore();
       }
     }
+  });
+
+  it("restores a v4 backup without installment_payments and generates payments from paid_amount", async () => {
+    await seedFullSample(db);
+    const current = await exportDatabaseBackup(db);
+    const ts = "2026-01-10T10:00:00.000Z";
+    const legacyData: Record<string, unknown> = {
+      ...current.data,
+      installments: [
+        current.data.installments[0],
+        {
+          id: "inst-partial",
+          transaction_id: "tx-1",
+          number: 2,
+          amount: 100000,
+          paid_amount: 25000,
+          due_date: "2026-02-10",
+          paid_at: null,
+          status: "PENDING",
+          created_at: ts,
+          updated_at: ts,
+          deleted_at: null,
+        },
+        current.data.installments[1],
+      ],
+    };
+    delete legacyData.installment_payments;
+
+    const v4Raw = JSON.stringify({
+      ...current,
+      schemaVersion: 4,
+      data: legacyData,
+    });
+
+    const parsed = parseAndValidateBackup(v4Raw);
+    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.data.installment_payments).toEqual([
+      expect.objectContaining({
+        installment_id: "inst-1",
+        amount: 180000,
+        paid_at: "2026-01-10",
+        deleted_at: null,
+      }),
+      expect.objectContaining({
+        installment_id: "inst-partial",
+        amount: 25000,
+        paid_at: "2026-02-10",
+        deleted_at: null,
+      }),
+    ]);
+
+    const v4Payload = JSON.parse(v4Raw) as BackupPayloadV1;
+    const result = await restoreDatabaseBackup(db, v4Payload, {
+      referenceDate: new Date("2026-01-15T12:00:00.000Z"),
+    });
+    expect(result.schemaVersion).toBe(5);
+    expect(result.restoredCounts.installment_payments).toBe(2);
+
+    const restoredPayments = await db.getAllAsync<{
+      installment_id: string;
+      amount: number;
+      paid_at: string;
+    }>(
+      `SELECT installment_id, amount, paid_at
+       FROM installment_payments
+       ORDER BY installment_id`
+    );
+    expect(restoredPayments).toEqual([
+      { installment_id: "inst-1", amount: 180000, paid_at: "2026-01-10" },
+      { installment_id: "inst-partial", amount: 25000, paid_at: "2026-02-10" },
+    ]);
   });
 });

@@ -3,6 +3,7 @@ import { migration001InitialSchema } from "./001_initial_schema";
 import { migration002TransactionPurchaseDate } from "./002_transaction_purchase_date";
 import { migration003SelfOwnerDefaultName } from "./003_self_owner_default_name";
 import { migration004PaidAtLocalDate } from "./004_paid_at_local_date";
+import { migration005InstallmentPayments } from "./005_installment_payments";
 import { Migration } from "./types";
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -10,6 +11,7 @@ export const MIGRATIONS: readonly Migration[] = [
   migration002TransactionPurchaseDate,
   migration003SelfOwnerDefaultName,
   migration004PaidAtLocalDate,
+  migration005InstallmentPayments,
 ];
 
 function validateMigrations(migrations: readonly Migration[]): void {

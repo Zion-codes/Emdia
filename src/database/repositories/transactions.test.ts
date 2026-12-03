@@ -967,7 +967,7 @@ describe("transactions repository", () => {
     );
     expect(
       realizedBefore.map((summary) => summary.totals.paidExpenseTotal)
-    ).toEqual([100, 100, 100, 100, 100, 100]);
+    ).toEqual([600, 0, 0, 0, 0, 0]);
 
     await deleteTransaction(db, purchase.id);
 

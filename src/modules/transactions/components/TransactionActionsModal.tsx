@@ -1,9 +1,11 @@
-import { type JSX, useRef, useState } from "react";
+import { type JSX, useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
 import {
   advanceRecurringInstallment,
   deleteTransaction,
   getTransactionDeletionSummary,
+  type InstallmentPayment,
+  listInstallmentPayments,
   stopRecurrence,
   type TransactionListItem,
 } from "../../../database";
@@ -122,12 +124,30 @@ function TransactionActionsContent({
   const [confirmAction, setConfirmAction] = useState<ConfirmActionType>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [payments, setPayments] = useState<InstallmentPayment[]>([]);
   const [deletionSummary, setDeletionSummary] = useState<{
     paidInstallments: number;
     partiallyPaidInstallments: number;
     unpaidInstallments: number;
     totalInstallments: number;
   } | null>(null);
+
+  const isPartial =
+    !item.isProjected && item.status !== "PAID" && item.paidAmount > 0;
+
+  useEffect(() => {
+    if (!isPartial) return;
+    let cancelled = false;
+    void listInstallmentPayments(db, item.installmentId).then(
+      (rows) => {
+        if (!cancelled) setPayments(rows);
+      },
+      () => {}
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [db, isPartial, item.installmentId, item.paidAmount]);
 
   const getDeletionConfirmationMessage = (): string => {
     const summary = deletionSummary!;
@@ -225,6 +245,7 @@ function TransactionActionsContent({
   };
 
   const badge = getTransactionStatusBadge(item);
+  const partialPayments = isPartial ? payments : [];
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
@@ -240,6 +261,26 @@ function TransactionActionsContent({
           </View>
         ))}
       </View>
+
+      {partialPayments.length > 0 ? (
+        <View style={styles.paymentsBox} testID="actions-partial-payments">
+          <Text style={styles.paymentsTitle}>
+            {item.type === "INCOME"
+              ? "Recebimentos parciais"
+              : "Pagamentos parciais"}
+          </Text>
+          {partialPayments.map((entry) => (
+            <View key={entry.id} style={styles.paymentRow}>
+              <Text style={styles.paymentDate}>
+                {formatDueDateLabel(entry.paidAt)}
+              </Text>
+              <Text style={styles.paymentAmount}>
+                {formatMoney(entry.amount)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       {confirmAction ? (
         <View style={styles.confirmBox} testID="actions-confirm-box">
@@ -447,6 +488,34 @@ const themedStyles = createThemedStyles((colors) => ({
     fontSize: 15,
     color: colors.textOnPrimary,
     marginTop: 2,
+  },
+  paymentsBox: {
+    padding: spacing.s12,
+    borderRadius: radii.control,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    gap: spacing.s6,
+  },
+  paymentsTitle: {
+    ...typography.label,
+    color: colors.text,
+  },
+  paymentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.s10,
+  },
+  paymentDate: {
+    ...typography.meta,
+    color: colors.textMuted,
+  },
+  paymentAmount: {
+    ...typography.meta,
+    color: colors.text,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   noticeBox: {
     flexDirection: "row",

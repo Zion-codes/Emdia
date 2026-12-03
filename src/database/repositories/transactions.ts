@@ -41,6 +41,13 @@ export interface TransactionWithInstallments extends Transaction {
   installments: Installment[];
 }
 
+export interface TransactionDeletionSummary {
+  paidInstallments: number;
+  partiallyPaidInstallments: number;
+  unpaidInstallments: number;
+  totalInstallments: number;
+}
+
 export interface TransactionListItem {
   installmentId: string;
   transactionId: string;
@@ -1007,26 +1014,74 @@ export async function deleteTransaction(
       throw new DatabaseError("NOT_FOUND", "Lançamento não encontrado.");
     }
 
+    const summary = await getTransactionDeletionSummary(txn, validId);
+    if (
+      summary.totalInstallments > 0 &&
+      summary.paidInstallments === summary.totalInstallments
+    ) {
+      throw new DatabaseError(
+        "CONFLICT",
+        "Todas as parcelas já foram pagas. Estorne os pagamentos para excluir o lançamento."
+      );
+    }
+
     const timestamp = nowIsoUtc();
 
     await txn.runAsync(
       `UPDATE installments
        SET deleted_at = ?, updated_at = ?
-       WHERE transaction_id = ? AND deleted_at IS NULL`,
+       WHERE transaction_id = ? AND deleted_at IS NULL AND paid_amount = 0`,
       timestamp,
       timestamp,
       validId
     );
 
-    await txn.runAsync(
-      `UPDATE transactions
-       SET deleted_at = ?, updated_at = ?
-       WHERE id = ? AND deleted_at IS NULL`,
-      timestamp,
-      timestamp,
-      validId
-    );
+    if (
+      summary.paidInstallments === 0 &&
+      summary.partiallyPaidInstallments === 0
+    ) {
+      await txn.runAsync(
+        `UPDATE transactions
+         SET deleted_at = ?, updated_at = ?
+         WHERE id = ? AND deleted_at IS NULL`,
+        timestamp,
+        timestamp,
+        validId
+      );
+    }
   });
+}
+
+export async function getTransactionDeletionSummary(
+  db: SQLite.SQLiteDatabase,
+  id: string
+): Promise<TransactionDeletionSummary> {
+  const validId = validateRequiredId(
+    id,
+    "O identificador do lançamento é obrigatório."
+  );
+  const counts = await db.getFirstAsync<{
+    paid_installments: number;
+    partially_paid_installments: number;
+    unpaid_installments: number;
+    total_installments: number;
+  }>(
+    `SELECT
+       SUM(CASE WHEN status = 'PAID' THEN 1 ELSE 0 END) AS paid_installments,
+       SUM(CASE WHEN paid_amount > 0 AND status != 'PAID' THEN 1 ELSE 0 END) AS partially_paid_installments,
+       SUM(CASE WHEN paid_amount = 0 THEN 1 ELSE 0 END) AS unpaid_installments,
+       COUNT(*) AS total_installments
+     FROM installments
+     WHERE transaction_id = ? AND deleted_at IS NULL`,
+    validId
+  );
+
+  return {
+    paidInstallments: counts?.paid_installments ?? 0,
+    partiallyPaidInstallments: counts?.partially_paid_installments ?? 0,
+    unpaidInstallments: counts?.unpaid_installments ?? 0,
+    totalInstallments: counts?.total_installments ?? 0,
+  };
 }
 
 export async function deleteTransactionGroup(
@@ -1056,28 +1111,61 @@ export async function deleteTransactionGroup(
 
     const timestamp = nowIsoUtc();
 
-    await txn.runAsync(
-      `UPDATE installments
-       SET deleted_at = ?, updated_at = ?
-       WHERE transaction_id IN (
-         SELECT id
-         FROM transactions
-         WHERE group_id = ? AND deleted_at IS NULL
-       )
-       AND deleted_at IS NULL`,
-      timestamp,
-      timestamp,
+    const transactionRows = await txn.getAllAsync<{
+      id: string;
+      paid_installments: number;
+      unpaid_installments: number;
+    }>(
+      `SELECT
+         t.id,
+         SUM(CASE WHEN i.paid_amount > 0 THEN 1 ELSE 0 END) AS paid_installments,
+         SUM(CASE WHEN i.paid_amount = 0 THEN 1 ELSE 0 END) AS unpaid_installments
+       FROM transactions t
+       LEFT JOIN installments i ON i.transaction_id = t.id AND i.deleted_at IS NULL
+       WHERE t.group_id = ? AND t.deleted_at IS NULL
+       GROUP BY t.id`,
       validGroupId
     );
 
-    await txn.runAsync(
-      `UPDATE transactions
-       SET deleted_at = ?, updated_at = ?
-       WHERE group_id = ? AND deleted_at IS NULL`,
-      timestamp,
-      timestamp,
-      validGroupId
-    );
+    const transactionsToDelete = transactionRows
+      .filter((row) => row.paid_installments === 0)
+      .map((row) => row.id);
+    const installmentTransactionIds = transactionRows
+      .filter((row) => row.unpaid_installments > 0)
+      .map((row) => row.id);
+
+    for (const transactionId of installmentTransactionIds) {
+      await txn.runAsync(
+        `UPDATE installments
+         SET deleted_at = ?, updated_at = ?
+         WHERE transaction_id = ? AND deleted_at IS NULL AND paid_amount = 0`,
+        timestamp,
+        timestamp,
+        transactionId
+      );
+    }
+
+    for (const transactionId of transactionsToDelete) {
+      await txn.runAsync(
+        `UPDATE installments
+         SET deleted_at = ?, updated_at = ?
+         WHERE transaction_id = ? AND deleted_at IS NULL`,
+        timestamp,
+        timestamp,
+        transactionId
+      );
+    }
+
+    for (const transactionId of transactionsToDelete) {
+      await txn.runAsync(
+        `UPDATE transactions
+         SET deleted_at = ?, updated_at = ?
+         WHERE id = ? AND deleted_at IS NULL`,
+        timestamp,
+        timestamp,
+        transactionId
+      );
+    }
   });
 }
 

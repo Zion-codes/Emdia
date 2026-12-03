@@ -3,6 +3,7 @@ import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
 import {
   advanceRecurringInstallment,
   deleteTransaction,
+  getTransactionDeletionSummary,
   stopRecurrence,
   type TransactionListItem,
 } from "../../../database";
@@ -121,6 +122,53 @@ function TransactionActionsContent({
   const [confirmAction, setConfirmAction] = useState<ConfirmActionType>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deletionSummary, setDeletionSummary] = useState<{
+    paidInstallments: number;
+    partiallyPaidInstallments: number;
+    unpaidInstallments: number;
+    totalInstallments: number;
+  } | null>(null);
+
+  const getDeletionConfirmationMessage = (): string => {
+    const summary = deletionSummary!;
+    if (
+      summary.paidInstallments === 0 &&
+      summary.partiallyPaidInstallments === 0
+    ) {
+      return `Excluir "${item.name}"? O lançamento e suas ${summary.unpaidInstallments} parcelas serão removidos.`;
+    }
+    if (
+      summary.totalInstallments > 0 &&
+      summary.paidInstallments === summary.totalInstallments
+    ) {
+      return "Todas as parcelas já foram pagas. Estorne os pagamentos para excluir o lançamento.";
+    }
+
+    const partiallyPaidMessage = summary.partiallyPaidInstallments
+      ? ` e ${summary.partiallyPaidInstallments} com pagamento parcial`
+      : "";
+
+    return `${summary.paidInstallments} parcelas pagas${partiallyPaidMessage} serão mantidas no histórico. ${summary.unpaidInstallments} parcelas em aberto serão excluídas.`;
+  };
+
+  const handleRequestDeleteConfirmation = async (): Promise<void> => {
+    setErrorMessage(null);
+    setIsSubmitting(true);
+    try {
+      const summary = await getTransactionDeletionSummary(
+        db,
+        item.transactionId
+      );
+      setDeletionSummary(summary);
+      setConfirmAction("delete");
+    } catch (error) {
+      setErrorMessage(
+        extractErrorMessage(error, "Não foi possível verificar as parcelas.")
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleAdvanceRecurrence = async (): Promise<void> => {
     setErrorMessage(null);
@@ -198,7 +246,7 @@ function TransactionActionsContent({
           <Text style={styles.confirmText}>
             {confirmAction === "stop_recurrence"
               ? "Encerrar a recorrência? Parcelas futuras não serão mais geradas."
-              : `Excluir "${item.name}"? Esta ação removerá o lançamento e suas parcelas.`}
+              : getDeletionConfirmationMessage()}
           </Text>
           <View style={styles.row}>
             <TouchableOpacity
@@ -211,26 +259,32 @@ function TransactionActionsContent({
             >
               <Text style={styles.secondaryButtonText}>Voltar</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                if (confirmAction === "stop_recurrence") {
-                  void handleConfirmStopRecurrence();
-                } else {
-                  void handleConfirmDelete();
-                }
-              }}
-              disabled={isSubmitting}
-              activeOpacity={opacity.pressed}
-              accessibilityRole="button"
-              testID="actions-confirm-execute-button"
-              style={styles.dangerButton}
-            >
-              <Text style={styles.dangerButtonText}>
-                {confirmAction === "stop_recurrence"
-                  ? "Confirmar encerramento"
-                  : "Confirmar exclusão"}
-              </Text>
-            </TouchableOpacity>
+            {confirmAction === "stop_recurrence" ||
+            !deletionSummary ||
+            deletionSummary.totalInstallments === 0 ||
+            deletionSummary.paidInstallments <
+              deletionSummary.totalInstallments ? (
+              <TouchableOpacity
+                onPress={() => {
+                  if (confirmAction === "stop_recurrence") {
+                    void handleConfirmStopRecurrence();
+                  } else {
+                    void handleConfirmDelete();
+                  }
+                }}
+                disabled={isSubmitting}
+                activeOpacity={opacity.pressed}
+                accessibilityRole="button"
+                testID="actions-confirm-execute-button"
+                style={styles.dangerButton}
+              >
+                <Text style={styles.dangerButtonText}>
+                  {confirmAction === "stop_recurrence"
+                    ? "Confirmar encerramento"
+                    : "Confirmar exclusão"}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
       ) : (
@@ -348,7 +402,7 @@ function TransactionActionsContent({
           ) : null}
 
           <TouchableOpacity
-            onPress={() => setConfirmAction("delete")}
+            onPress={() => void handleRequestDeleteConfirmation()}
             disabled={isSubmitting}
             activeOpacity={opacity.pressed}
             accessibilityRole="button"

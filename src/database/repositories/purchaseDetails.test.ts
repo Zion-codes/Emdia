@@ -67,11 +67,13 @@ describe("installment purchase details", () => {
       settledCount: 1,
       groupSettlement: null,
     });
-    await deleteTransaction(db, other.id);
+    await expect(deleteTransaction(db, other.id)).rejects.toThrow(
+      "Todas as parcelas já foram pagas. Estorne os pagamentos para excluir o lançamento."
+    );
     expect(
       (await getInstallmentPurchaseDetail(db, mine.id))!.shares
-    ).toHaveLength(1);
-    expect(await getInstallmentPurchaseDetail(db, other.id)).toBeNull();
+    ).toHaveLength(2);
+    expect(await getInstallmentPurchaseDetail(db, other.id)).not.toBeNull();
   });
 
   it("shows the full amount for independent purchases and handles missing owners", async () => {

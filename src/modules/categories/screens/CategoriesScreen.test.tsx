@@ -60,7 +60,19 @@ it("retries loading, prevents duplicate writes and preserves input across failed
     expect(
       await screen.findByText("Nenhuma categoria cadastrada.")
     ).toBeTruthy();
+    await fireEvent(
+      await screen.findByRole("button", { name: "Nova categoria" }),
+      "responderGrant",
+      {
+        persist: () => {},
+        nativeEvent: { touches: [], changedTouches: [] },
+      }
+    );
     await press("Nova categoria");
+    await fireEvent(
+      screen.getByLabelText("Nome da categoria"),
+      "submitEditing"
+    );
     await fireEvent.changeText(
       screen.getByLabelText("Nome da categoria"),
       "Saúde"
@@ -69,6 +81,8 @@ it("retries loading, prevents duplicate writes and preserves input across failed
     await act(async () => {
       await Promise.all([fireEvent.press(button), fireEvent.press(button)]);
     });
+    expect(await screen.findByLabelText("Salvando")).toBeTruthy();
+    screen.getByLabelText("Nome da categoria").props.onSubmitEditing();
     await press("Cancelar");
     expect(screen.getByLabelText("Nome da categoria")).toHaveDisplayValue(
       "Saúde"
@@ -84,6 +98,46 @@ it("retries loading, prevents duplicate writes and preserves input across failed
     expect(await screen.findByText("Categoria em conflito.")).toBeTruthy();
     await press("Salvar");
     expect(await screen.findByText("Saúde")).toBeTruthy();
+    await fireEvent(
+      await screen.findByRole("button", { name: "Nova categoria" }),
+      "responderGrant",
+      {
+        persist: () => {},
+        nativeEvent: { touches: [], changedTouches: [] },
+      }
+    );
+    await press("Nova categoria");
+    await fireEvent.changeText(
+      screen.getByLabelText("Nome da categoria"),
+      "Lazer"
+    );
+    await fireEvent(
+      screen.getByLabelText("Nome da categoria"),
+      "submitEditing"
+    );
+    expect(await screen.findByText("Lazer")).toBeTruthy();
+    let rejectUpdate!: (error: Error) => void;
+    const pendingUpdate = new Promise<categories.Category>((_, reject) => {
+      rejectUpdate = reject;
+    });
+    jest
+      .spyOn(categories, "updateCategory")
+      .mockReturnValueOnce(pendingUpdate)
+      .mockRejectedValueOnce(
+        new DatabaseError("CONFLICT", "Conflito ao editar.")
+      );
+    await press("Editar Saúde");
+    await press("Salvar");
+    await press("Fechar");
+    await press("Excluir Saúde");
+    await act(async () => rejectUpdate(new Error("write")));
+    expect(
+      await screen.findByText(
+        "Não foi possível concluir a operação. Tente novamente."
+      )
+    ).toBeTruthy();
+    await press("Salvar");
+    expect(await screen.findByText("Conflito ao editar.")).toBeTruthy();
   } finally {
     jest.restoreAllMocks();
     await db.closeAsync();
@@ -100,6 +154,14 @@ it("persists a category and its budget across SQLite connections and requires co
     expect(
       await screen.findByText("Nenhuma categoria cadastrada.")
     ).toBeTruthy();
+    await fireEvent(
+      await screen.findByRole("button", { name: "Nova categoria" }),
+      "responderGrant",
+      {
+        persist: () => {},
+        nativeEvent: { touches: [], changedTouches: [] },
+      }
+    );
     await press("Nova categoria");
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
     await fireEvent.changeText(

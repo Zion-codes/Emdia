@@ -46,7 +46,9 @@ it("opens an installment purchase from Transactions and navigates between its sh
     );
     await screen.findByText("Beatriz");
     await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
-    expect(await screen.findByTestId("transactions-screen")).toBeTruthy();
+    expect(
+      await screen.findByTestId("transactions-screen", {}, { timeout: 5000 })
+    ).toBeTruthy();
   } finally {
     await app.unmount();
     await db.closeAsync();

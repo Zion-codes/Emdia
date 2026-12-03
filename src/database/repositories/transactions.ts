@@ -123,6 +123,11 @@ export interface UpdateTransactionInput {
   recurrence?: boolean;
   active?: boolean;
   notes?: string | null;
+  amount?: number;
+  dueDate?: string;
+  installmentsCount?: number;
+  recurrenceScope?: "this" | "this_and_future" | "all";
+  occurrenceNumber?: number;
 }
 
 export interface DuplicateCheckInput {
@@ -924,6 +929,198 @@ export async function updateTransaction(
     const nextNotes =
       input.notes !== undefined ? normalizeNotes(input.notes) : existing.notes;
 
+    const installmentRows = await txn.getAllAsync<InstallmentRow>(
+      `SELECT id, transaction_id, number, amount, paid_amount, due_date,
+              paid_at, status, created_at, updated_at
+       FROM installments WHERE transaction_id = ? AND deleted_at IS NULL
+       ORDER BY number`,
+      existing.id
+    );
+    const requestedCount =
+      input.installmentsCount === undefined
+        ? existing.installments_count
+        : validateInstallmentsCount(input.installmentsCount);
+    const baselineRow =
+      installmentRows.find(
+        (row) => row.status !== "PAID" && row.paid_amount === 0
+      ) ?? installmentRows[0];
+    const isRecurring = existing.recurrence === 1;
+    // Valores idênticos aos atuais não são uma alteração (o formulário reenvia
+    // todos os campos), então não disparam as regras de proteção.
+    const parsedDate =
+      input.dueDate === undefined ? null : normalizeDateKey(input.dueDate);
+    const requestedDate =
+      !isRecurring && parsedDate === baselineRow?.due_date ? null : parsedDate;
+    const parsedAmount =
+      input.amount === undefined ? null : toPositiveCents(input.amount);
+    const requestedAmount =
+      !isRecurring && parsedAmount === existing.amount ? null : parsedAmount;
+    const isSplit = existing.group_id !== null;
+
+    if (
+      isSplit &&
+      (requestedCount !== existing.installments_count ||
+        requestedDate !== null ||
+        requestedAmount !== null)
+    ) {
+      throw new DatabaseError(
+        "VALIDATION_ERROR",
+        "Valor, data e parcelas não podem ser alterados em lançamentos divididos entre responsáveis."
+      );
+    }
+
+    if (
+      existing.recurrence === 1 &&
+      requestedCount !== existing.installments_count
+    ) {
+      throw new DatabaseError(
+        "VALIDATION_ERROR",
+        "A quantidade de parcelas não pode ser alterada em lançamentos recorrentes."
+      );
+    }
+
+    const paidRows = installmentRows.filter((row) => row.status === "PAID");
+    const partialRows = installmentRows.filter(
+      (row) => row.status !== "PAID" && row.paid_amount > 0
+    );
+    if (
+      partialRows.length > 0 &&
+      (requestedAmount !== null ||
+        requestedDate !== null ||
+        requestedCount !== existing.installments_count)
+    ) {
+      throw new DatabaseError(
+        "CONFLICT",
+        "Estorne os pagamentos parciais antes de alterar valor, data ou parcelas."
+      );
+    }
+    if (
+      existing.recurrence !== 1 &&
+      existing.installments_count === 1 &&
+      paidRows.length > 0 &&
+      (requestedAmount !== null || requestedDate !== null)
+    ) {
+      throw new DatabaseError(
+        "CONFLICT",
+        "Estorne o pagamento para alterar valor ou data."
+      );
+    }
+    if (
+      existing.recurrence === 1 &&
+      input.recurrenceScope === undefined &&
+      (requestedAmount !== null || requestedDate !== null)
+    ) {
+      throw new DatabaseError(
+        "VALIDATION_ERROR",
+        "Escolha o escopo da alteração recorrente."
+      );
+    }
+    if (
+      paidRows.length > 0 &&
+      input.invoiceId !== undefined &&
+      input.invoiceId !== existing.invoice_id
+    ) {
+      throw new DatabaseError(
+        "CONFLICT",
+        "A fatura de parcelas pagas não pode ser alterada."
+      );
+    }
+
+    let nextTotalCents = requestedAmount ?? existing.amount;
+    let nextInstallmentsCount = existing.installments_count;
+    let recurringRowsToUpdate: InstallmentRow[] | null = null;
+    if (existing.recurrence === 1 && input.recurrenceScope) {
+      const occurrenceNumber = input.occurrenceNumber ?? 1;
+      const selected = installmentRows.find(
+        (row) => row.number === occurrenceNumber
+      );
+      if (!selected)
+        throw new DatabaseError("NOT_FOUND", "Ocorrência não encontrada.");
+      const scopeRows = installmentRows.filter((row) => {
+        if (row.status === "PAID") return false;
+        if (input.recurrenceScope === "this")
+          return row.number === occurrenceNumber;
+        if (input.recurrenceScope === "this_and_future")
+          return row.number >= occurrenceNumber;
+        return true;
+      });
+      if (scopeRows.length === 0)
+        throw new DatabaseError(
+          "CONFLICT",
+          "Não há ocorrências em aberto neste escopo."
+        );
+      recurringRowsToUpdate = scopeRows;
+      nextTotalCents = requestedAmount ?? selected.amount;
+    } else if (
+      existing.recurrence !== 1 &&
+      (requestedAmount !== null ||
+        requestedDate !== null ||
+        input.installmentsCount !== undefined)
+    ) {
+      const paidCents = paidRows.reduce((sum, row) => sum + row.amount, 0);
+      const remainingCents = nextTotalCents - paidCents;
+      if (remainingCents < 0)
+        throw new DatabaseError(
+          "VALIDATION_ERROR",
+          "O novo valor não pode ser menor que a soma das parcelas pagas."
+        );
+      if (remainingCents > 0 && requestedCount <= paidRows.length) {
+        throw new DatabaseError(
+          "VALIDATION_ERROR",
+          `O número de parcelas precisa ser maior que ${paidRows.length} parcelas já pagas.`
+        );
+      }
+      const openCount =
+        remainingCents === 0 ? 0 : requestedCount - paidRows.length;
+      const openAmounts =
+        openCount > 0 ? distributeCents(remainingCents, openCount, "last") : [];
+      const openRows = installmentRows.filter(
+        (row) => row.status !== "PAID" && row.paid_amount === 0
+      );
+      const timestamp = nowIsoUtc();
+      for (let index = 0; index < openCount; index += 1) {
+        const row = openRows[index];
+        const number = paidRows.length + index + 1;
+        const dueDate = addMonthsToDateKey(
+          requestedDate ??
+            (paidRows.length > 0
+              ? (openRows[0]?.due_date ?? installmentRows[0].due_date)
+              : installmentRows[0].due_date),
+          index
+        );
+        if (row) {
+          await txn.runAsync(
+            `UPDATE installments SET number = ?, amount = ?, due_date = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+            number,
+            openAmounts[index],
+            dueDate,
+            timestamp,
+            row.id
+          );
+        } else {
+          await txn.runAsync(
+            `INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, 0, ?, NULL, 'PENDING', ?, ?, NULL)`,
+            generateUuid(),
+            existing.id,
+            number,
+            openAmounts[index],
+            dueDate,
+            timestamp,
+            timestamp
+          );
+        }
+      }
+      for (const row of openRows.slice(openCount)) {
+        await txn.runAsync(
+          `UPDATE installments SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+          timestamp,
+          timestamp,
+          row.id
+        );
+      }
+      nextInstallmentsCount = paidRows.length + openCount;
+    }
+
     if (nextRecurrence && existing.installments_count > 1) {
       throw new DatabaseError(
         "VALIDATION_ERROR",
@@ -945,25 +1142,45 @@ export async function updateTransaction(
        SET
          name = ?,
          type = ?,
+         amount = ?,
          category_id = ?,
          owner_id = ?,
          invoice_id = ?,
          recurrence = ?,
          active = ?,
          notes = ?,
+         installments_count = ?,
          updated_at = ?
        WHERE id = ? AND deleted_at IS NULL`,
       nextName,
       nextType,
+      nextTotalCents,
       nextCategoryId,
       nextOwnerId,
       nextInvoiceId,
       nextRecurrence ? 1 : 0,
       nextActive ? 1 : 0,
       nextNotes,
+      nextInstallmentsCount,
       timestamp,
       existing.id
     );
+
+    if (recurringRowsToUpdate) {
+      const timestamp = nowIsoUtc();
+      for (const row of recurringRowsToUpdate) {
+        const monthOffset = row.number - (input.occurrenceNumber ?? 1);
+        await txn.runAsync(
+          `UPDATE installments SET amount = ?, due_date = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND status != 'PAID'`,
+          requestedAmount ?? row.amount,
+          requestedDate === null
+            ? row.due_date
+            : addMonthsToDateKey(requestedDate, monthOffset),
+          timestamp,
+          row.id
+        );
+      }
+    }
 
     const installments = await fetchInstallmentsByTransactionId(
       txn,
@@ -975,12 +1192,12 @@ export async function updateTransaction(
       id: existing.id,
       name: nextName,
       type: nextType,
-      amount: fromCents(existing.amount),
+      amount: fromCents(nextTotalCents),
       categoryId: nextCategoryId,
       ownerId: nextOwnerId,
       invoiceId: nextInvoiceId,
       groupId: existing.group_id,
-      installmentsCount: existing.installments_count,
+      installmentsCount: nextInstallmentsCount,
       recurrence: nextRecurrence,
       active: nextActive,
       notes: nextNotes,

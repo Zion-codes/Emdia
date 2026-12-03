@@ -123,8 +123,8 @@ describe("InvoiceFormModal", () => {
       "abc"
     );
     await fireEvent.press(screen.getByTestId("invoice-submit-button"));
-    expect(screen.getByTestId("invoice-form-error").props.children).toBe(
-      "Informe um limite válido maior ou igual a zero."
+    expect(screen.getByTestId("invoice-form-error").props.children).toMatch(
+      /Use até duas casas decimais/
     );
 
     await fireEvent.changeText(screen.getByTestId("invoice-limit-input"), "");

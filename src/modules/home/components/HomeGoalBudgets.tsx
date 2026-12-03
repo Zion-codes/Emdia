@@ -12,6 +12,7 @@ import {
 import {
   formatAmountInput,
   formatMonthYear,
+  INVALID_AMOUNT_FORMAT_MESSAGE,
   parseAmount,
 } from "../../../shared/utils/format";
 import { fontFamily } from "../../../theme/tokens";
@@ -68,7 +69,12 @@ export function HomeGoal({
   };
   const save = async () => {
     const parsed = parseAmount(amount);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    if (!Number.isFinite(parsed)) {
+      setError(INVALID_AMOUNT_FORMAT_MESSAGE);
+      return;
+    }
+
+    if (parsed <= 0) {
       setError("Informe um valor maior que zero.");
       return;
     }

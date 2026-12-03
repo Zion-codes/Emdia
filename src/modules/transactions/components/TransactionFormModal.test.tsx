@@ -184,6 +184,10 @@ describe("TransactionFormModal", () => {
       "0,001"
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId("tx-form-amount-input"), "0");
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(
       screen.getByText("Informe um valor válido maior que zero.")
     ).toBeTruthy();
@@ -193,9 +197,7 @@ describe("TransactionFormModal", () => {
       "abc"
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
-    expect(
-      screen.getByText("Informe um valor válido maior que zero.")
-    ).toBeTruthy();
+    expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
@@ -278,7 +280,7 @@ describe("TransactionFormModal", () => {
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.changeText(
       screen.getByTestId("tx-form-amount-input"),
-      "250,50"
+      "250.50"
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-owner"));

@@ -14,7 +14,11 @@ import {
   useColors,
   useThemedStyles,
 } from "../../../shared/theme";
-import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
+import {
+  formatAmountInput,
+  INVALID_AMOUNT_FORMAT_MESSAGE,
+  parseAmount,
+} from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { usePrivacy } from "../../../state/privacy";
 import { avatarPalette } from "../../../theme/colors";
@@ -106,14 +110,13 @@ function InvoiceFormContent({
       resolvedLimit = isEditing && isHidden ? undefined : 0;
     } else {
       const parsedLimit = parseAmount(trimmedLimit);
-      const limitCents = Number.isFinite(parsedLimit)
-        ? Math.round((parsedLimit + Number.EPSILON) * 100)
-        : -1;
-      if (
-        !Number.isFinite(parsedLimit) ||
-        limitCents < 0 ||
-        !Number.isSafeInteger(limitCents)
-      ) {
+      if (!Number.isFinite(parsedLimit)) {
+        setErrorMessage(INVALID_AMOUNT_FORMAT_MESSAGE);
+        return;
+      }
+
+      const limitCents = Math.round((parsedLimit + Number.EPSILON) * 100);
+      if (limitCents < 0 || !Number.isSafeInteger(limitCents)) {
         setErrorMessage("Informe um limite válido maior ou igual a zero.");
         return;
       }
@@ -290,7 +293,12 @@ function InvoiceFormContent({
       </View>
 
       {errorMessage ? (
-        <Text style={styles.errorText} testID="invoice-form-error">
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={styles.errorText}
+          testID="invoice-form-error"
+        >
           {errorMessage}
         </Text>
       ) : null}

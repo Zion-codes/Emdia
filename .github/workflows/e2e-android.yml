@@ -16,6 +16,7 @@ concurrency:
 
 env:
   MAESTRO_VERSION: 2.13.0
+  MAESTRO_CLI_NO_ANALYTICS: "1"
   ANDROID_API_LEVEL: 34
 
 jobs:

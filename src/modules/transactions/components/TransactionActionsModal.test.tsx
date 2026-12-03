@@ -10,6 +10,7 @@ import * as SQLite from "expo-sqlite";
 import {
   advanceRecurringInstallment,
   deleteTransaction,
+  getTransactionDeletionSummary,
   stopRecurrence,
   type TransactionListItem,
 } from "../../../database";
@@ -25,6 +26,7 @@ jest.mock("../../../database", () => {
     advanceRecurringInstallment: jest.fn(),
     stopRecurrence: jest.fn(),
     deleteTransaction: jest.fn(),
+    getTransactionDeletionSummary: jest.fn(),
   };
 });
 jest.mock("../../../state/database", () => ({
@@ -37,6 +39,7 @@ jest.mock("../../../state/privacy", () => ({
 const mockAdvance = jest.mocked(advanceRecurringInstallment);
 const mockStopRecurrence = jest.mocked(stopRecurrence);
 const mockDeleteTransaction = jest.mocked(deleteTransaction);
+const mockGetDeletionSummary = jest.mocked(getTransactionDeletionSummary);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
 
@@ -79,6 +82,12 @@ describe("TransactionActionsModal", () => {
     jest.clearAllMocks();
     mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
     mockUseMoney.mockReturnValue((value: number) => `R$ ${value.toFixed(2)}`);
+    mockGetDeletionSummary.mockResolvedValue({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 1,
+      totalInstallments: 1,
+    });
   });
 
   it("waits for the actions sheet to dismiss before opening the editor on iOS", async () => {
@@ -287,6 +296,9 @@ describe("TransactionActionsModal", () => {
     );
 
     await fireEvent.press(screen.getByTestId("action-delete-button"));
+    await waitFor(() => {
+      expect(screen.getByText(/Excluir "Academia"\?/)).toBeTruthy();
+    });
     await fireEvent.press(screen.getByTestId("actions-confirm-execute-button"));
 
     await waitFor(() => {
@@ -304,5 +316,140 @@ describe("TransactionActionsModal", () => {
       expect(onMutated).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("shows the consequence when deleting a transaction with no paid installments", async () => {
+    mockGetDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 10,
+      totalInstallments: 10,
+    });
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({ installmentsCount: 10 })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("action-delete-button"));
+    expect(
+      await screen.findByText(
+        'Excluir "Academia"? O lançamento e suas 10 parcelas serão removidos.'
+      )
+    ).toBeTruthy();
+    expect(screen.getByTestId("actions-confirm-execute-button")).toBeTruthy();
+  });
+
+  it("explains that fully paid transactions must be reverted before deletion", async () => {
+    mockGetDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 10,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 0,
+      totalInstallments: 10,
+    });
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({ installmentsCount: 10 })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("action-delete-button"));
+    expect(
+      await screen.findByText(
+        "Todas as parcelas já foram pagas. Estorne os pagamentos para excluir o lançamento."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByTestId("actions-confirm-execute-button")).toBeNull();
+  });
+
+  it("explains which paid and open installments will be retained or excluded", async () => {
+    mockGetDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 6,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 4,
+      totalInstallments: 10,
+    });
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({ installmentsCount: 10 })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("action-delete-button"));
+    expect(
+      await screen.findByText(
+        "6 parcelas pagas serão mantidas no histórico. 4 parcelas em aberto serão excluídas."
+      )
+    ).toBeTruthy();
+    expect(screen.getByTestId("actions-confirm-execute-button")).toBeTruthy();
+  });
+
+  it("explains that a partially paid installment stays in the history", async () => {
+    mockGetDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 1,
+      unpaidInstallments: 0,
+      totalInstallments: 1,
+    });
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem()}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("action-delete-button"));
+    expect(
+      await screen.findByText(
+        "0 parcelas pagas e 1 com pagamento parcial serão mantidas no histórico. 0 parcelas em aberto serão excluídas."
+      )
+    ).toBeTruthy();
+    expect(screen.getByTestId("actions-confirm-execute-button")).toBeTruthy();
+  });
+
+  it("shows an error if installment counts cannot be loaded", async () => {
+    mockGetDeletionSummary.mockRejectedValueOnce(
+      new Error("Banco indisponível")
+    );
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem()}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("action-delete-button"));
+    expect(
+      await screen.findByText("Não foi possível verificar as parcelas.")
+    ).toBeTruthy();
+    expect(screen.queryByTestId("actions-confirm-box")).toBeNull();
   });
 });

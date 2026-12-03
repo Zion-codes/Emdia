@@ -3,8 +3,13 @@ import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { DatabaseError } from "../errors";
 import { generateUuid, nowIsoUtc } from "../utils";
 import { createCategory } from "./categories";
-import { settleInstallment, type InstallmentStatus } from "./installments";
+import {
+  registerInstallmentPayment,
+  settleInstallment,
+  type InstallmentStatus,
+} from "./installments";
 import { createOwner, getSelfOwner } from "./owners";
+import { getMonthlySummary } from "./summary";
 import {
   type AmountMode,
   createSplitTransaction,
@@ -12,6 +17,7 @@ import {
   deleteTransaction,
   deleteTransactionGroup,
   findDuplicateTransactions,
+  getTransactionDeletionSummary,
   getTransactionById,
   getTransactionGroup,
   listTransactions,
@@ -540,6 +546,199 @@ describe("transactions repository", () => {
     await expect(deleteTransactionGroup(db, "  ")).rejects.toThrow(
       DatabaseError
     );
+  });
+
+  it("preserves paid installment history when deleting a partially paid transaction", async () => {
+    const owner = (await getSelfOwner(db))!;
+    const purchase = await createTransaction(db, {
+      name: "Compra 10x",
+      type: "EXPENSE",
+      amount: 1000,
+      dueDate: "2026-01-10",
+      ownerId: owner.id,
+      installmentsCount: 10,
+    });
+
+    for (const installment of purchase.installments.slice(0, 6)) {
+      await settleInstallment(db, installment.id, {
+        confirmed: true,
+        paidAt: "2026-01-15",
+      });
+    }
+
+    const realizedBefore = await Promise.all(
+      purchase.installments.slice(0, 6).map((installment) =>
+        getMonthlySummary(db, {
+          month: installment.dueDate.slice(0, 7),
+          referenceDate: new Date(2026, 0, 20),
+        })
+      )
+    );
+    expect(
+      realizedBefore.map((summary) => summary.totals.paidExpenseTotal)
+    ).toEqual([100, 100, 100, 100, 100, 100]);
+
+    await deleteTransaction(db, purchase.id);
+
+    const activeInstallments = await db.getAllAsync<{
+      status: string;
+      deleted_at: string | null;
+    }>(
+      "SELECT status, deleted_at FROM installments WHERE transaction_id = ?",
+      purchase.id
+    );
+    expect(
+      activeInstallments.filter((row) => row.deleted_at === null)
+    ).toHaveLength(6);
+    expect(
+      activeInstallments.filter((row) => row.deleted_at !== null)
+    ).toHaveLength(4);
+    expect((await getTransactionById(db, purchase.id))?.id).toBe(purchase.id);
+
+    const realizedAfter = await Promise.all(
+      purchase.installments.slice(0, 6).map((installment) =>
+        getMonthlySummary(db, {
+          month: installment.dueDate.slice(0, 7),
+          referenceDate: new Date(2026, 0, 20),
+        })
+      )
+    );
+    expect(
+      realizedAfter.map((summary) => summary.totals.paidExpenseTotal)
+    ).toEqual(realizedBefore.map((summary) => summary.totals.paidExpenseTotal));
+  });
+
+  it("blocks deleting a transaction whose installments are all paid without changing data", async () => {
+    const owner = (await getSelfOwner(db))!;
+    const purchase = await createTransaction(db, {
+      name: "Quitada",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-01-10",
+      ownerId: owner.id,
+      installmentsCount: 2,
+    });
+    for (const installment of purchase.installments) {
+      await settleInstallment(db, installment.id, { confirmed: true });
+    }
+
+    await expect(deleteTransaction(db, purchase.id)).rejects.toThrow(
+      "Todas as parcelas já foram pagas. Estorne os pagamentos para excluir o lançamento."
+    );
+    expect((await getTransactionById(db, purchase.id))?.id).toBe(purchase.id);
+    expect(
+      await db.getFirstAsync<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM installments WHERE transaction_id = ? AND deleted_at IS NULL",
+        purchase.id
+      )
+    ).toEqual({ count: 2 });
+  });
+
+  it("returns zero deletion counts when a transaction has no active installments", async () => {
+    const owner = (await getSelfOwner(db))!;
+    const purchase = await createTransaction(db, {
+      name: "Sem parcelas ativas",
+      type: "EXPENSE",
+      amount: 10,
+      dueDate: "2026-01-10",
+      ownerId: owner.id,
+    });
+    await db.runAsync(
+      "UPDATE installments SET deleted_at = ? WHERE transaction_id = ?",
+      nowIsoUtc(),
+      purchase.id
+    );
+
+    await expect(
+      getTransactionDeletionSummary(db, purchase.id)
+    ).resolves.toEqual({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 0,
+      totalInstallments: 0,
+    });
+  });
+
+  it("uses zero deletion counts when the database has no aggregate row", async () => {
+    const database = {
+      getFirstAsync: jest.fn().mockResolvedValue(null),
+    } as unknown as SQLite.SQLiteDatabase;
+
+    await expect(
+      getTransactionDeletionSummary(database, "transaction-id")
+    ).resolves.toEqual({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 0,
+      unpaidInstallments: 0,
+      totalInstallments: 0,
+    });
+  });
+
+  it("preserves a partially paid installment because it contributes to realized totals", async () => {
+    const owner = (await getSelfOwner(db))!;
+    const purchase = await createTransaction(db, {
+      name: "Parcela paga em parte",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-01-10",
+      ownerId: owner.id,
+      installmentsCount: 2,
+    });
+    await registerInstallmentPayment(db, {
+      installmentId: purchase.installments[0].id,
+      amount: 25,
+    });
+
+    await deleteTransaction(db, purchase.id);
+
+    expect((await getTransactionById(db, purchase.id))?.id).toBe(purchase.id);
+    expect(
+      await db.getFirstAsync<{
+        paid_amount: number;
+        deleted_at: string | null;
+      }>(
+        "SELECT paid_amount, deleted_at FROM installments WHERE id = ?",
+        purchase.installments[0].id
+      )
+    ).toMatchObject({ paid_amount: 2500, deleted_at: null });
+    expect(
+      await db.getFirstAsync<{ deleted_at: string | null }>(
+        "SELECT deleted_at FROM installments WHERE id = ?",
+        purchase.installments[1].id
+      )
+    ).toMatchObject({ deleted_at: expect.any(String) });
+  });
+
+  it("preserves paid installments per transaction when deleting a group", async () => {
+    const owner = (await getSelfOwner(db))!;
+    const secondOwner = await createOwner(db, { name: "Pessoa da divisão" });
+    const split = await createSplitTransaction(db, {
+      name: "Despesa compartilhada",
+      type: "EXPENSE",
+      totalAmount: 200,
+      dueDate: "2026-01-10",
+      parts: [
+        { ownerId: owner.id, amount: 100 },
+        { ownerId: secondOwner.id, amount: 100 },
+      ],
+    });
+    const first = split[0];
+    const second = split[1];
+    const groupId = first.groupId as string;
+    await settleInstallment(db, first.installments[0].id, {
+      confirmed: true,
+    });
+
+    await deleteTransactionGroup(db, groupId);
+
+    expect((await getTransactionById(db, first.id))?.id).toBe(first.id);
+    expect(await getTransactionById(db, second.id)).toBeNull();
+    expect(
+      await db.getFirstAsync<{ deleted_at: string | null }>(
+        "SELECT deleted_at FROM installments WHERE id = ?",
+        first.installments[0].id
+      )
+    ).toEqual({ deleted_at: null });
   });
 
   it("lists transactions with filters, escaped search, includeOverdue, and sorting", async () => {

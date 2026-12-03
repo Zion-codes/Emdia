@@ -364,6 +364,7 @@ describe("invoices repository", () => {
       payInvoice(db, {
         invoiceId: "   ",
         month: "2026-05",
+        expectedPendingAmount: 100,
       })
     ).rejects.toThrow(DatabaseError);
 
@@ -371,6 +372,7 @@ describe("invoices repository", () => {
       payInvoice(db, {
         invoiceId: "missing",
         month: "2026-05",
+        expectedPendingAmount: 100,
       })
     ).rejects.toThrow(DatabaseError);
 
@@ -378,8 +380,12 @@ describe("invoices repository", () => {
       payInvoice(db, {
         invoiceId: invoice.id,
         month: "2026-05",
+        expectedPendingAmount: 100,
       })
-    ).rejects.toThrow(DatabaseError);
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      data: { currentPendingAmount: 0 },
+    });
 
     const txFirst = await createTransaction(db, {
       name: "Primeira",
@@ -460,6 +466,7 @@ describe("invoices repository", () => {
     const fullResult = await payInvoice(db, {
       invoiceId: invoice.id,
       month: "2026-05",
+      expectedPendingAmount: 140,
     });
 
     expect(fullResult).toMatchObject({
@@ -481,6 +488,85 @@ describe("invoices repository", () => {
       monthTotal: 300,
       monthPaid: 300,
       monthPending: 0,
+    });
+  });
+
+  it("enforces compare-and-set expectedPendingAmount on full invoice payment", async () => {
+    const owner = await requireSelfOwner(db);
+    const invoice = await createInvoice(db, {
+      name: "Inter",
+      limitAmount: 2000,
+      dueDay: 15,
+    });
+
+    await createTransaction(db, {
+      name: "Item 1",
+      type: "EXPENSE",
+      amount: 10.1,
+      dueDate: "2026-06-05",
+      ownerId: owner.id,
+      invoiceId: invoice.id,
+    });
+    await createTransaction(db, {
+      name: "Item 2",
+      type: "EXPENSE",
+      amount: 20.2,
+      dueDate: "2026-06-10",
+      ownerId: owner.id,
+      invoiceId: invoice.id,
+    });
+
+    await expect(
+      payInvoice(db, {
+        invoiceId: invoice.id,
+        month: "2026-06",
+      })
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
+
+    await expect(
+      payInvoice(db, {
+        invoiceId: invoice.id,
+        month: "2026-06",
+        expectedPendingAmount: 0,
+      })
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
+
+    await expect(
+      payInvoice(db, {
+        invoiceId: invoice.id,
+        month: "2026-06",
+        expectedPendingAmount: 10.1,
+      })
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      data: { currentPendingAmount: 30.3 },
+    });
+
+    const summaryBeforeRetry = await getInvoiceMonthSummary(
+      db,
+      invoice.id,
+      "2026-06"
+    );
+    expect(summaryBeforeRetry.paidAmount).toBe(0);
+    expect(summaryBeforeRetry.pendingAmount).toBe(30.3);
+    expect(
+      summaryBeforeRetry.installments.every((item) => item.status === "PENDING")
+    ).toBe(true);
+
+    const settled = await payInvoice(db, {
+      invoiceId: invoice.id,
+      month: "2026-06",
+      expectedPendingAmount: 10.1 + 20.2,
+    });
+    expect(settled).toMatchObject({
+      paidAmount: 30.3,
+      remainingMonthAmount: 0,
+      settledCount: 2,
+      partiallyPaidCount: 0,
     });
   });
 });

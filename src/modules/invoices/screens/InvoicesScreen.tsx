@@ -527,6 +527,7 @@ export function InvoicesScreen({
         pendingAmount={summaryQuery.data?.pendingAmount ?? 0}
         onClose={() => setPaymentModalVisible(false)}
         onSuccess={invalidateInvoiceData}
+        onConflict={invalidateInvoiceData}
       />
     </ScreenContainer>
   );

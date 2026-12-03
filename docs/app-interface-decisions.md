@@ -98,3 +98,23 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
 - **Tabela `installment_payments` e cache derivado (migração 005):** cada pagamento (total, parcial, de fatura, de grupo ou quitação de saldo de compra) insere um registro em `installment_payments`; estornos aplicam soft delete (`deleted_at`) nos registros correspondentes. As colunas `installments.paid_amount`, `installments.status` e `installments.paid_at` são mantidas como cache derivado dos pagamentos ativos, recalculado na mesma transação por um único helper do repositório (`recordInstallmentPaymentInTxn` / `voidInstallmentPaymentsInTxn` / `syncInstallmentPaymentCacheInTxn`).
 - **Migração de dados e backup v5:** na migração `005_installment_payments` e no passo `v5` de `BACKUP_SCHEMA_MIGRATIONS`, cada parcela com `paid_amount > 0` gera 1 registro com `amount = paid_amount` e `paid_at = installments.paid_at` (ou `due_date` se nulo).
 - **UI de parcelas parcialmente pagas:** nos locais já existentes de detalhe/ações do lançamento (`PurchaseDetailScreen` e `TransactionActionsModal`), parcelas parcialmente pagas exibem a lista de pagamentos registrados (data e valor).
+
+## ZIO-40: "Falta pagar" mensal e atrasos de meses anteriores separados
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+`src/database/repositories/summary.ts` calculava `overdueCount` e `overdueAmount` globalmente para qualquer parcela `EXPENSE`/`PENDING` com `due_date < todayKey`, somando esse total ao `toPayAmount` do mês selecionado. Ao consultar maio, entravam dívidas vencidas de janeiro; ao consultar um mês passado, entravam vencidas de meses posteriores, causando divergência entre "Falta pagar" e a lista "Para pagar" e falso contexto histórico.
+
+### Decisão
+
+- **"Falta pagar" estritamente mensal:** `toPayAmount` (`summary.ts`) passa a somar apenas o saldo pendente (`amount - paidAmount`) das despesas (`EXPENSE` / `PENDING`) com `due_date` dentro do mês selecionado, incluindo as parcelas vencidas desse mesmo mês e as recorrências projetadas. `overdueCount` e `overdueAmount` de `MonthlySummary` também contabilizam exclusivamente as parcelas reais vencidas (`!isProjected && isOverdue`) do mês selecionado.
+- **Atrasos de meses anteriores separados e restritos ao mês corrente:** `MonthlySummary` ganha `previousMonthsOverdueCount` e `previousMonthsOverdueAmount`, calculados via `getOverdueSummary` com cutoff exclusivo `substr(i.due_date, 1, 10) < "{mês}-01"` (respeitando `EXPENSE`, `PENDING`, soft deletes e filtros de responsável/categoria) apenas quando `month === toMonthKey(referenceDate)`. Em meses passados e futuros, ambos são sempre zero.
+- **Consulta histórica:** meses passados continuam exibindo o estado atual das parcelas do mês (não uma fotografia da época), sem absorver dívidas de outros meses. O regime de caixa do realizado (ZIO-39) permanece inalterado.
+- **Apresentação na Início:**
+  - `HomeBalance`: logo abaixo da pílula mensal, exibe o bloco de alerta `"Atrasado de meses anteriores"` somente quando `previousMonthsOverdueCount > 0`. Quando o mês corrente está quitado mas há atraso anterior, a pílula troca `"Tudo pago"` por `"Nenhuma pendência em {mês}"` em apresentação neutra; meses vazios mantêm `"Nenhum lançamento em {mês}"` sem sinal de sucesso.
+  - `HomeScreen`: o headline do mês corrente soma `overdueCount + previousMonthsOverdueCount`; nos meses não correntes, o texto delimita o atraso ou a ausência dele ao próprio mês (`"Nenhuma conta atrasada em {mês}"`, `"1 conta atrasada em {mês}"`, `"N contas atrasadas em {mês}"`), evitando o `"você está em dia"` global.
+  - `HomeBills`: continua exclusivamente mensal e exibe ícone neutro no estado vazio quando `previousMonthsOverdueCount > 0`.
+  - Gráficos (`HomeExpenses`), orçamentos (`HomeBudgets`) e lista `bills` permanecem estritamente mensais.

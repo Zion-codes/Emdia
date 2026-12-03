@@ -62,6 +62,10 @@ appId: app.zioncodes.emdia
     id: "home-goal-input-preview"
     text: "Valor: R\\$.*200,00"
 - tapOn: "Salvar meta"
+- scrollUntilVisible:
+    element:
+      id: "home-goal-progress"
+    direction: DOWN
 - assertVisible:
     id: "home-goal-progress"
     text: "R\\$.*50,00 de R\\$.*200,00 · restam R\\$.*150,00"
@@ -90,7 +94,7 @@ appId: app.zioncodes.emdia
 - tapOn: "Todas"
 - scrollUntilVisible:
     element:
-      id: "home-goal-card"
+      id: "home-goal-progress"
     direction: DOWN
 - assertNotVisible:
     id: "home-goal-filter-notice"

@@ -42,7 +42,10 @@ it("sets and edits the local goal, retaining the prior month and recovering from
   try {
     await fireEvent.press(screen.getByLabelText("Definir meta de gastos"));
     await fireEvent.press(screen.getByRole("button", { name: "Salvar meta" }));
-    expect(screen.getByText(/Informe um valor/)).toBeTruthy();
+    expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Valor da meta"), "0");
+    await fireEvent.press(screen.getByRole("button", { name: "Salvar meta" }));
+    expect(screen.getByText(/Informe um valor maior que zero/)).toBeTruthy();
     await fireEvent.changeText(
       screen.getByLabelText("Valor da meta"),
       "1.000,00"

@@ -36,4 +36,30 @@ describe("format utilities", () => {
     expect(parseAmount(" 99,90 ")).toBe(99.9);
     expect(formatAmountInput(42.5)).toBe("42,50");
   });
+
+  it.each([
+    ["12,50", 12.5],
+    ["12.50", 12.5],
+    ["1.234,56", 1234.56],
+    ["1234.5", 1234.5],
+    ["1234", 1234],
+    ["1.234,00", 1234],
+    ["0", 0],
+  ])("parses %s as %s", (input, expected) => {
+    expect(parseAmount(input)).toBe(expected);
+  });
+
+  it.each([
+    "1.234",
+    "12.345",
+    "12,345",
+    "1234.567",
+    "1.234,567",
+    "12.34,56",
+    "1,234.56",
+    "1 2",
+    "1e3",
+  ])("rejects ambiguous or invalid amount %s", (input) => {
+    expect(parseAmount(input)).toBeNaN();
+  });
 });

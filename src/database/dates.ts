@@ -134,6 +134,40 @@ export function toLocalDateKey(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export function normalizePaidAtToLocalDate(value: string): string;
+export function normalizePaidAtToLocalDate(value: string | null): string | null;
+export function normalizePaidAtToLocalDate(
+  value: string | null
+): string | null {
+  if (value === null) {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (isValidDateKey(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.includes("T") && isValidDateKey(trimmed.slice(0, 10))) {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      return toLocalDateKey(parsed);
+    }
+  }
+
+  return value;
+}
+
+export function resolvePaidAt(paidAt?: string): string {
+  if (paidAt === undefined) {
+    return toLocalDateKey();
+  }
+
+  const trimmed = paidAt.trim();
+  const datePart = normalizeDateKey(trimmed);
+  return trimmed.includes("T") ? toLocalDateKey(new Date(trimmed)) : datePart;
+}
+
 export function diffMonths(fromMonthKey: string, toMonthKey: string): number {
   const [fromYear, fromMonth] = fromMonthKey.split("-").map(Number);
   const [toYear, toMonth] = toMonthKey.split("-").map(Number);

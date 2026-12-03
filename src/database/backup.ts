@@ -1,5 +1,9 @@
 import * as SQLite from "expo-sqlite";
-import { isValidDateKey, isValidMonthKey } from "./dates";
+import {
+  isValidDateKey,
+  isValidMonthKey,
+  normalizePaidAtToLocalDate,
+} from "./dates";
 import { DatabaseError } from "./errors";
 import { getDatabaseVersion, MIGRATIONS } from "./migrations";
 import {
@@ -210,6 +214,14 @@ const BACKUP_SCHEMA_MIGRATIONS: Record<number, BackupPayloadMigrationStep> = {
         ? { ...row, name: DEFAULT_SELF_OWNER_NAME }
         : row
     ),
+  }),
+  // v4 padronizou installments.paid_at como date key local (YYYY-MM-DD).
+  4: (tables) => ({
+    ...tables,
+    installments: tables.installments.map((row) => ({
+      ...row,
+      paid_at: normalizePaidAtToLocalDate(row.paid_at),
+    })),
   }),
 };
 
@@ -1178,7 +1190,7 @@ export async function restoreDatabaseBackup(
         row.amount,
         row.paid_amount,
         row.due_date,
-        row.paid_at,
+        normalizePaidAtToLocalDate(row.paid_at),
         row.status,
         row.created_at,
         row.updated_at,

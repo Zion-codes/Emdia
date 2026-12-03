@@ -569,4 +569,57 @@ describe("invoices repository", () => {
       partiallyPaidCount: 0,
     });
   });
+
+  it("records local date key paidAt when payInvoice omits paidAt at 22:00 UTC-3", async () => {
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
+    jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
+
+    try {
+      const owner = await requireSelfOwner(db);
+      const invoice = await createInvoice(db, {
+        name: "Nubank",
+        limitAmount: 1000,
+        dueDay: 10,
+      });
+
+      await createTransaction(db, {
+        name: "Mercado",
+        type: "EXPENSE",
+        amount: 80,
+        dueDate: "2026-12-10",
+        ownerId: owner.id,
+        invoiceId: invoice.id,
+      });
+
+      await payInvoice(db, {
+        invoiceId: invoice.id,
+        month: "2026-12",
+        expectedPendingAmount: 80,
+      });
+
+      const summary = await getInvoiceMonthSummary(db, invoice.id, "2026-12");
+      expect(summary.installments[0].paidAt).toBe("2026-11-30");
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  });
 });

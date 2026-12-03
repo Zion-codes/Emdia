@@ -526,4 +526,73 @@ describe("summary repository", () => {
       hasInvoice: false,
     });
   });
+
+  it("computes monthly realized totals accurately when paid_at is a local date key", async () => {
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
+    jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
+
+    try {
+      const ownerId = (await getSelfOwner(db))!.id;
+      const salary = await createTransaction(db, {
+        ownerId,
+        name: "Salário Novembro",
+        type: "INCOME",
+        amount: 3000,
+        dueDate: "2026-11-30",
+      });
+      const rent = await createTransaction(db, {
+        ownerId,
+        name: "Aluguel Novembro",
+        type: "EXPENSE",
+        amount: 1200,
+        dueDate: "2026-11-30",
+      });
+
+      const settledSalary = await settleInstallment(
+        db,
+        salary.installments[0].id,
+        { confirmed: true }
+      );
+      const settledRent = await settleInstallment(db, rent.installments[0].id, {
+        confirmed: true,
+      });
+
+      expect(settledSalary.paidAt).toBe("2026-11-30");
+      expect(settledRent.paidAt).toBe("2026-11-30");
+
+      const summary = await getMonthlySummary(db, {
+        month: "2026-11",
+        referenceDate: new Date("2026-12-01T01:00:00.000Z"),
+      });
+      expect(summary.totals).toEqual({
+        incomeTotal: 3000,
+        expenseTotal: 1200,
+        cashFlow: 1800,
+        paidIncomeTotal: 3000,
+        paidExpenseTotal: 1200,
+        realizedCashFlow: 1800,
+      });
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  });
 });

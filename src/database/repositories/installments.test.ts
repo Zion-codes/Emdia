@@ -227,7 +227,7 @@ describe("installments repository", () => {
     expect(settled.status).toBe("PAID");
     expect(settled.paidAmount).toBe(250);
     expect(settled.remainingAmount).toBe(0);
-    expect(settled.paidAt).toBe("2026-06-10T14:30:00-03:00");
+    expect(settled.paidAt).toBe("2026-06-10");
 
     await expect(
       settleInstallment(db, installmentId, { confirmed: true })
@@ -375,5 +375,85 @@ describe("installments repository", () => {
     expect(revertedWithPartial.every((item) => item.paidAmount === 0)).toBe(
       true
     );
+  });
+
+  it("records local date key paidAt across installment, group, and recurrence payments at 22:00 UTC-3", async () => {
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
+    jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
+
+    try {
+      const selfOwner = (await getSelfOwner(db))!;
+      const friend = await createOwner(db, { name: "Carlos" });
+
+      const direct = await createTransaction(db, {
+        name: "Internet",
+        type: "EXPENSE",
+        amount: 100,
+        dueDate: "2026-12-05",
+        ownerId: selfOwner.id,
+      });
+      const paidDirect = await registerInstallmentPayment(db, {
+        installmentId: direct.installments[0].id,
+        amount: 100,
+      });
+      expect(paidDirect.paidAt).toBe("2026-11-30");
+      expect(paidDirect.updatedAt).toBe("2026-12-01T01:00:00.000Z");
+
+      const recurring = await createTransaction(db, {
+        name: "Academia",
+        type: "EXPENSE",
+        amount: 120,
+        dueDate: "2026-11-30",
+        ownerId: selfOwner.id,
+        recurrence: true,
+      });
+      const settledRecurring = await settleInstallment(
+        db,
+        recurring.installments[0].id,
+        { confirmed: true }
+      );
+      expect(settledRecurring.paidAt).toBe("2026-11-30");
+
+      const split = await createSplitTransaction(db, {
+        name: "Jantar",
+        type: "EXPENSE",
+        totalAmount: 200,
+        dueDate: "2026-11-30",
+        parts: [
+          { ownerId: selfOwner.id, amount: 100 },
+          { ownerId: friend.id, amount: 100 },
+        ],
+      });
+      const settledGroup = await settleTransactionGroup(
+        db,
+        split[0].groupId as string,
+        { confirmed: true }
+      );
+      expect(settledGroup.map((item) => item.paidAt)).toEqual([
+        "2026-11-30",
+        "2026-11-30",
+      ]);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
   });
 });

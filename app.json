@@ -9,11 +9,6 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#05070D",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#05070D"
-    },
     "ios": {
       "bundleIdentifier": "app.zioncodes.emdia",
       "buildNumber": "1",
@@ -30,7 +25,6 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#05070D"
       },
-      "edgeToEdgeEnabled": true,
       "permissions": [
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT"

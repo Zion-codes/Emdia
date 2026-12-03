@@ -118,7 +118,9 @@ Esta seção resume todos os comandos do fluxo de qualidade, publicação da pol
    - **Necessidade:** valida regras de estilo, hooks do React e retornos explícitos nas camadas críticas.
 3. `npm run format:check` (`prettier --check .`)
    - **Necessidade:** garante formatação padronizada em JSON, TS/TSX e HTML (como `docs/privacy-policy/index.html`).
-4. `npm test` (`jest --coverage`)
+4. `npx expo-doctor`
+   - **Necessidade:** valida o schema de configuração do Expo (`app.json`), consistência de lockfile e compatibilidade das dependências com o Expo SDK.
+5. `npm test` (`jest --coverage`)
    - **Necessidade:** executa a suíte de testes unitários e de integração garantindo 100% de cobertura antes de gerar builds ou publicar.
 
 ### B. Política de Privacidade no Netlify

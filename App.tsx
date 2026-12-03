@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import RootNavigator from "./src/navigation/RootNavigator";
 import { LockScreen } from "./src/shared/components/LockScreen";
+import { PrivacyCover } from "./src/shared/components/PrivacyCover";
 import {
   createThemedStyles,
   useColorSchemeName,
@@ -43,6 +44,7 @@ function AppGate({ queryClient }: { queryClient: QueryClient }): JSX.Element {
         </QueryClientProvider>
       </DatabaseProvider>
       <LockScreen />
+      <PrivacyCover />
     </>
   );
 }

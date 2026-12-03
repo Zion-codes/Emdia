@@ -31,6 +31,7 @@
     "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.4",
     "expo-local-authentication": "~57.0.3",
+    "expo-screen-capture": "~57.0.4",
     "expo-sharing": "~57.0.27",
     "expo-sqlite": "~57.0.7",
     "expo-status-bar": "~57.0.1",

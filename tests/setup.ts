@@ -165,6 +165,11 @@ jest.mock("expo-local-authentication", () => ({
   supportedAuthenticationTypesAsync: jest.fn(async () => [1]),
 }));
 
+jest.mock("expo-screen-capture", () => ({
+  preventScreenCaptureAsync: jest.fn(async () => undefined),
+  allowScreenCaptureAsync: jest.fn(async () => undefined),
+}));
+
 jest.mock("@react-native-community/datetimepicker", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   const { View } =

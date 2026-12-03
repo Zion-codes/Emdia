@@ -16,12 +16,54 @@ type BalanceProps = {
   ownerLabel: string;
 };
 
+type BalancePillTone = "due" | "done" | "neutral";
+
+function resolveBalancePill(
+  toPayAmount: number,
+  hasEntries: boolean,
+  hasPreviousOverdue: boolean,
+  monthName: string,
+  formattedToPay: string
+): {
+  tone: BalancePillTone;
+  icon:
+    "alert-circle-outline" | "checkmark-circle-outline" | "calendar-outline";
+  text: string;
+} {
+  if (toPayAmount > 0) {
+    return {
+      tone: "due",
+      icon: "alert-circle-outline",
+      text: "Falta pagar " + formattedToPay,
+    };
+  }
+  if (!hasEntries) {
+    return {
+      tone: "neutral",
+      icon: "calendar-outline",
+      text: "Nenhum lançamento em " + monthName,
+    };
+  }
+  if (hasPreviousOverdue) {
+    return {
+      tone: "neutral",
+      icon: "calendar-outline",
+      text: "Nenhuma pendência em " + monthName,
+    };
+  }
+  return {
+    tone: "done",
+    icon: "checkmark-circle-outline",
+    text: "Tudo pago",
+  };
+}
+
 export function HomeBalance({ summary, month, ownerLabel }: BalanceProps) {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const money = useMoney();
   const { isHidden, toggle } = usePrivacy();
-  const due = summary.toPayAmount > 0;
+  const hasPreviousOverdue = summary.previousMonthsOverdueCount > 0;
   const hasEntries =
     summary.totals.incomeTotal > 0 || summary.totals.expenseTotal > 0;
   const balance = money(summary.totals.cashFlow);
@@ -29,6 +71,23 @@ export function HomeBalance({ summary, month, ownerLabel }: BalanceProps) {
   const previousMonthName = formatMonth(
     new Date(summary.comparison.previousMonth + "-01T12:00:00")
   );
+  const pill = resolveBalancePill(
+    summary.toPayAmount,
+    hasEntries,
+    hasPreviousOverdue,
+    monthName,
+    money(summary.toPayAmount)
+  );
+  const pillStyleByTone: Record<BalancePillTone, object> = {
+    due: styles.pillDue,
+    done: styles.pillDone,
+    neutral: styles.pillNeutral,
+  };
+  const pillColorByTone: Record<BalancePillTone, string> = {
+    due: colors.dangerOnPrimary,
+    done: colors.successOnPrimary,
+    neutral: colors.textOnPrimaryMuted,
+  };
   const entries = [
     {
       label: "Entradas",
@@ -80,26 +139,45 @@ export function HomeBalance({ summary, month, ownerLabel }: BalanceProps) {
       >
         {balance}
       </Text>
-      <View style={[styles.pill, due ? styles.pillDue : styles.pillDone]}>
-        <Icon
-          name={
-            due
-              ? "alert-circle-outline"
-              : hasEntries
-                ? "checkmark-circle-outline"
-                : "calendar-outline"
-          }
-          size={14}
-          color={due ? colors.dangerOnPrimary : colors.successOnPrimary}
-        />
+      <View style={[styles.pill, pillStyleByTone[pill.tone]]}>
+        <Icon name={pill.icon} size={14} color={pillColorByTone[pill.tone]} />
         <Text style={styles.pillText} testID="home-to-pay-amount">
-          {due
-            ? "Falta pagar " + money(summary.toPayAmount)
-            : hasEntries
-              ? "Tudo pago"
-              : "Nenhum lançamento em " + monthName}
+          {pill.text}
         </Text>
       </View>
+      {hasPreviousOverdue && (
+        <View
+          style={styles.previousOverdue}
+          testID="home-previous-overdue-alert"
+        >
+          <View style={styles.previousOverdueHeader}>
+            <Icon
+              name="alert-circle"
+              size={15}
+              color={colors.dangerOnPrimary}
+            />
+            <Text
+              accessibilityRole="header"
+              style={styles.previousOverdueTitle}
+            >
+              Atrasado de meses anteriores
+            </Text>
+          </View>
+          <View style={styles.previousOverdueDetails}>
+            <Text
+              style={styles.previousOverdueAmount}
+              testID="home-previous-overdue-amount"
+            >
+              {money(summary.previousMonthsOverdueAmount)}
+            </Text>
+            <Text style={styles.previousOverdueCount}>
+              {summary.previousMonthsOverdueCount === 1
+                ? "1 conta atrasada"
+                : `${summary.previousMonthsOverdueCount} contas atrasadas`}
+            </Text>
+          </View>
+        </View>
+      )}
       <View style={styles.summaryRow}>
         {entries.map((entry) => {
           const change =
@@ -191,8 +269,50 @@ const themedStyles = createThemedStyles((colors) => ({
   pillDone: {
     backgroundColor: colors.successSubtle,
   },
+  pillNeutral: {
+    backgroundColor: colors.dividerOnPrimary,
+  },
   pillText: {
     fontSize: 13,
+    fontWeight: "600",
+    color: colors.textOnPrimary,
+  },
+  previousOverdue: {
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.dividerOnPrimary,
+    backgroundColor: colors.dangerSubtle,
+    gap: 4,
+  },
+  previousOverdueHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  previousOverdueTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "600",
+    color: colors.dangerOnPrimary,
+  },
+  previousOverdueDetails: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  previousOverdueAmount: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.textOnPrimary,
+    fontVariant: ["tabular-nums"],
+  },
+  previousOverdueCount: {
+    fontSize: 12,
     fontWeight: "600",
     color: colors.textOnPrimary,
   },

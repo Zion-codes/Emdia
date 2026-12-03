@@ -17,7 +17,8 @@ export async function loadHomeDashboard(
   db: SQLiteDatabase,
   month: string,
   categoryId: string | null,
-  ownerFilter: string | null
+  ownerFilter: string | null,
+  referenceDate: Date = new Date()
 ) {
   const owner = await getSelfOwner(db);
   if (!owner)
@@ -36,6 +37,7 @@ export async function loadHomeDashboard(
         month,
         ownerId,
         categoryId: categoryId ?? undefined,
+        referenceDate,
       }),
       listCategories(db),
       listSummaryMonths(db, ownerId),
@@ -65,7 +67,7 @@ export async function loadHomeDashboard(
   const expenses = Array.from(amounts.values())
     .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "pt-BR"))
     .map(({ cents, ...group }) => ({ ...group, amount: cents / 100 }));
-  const current = toMonthKey(new Date());
+  const current = toMonthKey(referenceDate);
   const months = Array.from(
     new Set([
       current,

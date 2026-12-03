@@ -48,3 +48,120 @@ it("shows local cash flow, scales long values and hides changes with privacy ena
   await fireEvent.press(screen.getByLabelText("Mostrar valores"));
   expect(screen.getByText("−20% vs. outubro")).toBeTruthy();
 });
+
+it("renders previous-months overdue alert in all combinations and hides raw values for screen readers", async () => {
+  const db = await createTestDatabase();
+  const baseSummary = await getMonthlySummary(db, { month: "2026-11" });
+  await db.closeAsync();
+  await setStored("hide_values", "false");
+
+  const renderSummary = (overrides: Partial<typeof baseSummary>) => {
+    const next = {
+      ...baseSummary,
+      totals: { ...baseSummary.totals },
+      comparison: { ...baseSummary.comparison },
+      ...overrides,
+    };
+    return (
+      <PrivacyProvider>
+        <HomeBalance summary={next} month="2026-11" ownerLabel="Todos" />
+      </PrivacyProvider>
+    );
+  };
+
+  // 1. Nenhuma pendência mensal nem anterior (com lançamentos)
+  const view = await render(
+    renderSummary({
+      totals: { ...baseSummary.totals, expenseTotal: 100 },
+      toPayAmount: 0,
+      previousMonthsOverdueCount: 0,
+      previousMonthsOverdueAmount: 0,
+    })
+  );
+  expect(await screen.findByText("Tudo pago")).toBeTruthy();
+  expect(screen.queryByTestId("home-previous-overdue-alert")).toBeNull();
+
+  // 2. Só dívida anterior (mês quitado com lançamentos) -> neutro, sem "Tudo pago"
+  await view.rerender(
+    renderSummary({
+      totals: { ...baseSummary.totals, expenseTotal: 100 },
+      toPayAmount: 0,
+      previousMonthsOverdueCount: 1,
+      previousMonthsOverdueAmount: 150,
+    })
+  );
+  expect(screen.queryByText("Tudo pago")).toBeNull();
+  expect(screen.getByTestId("home-to-pay-amount")).toHaveTextContent(
+    "Nenhuma pendência em novembro"
+  );
+  expect(
+    screen.getByRole("header", { name: "Atrasado de meses anteriores" })
+  ).toBeTruthy();
+  expect(screen.getByTestId("home-previous-overdue-amount")).toHaveTextContent(
+    /150,00/
+  );
+  expect(screen.getByText("1 conta atrasada")).toBeTruthy();
+
+  // 3. Mês vazio com atraso anterior
+  await view.rerender(
+    renderSummary({
+      totals: { ...baseSummary.totals, incomeTotal: 0, expenseTotal: 0 },
+      toPayAmount: 0,
+      previousMonthsOverdueCount: 1,
+      previousMonthsOverdueAmount: 80,
+    })
+  );
+  expect(screen.queryByText("Tudo pago")).toBeNull();
+  expect(screen.getByTestId("home-to-pay-amount")).toHaveTextContent(
+    "Nenhum lançamento em novembro"
+  );
+  expect(screen.getByTestId("home-previous-overdue-alert")).toBeTruthy();
+
+  // 4. Só mensal
+  await view.rerender(
+    renderSummary({
+      totals: { ...baseSummary.totals, expenseTotal: 50 },
+      toPayAmount: 50,
+      previousMonthsOverdueCount: 0,
+      previousMonthsOverdueAmount: 0,
+    })
+  );
+  expect(screen.getByTestId("home-to-pay-amount")).toHaveTextContent(
+    /Falta pagar R\$.*50,00/
+  );
+  expect(screen.queryByTestId("home-previous-overdue-alert")).toBeNull();
+
+  // 5. Ambas (mensal + anterior plural) + privacidade com leitor de tela
+  await view.rerender(
+    renderSummary({
+      totals: { ...baseSummary.totals, expenseTotal: 50 },
+      toPayAmount: 25,
+      previousMonthsOverdueCount: 2,
+      previousMonthsOverdueAmount: 320,
+    })
+  );
+  expect(screen.getByTestId("home-to-pay-amount")).toHaveTextContent(
+    /Falta pagar R\$.*25,00/
+  );
+  expect(screen.getByTestId("home-previous-overdue-amount")).toHaveTextContent(
+    /320,00/
+  );
+  expect(screen.getByText("2 contas atrasadas")).toBeTruthy();
+
+  await fireEvent.press(screen.getByLabelText("Ocultar valores"));
+  expect(screen.getByTestId("home-previous-overdue-amount")).toHaveTextContent(
+    HIDDEN_MONEY
+  );
+  expect(screen.getByTestId("home-to-pay-amount")).toHaveTextContent(
+    "Falta pagar " + HIDDEN_MONEY
+  );
+  expect(screen.getByText("2 contas atrasadas")).toBeTruthy();
+  const root = screen.root;
+  expect(root).not.toBeNull();
+  const labels = root!
+    .queryAll((node) => typeof node.props.accessibilityLabel === "string")
+    .map((node) => node.props.accessibilityLabel as string);
+  for (const label of labels) {
+    expect(label).not.toMatch(/320|25/);
+  }
+});

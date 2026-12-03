@@ -63,6 +63,8 @@ describe("summary repository", () => {
       },
       overdueCount: 0,
       overdueAmount: 0,
+      previousMonthsOverdueCount: 0,
+      previousMonthsOverdueAmount: 0,
       toPayAmount: 0,
       categoryBudgets: [],
       goalAmount: null,
@@ -234,19 +236,20 @@ describe("summary repository", () => {
     expect(await getMonthlySummary(db, options)).toEqual(forecast);
   });
 
-  it("computes overdue and toPayAmount without double counting and respecting local date", async () => {
+  it("computes monthly toPayAmount/overdue and separates previousMonthsOverdue only in the current month", async () => {
     const selfOwner = (await getSelfOwner(db))!;
 
-    const oldOverdue = await createTransaction(db, {
-      name: "Conta Fevereiro",
+    const janOverdue = await createTransaction(db, {
+      name: "Conta Janeiro",
       type: "EXPENSE",
       amount: 300,
-      dueDate: "2026-02-20",
+      dueDate: "2026-01-20",
       ownerId: selfOwner.id,
     });
     await registerInstallmentPayment(db, {
-      installmentId: oldOverdue.installments[0].id,
+      installmentId: janOverdue.installments[0].id,
       amount: 100,
+      paidAt: "2026-02-05",
     });
 
     await createTransaction(db, {
@@ -300,14 +303,37 @@ describe("summary repository", () => {
       ownerId: selfOwner.id,
     });
 
-    const summary = await getMonthlySummary(db, {
-      month: "2026-04",
-      referenceDate: new Date(2026, 3, 15, 23, 30, 0),
-    });
+    const referenceDate = new Date(2026, 3, 15, 23, 30, 0);
 
-    expect(summary.overdueCount).toBe(2);
-    expect(summary.overdueAmount).toBe(450);
-    expect(summary.toPayAmount).toBe(1000);
+    const aprilSummary = await getMonthlySummary(db, {
+      month: "2026-04",
+      referenceDate,
+    });
+    expect(aprilSummary.overdueCount).toBe(1);
+    expect(aprilSummary.overdueAmount).toBe(250);
+    expect(aprilSummary.previousMonthsOverdueCount).toBe(1);
+    expect(aprilSummary.previousMonthsOverdueAmount).toBe(200);
+    expect(aprilSummary.toPayAmount).toBe(800);
+
+    const januarySummary = await getMonthlySummary(db, {
+      month: "2026-01",
+      referenceDate,
+    });
+    expect(januarySummary.overdueCount).toBe(1);
+    expect(januarySummary.overdueAmount).toBe(200);
+    expect(januarySummary.previousMonthsOverdueCount).toBe(0);
+    expect(januarySummary.previousMonthsOverdueAmount).toBe(0);
+    expect(januarySummary.toPayAmount).toBe(200);
+
+    const maySummary = await getMonthlySummary(db, {
+      month: "2026-05",
+      referenceDate,
+    });
+    expect(maySummary.overdueCount).toBe(0);
+    expect(maySummary.overdueAmount).toBe(0);
+    expect(maySummary.previousMonthsOverdueCount).toBe(0);
+    expect(maySummary.previousMonthsOverdueAmount).toBe(0);
+    expect(maySummary.toPayAmount).toBe(700);
   });
 
   it("filters summary metrics by ownerId", async () => {
@@ -367,9 +393,11 @@ describe("summary repository", () => {
     expect(otherSummary.ownerId).toBe(otherOwner.id);
     expect(otherSummary.totals.incomeTotal).toBe(800);
     expect(otherSummary.totals.expenseTotal).toBe(200);
-    expect(otherSummary.overdueCount).toBe(1);
-    expect(otherSummary.overdueAmount).toBe(150);
-    expect(otherSummary.toPayAmount).toBe(350);
+    expect(otherSummary.overdueCount).toBe(0);
+    expect(otherSummary.overdueAmount).toBe(0);
+    expect(otherSummary.previousMonthsOverdueCount).toBe(1);
+    expect(otherSummary.previousMonthsOverdueAmount).toBe(150);
+    expect(otherSummary.toPayAmount).toBe(200);
     expect(otherSummary.categoryBudgets[0].spentAmount).toBe(200);
   });
 
@@ -712,5 +740,272 @@ describe("summary repository", () => {
       (await getMonthlySummary(db, { month: "2026-01", referenceDate: ref }))
         .toPayAmount
     ).toBe(100);
+  });
+
+  it("handles month-start cutoffs, today-not-overdue, Dec/Jan rollover, and local date near UTC midnight", async () => {
+    const ownerId = (await getSelfOwner(db))!.id;
+
+    await createTransaction(db, {
+      name: "Fim de Dezembro",
+      type: "EXPENSE",
+      amount: 120,
+      dueDate: "2025-12-31",
+      ownerId,
+    });
+    await createTransaction(db, {
+      name: "Dia 1 Janeiro",
+      type: "EXPENSE",
+      amount: 80,
+      dueDate: "2026-01-01",
+      ownerId,
+    });
+
+    const janFirstSummary = await getMonthlySummary(db, {
+      month: "2026-01",
+      referenceDate: new Date(2026, 0, 1, 12, 0, 0),
+    });
+    expect(janFirstSummary.toPayAmount).toBe(80);
+    expect(janFirstSummary.overdueCount).toBe(0);
+    expect(janFirstSummary.overdueAmount).toBe(0);
+    expect(janFirstSummary.previousMonthsOverdueCount).toBe(1);
+    expect(janFirstSummary.previousMonthsOverdueAmount).toBe(120);
+
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
+
+    try {
+      await createTransaction(db, {
+        name: "Vence Hoje Local",
+        type: "EXPENSE",
+        amount: 45,
+        dueDate: "2026-11-30",
+        ownerId,
+      });
+
+      const localRef = new Date("2026-12-01T01:00:00.000Z");
+      const novSummary = await getMonthlySummary(db, {
+        month: "2026-11",
+        referenceDate: localRef,
+      });
+      expect(novSummary.toPayAmount).toBe(45);
+      expect(novSummary.overdueCount).toBe(0);
+      expect(novSummary.previousMonthsOverdueCount).toBe(2);
+      expect(novSummary.previousMonthsOverdueAmount).toBe(200);
+
+      const decSummary = await getMonthlySummary(db, {
+        month: "2026-12",
+        referenceDate: localRef,
+      });
+      expect(decSummary.previousMonthsOverdueCount).toBe(0);
+      expect(decSummary.previousMonthsOverdueAmount).toBe(0);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  it("excludes PAID, INCOME, deleted transactions and projected recurrences from overdue and previousMonthsOverdue", async () => {
+    const ownerId = (await getSelfOwner(db))!.id;
+
+    const paidOld = await createTransaction(db, {
+      name: "Paga Antiga",
+      type: "EXPENSE",
+      amount: 90,
+      dueDate: "2026-01-10",
+      ownerId,
+    });
+    await settleInstallment(db, paidOld.installments[0].id, {
+      confirmed: true,
+      paidAt: "2026-01-10",
+    });
+
+    await createTransaction(db, {
+      name: "Receita Antiga",
+      type: "INCOME",
+      amount: 500,
+      dueDate: "2026-01-15",
+      ownerId,
+    });
+
+    const deletedOld = await createTransaction(db, {
+      name: "Deletada Antiga",
+      type: "EXPENSE",
+      amount: 70,
+      dueDate: "2026-01-20",
+      ownerId,
+    });
+    await deleteTransaction(db, deletedOld.id);
+
+    await createTransaction(db, {
+      name: "Assinatura Recorrente",
+      type: "EXPENSE",
+      amount: 50,
+      dueDate: "2026-02-05",
+      ownerId,
+      recurrence: true,
+    });
+
+    const referenceDate = new Date(2026, 3, 20, 12, 0, 0);
+    const aprilSummary = await getMonthlySummary(db, {
+      month: "2026-04",
+      referenceDate,
+    });
+
+    // Only the materialized Feb installment counts as previousMonthsOverdue;
+    // the projected April recurrence enters only monthly toPayAmount.
+    expect(aprilSummary.toPayAmount).toBe(50);
+    expect(aprilSummary.overdueCount).toBe(0);
+    expect(aprilSummary.overdueAmount).toBe(0);
+    expect(aprilSummary.previousMonthsOverdueCount).toBe(1);
+    expect(aprilSummary.previousMonthsOverdueAmount).toBe(50);
+  });
+
+  it("applies owner, category and uncategorized filters to both monthly and previousMonthsOverdue metrics", async () => {
+    const selfOwner = (await getSelfOwner(db))!;
+    const maria = await createOwner(db, { name: "Maria" });
+    const food = await createCategory(db, { name: "Mercado" });
+    const transport = await createCategory(db, { name: "Transporte" });
+
+    await createTransaction(db, {
+      name: "Mercado Antigo Meu",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-02-10",
+      ownerId: selfOwner.id,
+      categoryId: food.id,
+    });
+    await createTransaction(db, {
+      name: "Transporte Antigo Maria",
+      type: "EXPENSE",
+      amount: 75,
+      dueDate: "2026-02-15",
+      ownerId: maria.id,
+      categoryId: transport.id,
+    });
+    await createTransaction(db, {
+      name: "Avulsa Antiga Meu",
+      type: "EXPENSE",
+      amount: 40,
+      dueDate: "2026-03-05",
+      ownerId: selfOwner.id,
+    });
+    await createTransaction(db, {
+      name: "Mercado Abril Meu",
+      type: "EXPENSE",
+      amount: 60,
+      dueDate: "2026-04-05",
+      ownerId: selfOwner.id,
+      categoryId: food.id,
+    });
+    await createTransaction(db, {
+      name: "Avulsa Abril Maria",
+      type: "EXPENSE",
+      amount: 25,
+      dueDate: "2026-04-20",
+      ownerId: maria.id,
+    });
+
+    const referenceDate = new Date(2026, 3, 15, 12, 0, 0);
+
+    const all = await getMonthlySummary(db, {
+      month: "2026-04",
+      referenceDate,
+    });
+    expect(all.toPayAmount).toBe(85);
+    expect(all.overdueCount).toBe(1);
+    expect(all.overdueAmount).toBe(60);
+    expect(all.previousMonthsOverdueCount).toBe(3);
+    expect(all.previousMonthsOverdueAmount).toBe(215);
+
+    const mineFood = await getMonthlySummary(db, {
+      month: "2026-04",
+      ownerId: selfOwner.id,
+      categoryId: food.id,
+      referenceDate,
+    });
+    expect(mineFood.toPayAmount).toBe(60);
+    expect(mineFood.overdueCount).toBe(1);
+    expect(mineFood.overdueAmount).toBe(60);
+    expect(mineFood.previousMonthsOverdueCount).toBe(1);
+    expect(mineFood.previousMonthsOverdueAmount).toBe(100);
+
+    const uncategorized = await getMonthlySummary(db, {
+      month: "2026-04",
+      categoryId: "uncategorized",
+      referenceDate,
+    });
+    expect(uncategorized.toPayAmount).toBe(25);
+    expect(uncategorized.overdueCount).toBe(0);
+    expect(uncategorized.previousMonthsOverdueCount).toBe(1);
+    expect(uncategorized.previousMonthsOverdueAmount).toBe(40);
+  });
+
+  it("tracks cent-level partial payments, full settlement, and revert on previousMonthsOverdue while preserving ZIO-39 cash basis", async () => {
+    const ownerId = (await getSelfOwner(db))!.id;
+    const janTx = await createTransaction(db, {
+      name: "Parcela Antiga Centavos",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-10",
+      ownerId,
+    });
+    const instId = janTx.installments[0].id;
+    const aprilRef = new Date(2026, 3, 15, 12, 0, 0);
+
+    await registerInstallmentPayment(db, {
+      installmentId: instId,
+      amount: 33.33,
+      paidAt: "2026-02-10",
+    });
+
+    const afterPartial = await getMonthlySummary(db, {
+      month: "2026-04",
+      referenceDate: aprilRef,
+    });
+    expect(afterPartial.previousMonthsOverdueCount).toBe(1);
+    expect(afterPartial.previousMonthsOverdueAmount).toBe(66.67);
+    expect(afterPartial.toPayAmount).toBe(0);
+    expect(afterPartial.totals.paidExpenseTotal).toBe(0);
+
+    await registerInstallmentPayment(db, {
+      installmentId: instId,
+      amount: 66.67,
+      paidAt: "2026-04-12",
+    });
+
+    const afterSettle = await getMonthlySummary(db, {
+      month: "2026-04",
+      referenceDate: aprilRef,
+    });
+    expect(afterSettle.previousMonthsOverdueCount).toBe(0);
+    expect(afterSettle.previousMonthsOverdueAmount).toBe(0);
+    expect(afterSettle.totals.paidExpenseTotal).toBe(66.67);
+
+    await revertInstallmentPayment(db, instId, { confirmed: true });
+
+    const afterRevert = await getMonthlySummary(db, {
+      month: "2026-04",
+      referenceDate: aprilRef,
+    });
+    expect(afterRevert.previousMonthsOverdueCount).toBe(1);
+    expect(afterRevert.previousMonthsOverdueAmount).toBe(100);
+    expect(afterRevert.totals.paidExpenseTotal).toBe(0);
   });
 });

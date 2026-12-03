@@ -15,7 +15,7 @@ import {
   useColors,
   useThemedStyles,
 } from "../../../shared/theme";
-import { toMonthKey } from "../../../shared/utils/format";
+import { formatMonth, toMonthKey } from "../../../shared/utils/format";
 import { useProfile } from "../../../state/profile";
 import { useIsWide } from "../../../theme/breakpoints";
 import { layout } from "../../../theme/layout";
@@ -30,16 +30,31 @@ import { useHomeDashboard } from "../useHomeDashboard";
 
 function headline(
   failed: boolean,
-  data: { overdue: number; hasEntries: boolean; firstUse: boolean } | undefined
+  data:
+    | {
+        overdue: number;
+        hasEntries: boolean;
+        firstUse: boolean;
+        isCurrentMonth: boolean;
+        monthName: string;
+      }
+    | undefined
 ) {
   if (failed) return "Não foi possível carregar suas contas";
   if (data === undefined) return "Carregando suas contas";
   if (data.firstUse) return "Vamos organizar suas contas";
   const overdue = data.overdue;
-  if (overdue === 0)
-    return data.hasEntries
+  if (overdue === 0) {
+    if (!data.hasEntries) return "Nenhum lançamento neste mês";
+    return data.isCurrentMonth
       ? "Nenhuma conta atrasada, você está em dia"
-      : "Nenhum lançamento neste mês";
+      : `Nenhuma conta atrasada em ${data.monthName}`;
+  }
+  if (!data.isCurrentMonth) {
+    return overdue === 1
+      ? `1 conta atrasada em ${data.monthName}`
+      : `${overdue} contas atrasadas em ${data.monthName}`;
+  }
   return overdue === 1
     ? "Você tem 1 conta atrasada"
     : `Você tem ${overdue} contas atrasadas`;
@@ -58,6 +73,8 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
   const request = useRef(0);
   const query = useHomeDashboard(month, categoryId, ownerFilter);
   const data = query.data;
+  const isCurrentMonth = month === toMonthKey(new Date());
+  const monthName = formatMonth(new Date(month + "-01T12:00:00"));
   const firstUse = data !== undefined && !data.firstUse.hasTransaction;
   const firstName = profile.name.trim().split(/\s+/)[0];
   const greeting =
@@ -123,6 +140,7 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
         bills={data.bills}
         month={month}
         ownerLabel={data.ownerLabel}
+        hasPreviousMonthsOverdue={data.summary.previousMonthsOverdueCount > 0}
         onOpen={open}
       />
       {categoryId === null && <HomeGoal summary={data.summary} month={month} />}
@@ -169,11 +187,15 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                 {headline(
                   query.isError,
                   data && {
-                    overdue: data.summary.overdueCount,
+                    overdue:
+                      data.summary.overdueCount +
+                      data.summary.previousMonthsOverdueCount,
                     hasEntries:
                       data.summary.totals.incomeTotal > 0 ||
                       data.summary.totals.expenseTotal > 0,
                     firstUse,
+                    isCurrentMonth,
+                    monthName,
                   }
                 )}
               </Text>

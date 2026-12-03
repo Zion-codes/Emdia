@@ -154,3 +154,66 @@ it("includes purchases from other owners by default and matches the invoice tota
     await db.closeAsync();
   }
 });
+
+it("uses injected referenceDate for current month, keeps charts/budgets/bills monthly, and exposes previousMonthsOverdue separately", async () => {
+  const db = await createTestDatabase();
+  try {
+    const owner = (await getSelfOwner(db))!;
+    const food = await createCategory(db, {
+      name: "Mercado",
+      color: "#227755",
+    });
+    await setCategoryBudget(db, food.id, "2026-04", 300);
+
+    await createTransaction(db, {
+      name: "Atrasada Janeiro",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-01-10",
+      ownerId: owner.id,
+      categoryId: food.id,
+    });
+    await createTransaction(db, {
+      name: "Conta Abril",
+      type: "EXPENSE",
+      amount: 120,
+      dueDate: "2026-04-20",
+      ownerId: owner.id,
+      categoryId: food.id,
+    });
+
+    const referenceDate = new Date(2026, 3, 15, 12, 0, 0);
+    const april = await loadHomeDashboard(
+      db,
+      "2026-04",
+      null,
+      null,
+      referenceDate
+    );
+
+    expect(april.summary.toPayAmount).toBe(120);
+    expect(april.summary.overdueCount).toBe(0);
+    expect(april.summary.previousMonthsOverdueCount).toBe(1);
+    expect(april.summary.previousMonthsOverdueAmount).toBe(200);
+    expect(april.bills.map((bill) => bill.name)).toEqual(["Conta Abril"]);
+    expect(april.expenses).toEqual([
+      { id: food.id, name: "Mercado", color: "#227755", amount: 120 },
+    ]);
+    expect(april.summary.categoryBudgets[0].spentAmount).toBe(120);
+    expect(april.months).toEqual(["2026-05", "2026-04", "2026-03", "2026-01"]);
+    expect(april.firstUse.hasTransaction).toBe(true);
+
+    const may = await loadHomeDashboard(
+      db,
+      "2026-05",
+      null,
+      null,
+      referenceDate
+    );
+    expect(may.summary.previousMonthsOverdueCount).toBe(0);
+    expect(may.summary.previousMonthsOverdueAmount).toBe(0);
+    expect(may.firstUse.hasTransaction).toBe(true);
+  } finally {
+    await db.closeAsync();
+  }
+});

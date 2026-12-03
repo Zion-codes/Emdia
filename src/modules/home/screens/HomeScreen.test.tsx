@@ -15,6 +15,7 @@ import {
   createTransaction,
   getSelfOwner,
   setGoalForMonth,
+  settleInstallment,
 } from "../../../database";
 import { useDatabase } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
@@ -116,6 +117,12 @@ describe("HomeScreen", () => {
       "Você tem 2 contas atrasadas"
     );
     expect(
+      screen.getByRole("header", { name: "Atrasado de meses anteriores" })
+    ).toBeTruthy();
+    expect(
+      screen.getByTestId("home-previous-overdue-amount")
+    ).toHaveTextContent(/300,00/);
+    expect(
       screen.queryByRole("button", { name: "Novo lançamento" })
     ).toBeNull();
     await fireEvent.press(
@@ -127,11 +134,127 @@ describe("HomeScreen", () => {
         /300,00 de.*1.000,00.*restam.*700,00/
       )
     );
+    expect(screen.getByTestId("home-status")).toHaveTextContent(
+      "1 conta atrasada em outubro"
+    );
+    expect(screen.queryByTestId("home-previous-overdue-alert")).toBeNull();
     await fireEvent.press(
       screen.getByRole("button", { name: "Contas de outubro, trocar mês" })
     );
     await fireEvent.press(screen.getByRole("radio", { name: "Novembro" }));
     expect(await screen.findByText(/250,00 acima da meta/)).toBeTruthy();
+  });
+
+  it("shows month-scoped headlines without global success on non-current months and scopes previous overdue by filters", async () => {
+    const maria = await createOwner(db, { name: "Maria" });
+    const paidSep = await createTransaction(db, {
+      ownerId,
+      name: "Quitada Setembro",
+      amount: 100,
+      type: "EXPENSE",
+      dueDate: "2026-09-10",
+    });
+    await settleInstallment(db, paidSep.installments[0].id, {
+      confirmed: true,
+      paidAt: "2026-09-10",
+    });
+    await createTransaction(db, {
+      ownerId,
+      name: "Atrasada Outubro 1",
+      amount: 80,
+      type: "EXPENSE",
+      dueDate: "2026-10-05",
+    });
+    await createTransaction(db, {
+      ownerId: maria.id,
+      name: "Atrasada Outubro Maria",
+      amount: 120,
+      type: "EXPENSE",
+      dueDate: "2026-10-08",
+    });
+
+    await open();
+    await screen.findByTestId("home-summary");
+    expect(screen.getByTestId("home-status")).toHaveTextContent(
+      "Você tem 2 contas atrasadas"
+    );
+    expect(screen.getByTestId("home-to-pay-amount")).toHaveTextContent(
+      "Nenhum lançamento em novembro"
+    );
+    expect(
+      screen.getByTestId("home-previous-overdue-amount")
+    ).toHaveTextContent(/200,00/);
+
+    // Filtrar por Você -> 1 conta atrasada (80,00)
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Responsável: Todos" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Você" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "Você tem 1 conta atrasada"
+      )
+    );
+    expect(
+      screen.getByTestId("home-previous-overdue-amount")
+    ).toHaveTextContent(/80,00/);
+
+    // Voltar para Todos antes de trocar de mês
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Responsável: Você" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Todos" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "Você tem 2 contas atrasadas"
+      )
+    );
+
+    // Mês passado com múltiplas atrasadas -> delimitado ao mês
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Contas de novembro, trocar mês" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Outubro" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "2 contas atrasadas em outubro"
+      )
+    );
+    expect(screen.queryByTestId("home-previous-overdue-alert")).toBeNull();
+
+    // Mês passado quitado -> "Nenhuma conta atrasada em setembro", sem "você está em dia"
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Contas de outubro, trocar mês" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Setembro" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "Nenhuma conta atrasada em setembro"
+      )
+    );
+    expect(screen.queryByText(/você está em dia/)).toBeNull();
+    expect(screen.queryByTestId("home-previous-overdue-alert")).toBeNull();
+
+    // Mês futuro vazio (Dezembro, acessível a partir de Novembro) -> "Nenhum lançamento neste mês" e sem alerta anterior
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Contas de setembro, trocar mês" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Novembro" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "Você tem 2 contas atrasadas"
+      )
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Contas de novembro, trocar mês" })
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "Dezembro" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("home-status")).toHaveTextContent(
+        "Nenhum lançamento neste mês"
+      )
+    );
+    expect(screen.queryByTestId("home-previous-overdue-alert")).toBeNull();
   });
   it("filters by category and carries the selected month, owner and bill to Transactions", async () => {
     const category = await createCategory(db, { name: "Mercado", budget: 300 });
@@ -267,6 +390,7 @@ describe("HomeScreen", () => {
       );
       expect(screen.queryByText(/você está em dia/)).toBeNull();
       expect(screen.queryByText("Tudo pago")).toBeNull();
+      expect(screen.queryByTestId("home-previous-overdue-alert")).toBeNull();
       expect(screen.queryByTestId("home-to-pay-amount")).toBeNull();
       expect(screen.queryByTestId("home-cash-flow")).toBeNull();
       expect(stepLabel("name")).toBe("Defina seu nome, concluído");

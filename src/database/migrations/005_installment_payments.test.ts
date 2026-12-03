@@ -4,6 +4,7 @@ import { migration001InitialSchema } from "./001_initial_schema";
 import { migration002TransactionPurchaseDate } from "./002_transaction_purchase_date";
 import { migration003SelfOwnerDefaultName } from "./003_self_owner_default_name";
 import { migration004PaidAtLocalDate } from "./004_paid_at_local_date";
+import { migration005InstallmentPayments } from "./005_installment_payments";
 import { getDatabaseVersion, runMigrations } from "./index";
 
 describe("005_installment_payments", () => {
@@ -41,7 +42,15 @@ describe("005_installment_payments", () => {
         ('i-deleted-paid', 't1', 1, 5000, 5000, '2025-12-10', '2025-12-12', 'PAID', '${ts}', '${ts}', '${ts}');
     `);
 
-    expect(await runMigrations(db)).toBe(5);
+    expect(
+      await runMigrations(db, [
+        migration001InitialSchema,
+        migration002TransactionPurchaseDate,
+        migration003SelfOwnerDefaultName,
+        migration004PaidAtLocalDate,
+        migration005InstallmentPayments,
+      ])
+    ).toBe(5);
     expect(await getDatabaseVersion(db)).toBe(5);
 
     const payments = await db.getAllAsync<{

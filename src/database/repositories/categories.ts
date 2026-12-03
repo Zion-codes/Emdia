@@ -328,6 +328,14 @@ export async function deleteCategory(
     );
 
     await txn.runAsync(
+      `UPDATE installments
+       SET override_category_id = NULL, updated_at = ?
+       WHERE override_category_id = ? AND deleted_at IS NULL`,
+      timestamp,
+      id
+    );
+
+    await txn.runAsync(
       `UPDATE category_budgets
        SET deleted_at = ?, updated_at = ?
        WHERE category_id = ? AND deleted_at IS NULL`,

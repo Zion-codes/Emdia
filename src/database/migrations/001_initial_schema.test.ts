@@ -18,10 +18,10 @@ describe("001_initial_schema integration", () => {
 
   it("creates all 11 tables, enforces constraints and partial unique indexes, and seeds idempotently", async () => {
     const version = await runMigrations(db);
-    expect(version).toBe(5);
-    expect(await getDatabaseVersion(db)).toBe(5);
+    expect(version).toBe(6);
+    expect(await getDatabaseVersion(db)).toBe(6);
 
-    expect(await runMigrations(db)).toBe(5);
+    expect(await runMigrations(db)).toBe(6);
 
     const tables = await db.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"

@@ -54,10 +54,10 @@ async function seedFullSample(db: SQLite.SQLiteDatabase): Promise<void> {
       ('budget-1', 'cat-1', '2026-01', 200000, '${ts}', '${ts}', NULL),
       ('budget-deleted', 'cat-1', '2026-01', 150000, '${ts}', '${ts}', '${ts}');
 
-    INSERT INTO transactions (id, name, type, amount, category_id, owner_id, invoice_id, group_id, installments_count, recurrence, active, notes, created_at, updated_at, deleted_at)
+    INSERT INTO transactions (id, name, type, amount, template_amount, category_id, owner_id, invoice_id, group_id, installments_count, recurrence, active, notes, created_at, updated_at, deleted_at)
     VALUES
-      ('tx-1', 'Aluguel', 'EXPENSE', 180000, 'cat-1', 'owner-other', 'inv-1', NULL, 1, 1, 1, 'Mensal', '${ts}', '${ts}', NULL),
-      ('tx-2', 'Sem Categoria', 'INCOME', 50000, NULL, 'owner-other', NULL, 'grp-1', 1, 0, 1, NULL, '${ts}', '${ts}', '${ts}');
+      ('tx-1', 'Aluguel', 'EXPENSE', 180000, 180000, 'cat-1', 'owner-other', 'inv-1', NULL, 1, 1, 1, 'Mensal', '${ts}', '${ts}', NULL),
+      ('tx-2', 'Sem Categoria', 'INCOME', 50000, NULL, NULL, 'owner-other', NULL, 'grp-1', 1, 0, 1, NULL, '${ts}', '${ts}', '${ts}');
 
     INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, created_at, updated_at, deleted_at)
     VALUES
@@ -97,7 +97,7 @@ describe("database backup", () => {
     expect(payload.app).toBe(BACKUP_APP);
     expect(payload.format).toBe(BACKUP_FORMAT);
     expect(payload.backupVersion).toBe(BACKUP_VERSION);
-    expect(payload.schemaVersion).toBe(5);
+    expect(payload.schemaVersion).toBe(6);
     expect(payload.exportedAt).toBeTruthy();
 
     expect(payload.data.categories).toHaveLength(2);
@@ -116,7 +116,7 @@ describe("database backup", () => {
     expect(payload.data.investment_contributions).toHaveLength(1);
 
     const summary = summarizeBackup(payload);
-    expect(summary.schemaVersion).toBe(5);
+    expect(summary.schemaVersion).toBe(6);
     expect(summary.backupVersion).toBe(1);
     expect(summary.totalRecords).toBe(18);
     expect(summary.counts.transactions).toBe(2);
@@ -475,13 +475,19 @@ describe("database backup", () => {
     await seedFullSample(db);
     const backup = await exportDatabaseBackup(db);
 
-    const parsedOlder = parseAndValidateBackup(JSON.stringify(backup), 6);
+    const parsedOlder = parseAndValidateBackup(
+      JSON.stringify({ ...backup, schemaVersion: 5 }),
+      6
+    );
     expect(parsedOlder.schemaVersion).toBe(6);
 
-    expect(migrateBackupPayload(backup).schemaVersion).toBe(5);
+    expect(
+      migrateBackupPayload({ ...backup, schemaVersion: 5 }).schemaVersion
+    ).toBe(6);
+    expect(migrateBackupPayload(backup, 7, {}).schemaVersion).toBe(7);
 
-    const migrated = migrateBackupPayload(backup, 6, {
-      6: (tables) => ({
+    const migrated = migrateBackupPayload(backup, 7, {
+      7: (tables) => ({
         ...tables,
         categories: tables.categories.map((cat) => ({
           ...cat,
@@ -489,7 +495,7 @@ describe("database backup", () => {
         })),
       }),
     });
-    expect(migrated.schemaVersion).toBe(6);
+    expect(migrated.schemaVersion).toBe(7);
     expect(migrated.data.categories[1].icon).toBe("tag");
 
     expect(() =>
@@ -554,7 +560,7 @@ describe("database backup", () => {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
 
-    expect(result.schemaVersion).toBe(5);
+    expect(result.schemaVersion).toBe(6);
     expect(result.restoredCounts.categories).toBe(2);
     expect(result.restoredCounts.transactions).toBe(2);
     expect(result.recurrence.createdInstallmentsCount).toBe(2);
@@ -606,7 +612,7 @@ describe("database backup", () => {
     const backup = await exportDatabaseBackup(db);
     const mismatchedPayload: BackupPayloadV1 = {
       ...backup,
-      schemaVersion: 6,
+      schemaVersion: 7,
     };
 
     await expect(
@@ -702,7 +708,7 @@ describe("database backup", () => {
     });
 
     const parsed = parseAndValidateBackup(v1Json);
-    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.schemaVersion).toBe(6);
     expect(parsed.data.transactions.map((row) => row.purchase_date)).toEqual([
       null,
       null,
@@ -719,7 +725,7 @@ describe("database backup", () => {
     const result = await restoreDatabaseBackup(db, v1Payload, {
       referenceDate: new Date("2026-03-15T12:00:00.000Z"),
     });
-    expect(result.schemaVersion).toBe(5);
+    expect(result.schemaVersion).toBe(6);
     expect(result.restoredCounts.transactions).toBe(2);
 
     const restored = await db.getAllAsync<{ purchase_date: string | null }>(
@@ -789,7 +795,7 @@ describe("database backup", () => {
       };
 
       const parsed = parseAndValidateBackup(JSON.stringify(v3Payload));
-      expect(parsed.schemaVersion).toBe(5);
+      expect(parsed.schemaVersion).toBe(6);
       expect(parsed.data.installments.map((row) => row.paid_at)).toEqual([
         "2026-11-30",
         null,
@@ -857,7 +863,7 @@ describe("database backup", () => {
     });
 
     const parsed = parseAndValidateBackup(v4Raw);
-    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.schemaVersion).toBe(6);
     expect(parsed.data.installment_payments).toEqual([
       expect.objectContaining({
         installment_id: "inst-1",
@@ -877,7 +883,7 @@ describe("database backup", () => {
     const result = await restoreDatabaseBackup(db, v4Payload, {
       referenceDate: new Date("2026-01-15T12:00:00.000Z"),
     });
-    expect(result.schemaVersion).toBe(5);
+    expect(result.schemaVersion).toBe(6);
     expect(result.restoredCounts.installment_payments).toBe(2);
 
     const restoredPayments = await db.getAllAsync<{
@@ -893,5 +899,163 @@ describe("database backup", () => {
       { installment_id: "inst-1", amount: 180000, paid_at: "2026-01-10" },
       { installment_id: "inst-partial", amount: 25000, paid_at: "2026-02-10" },
     ]);
+  });
+
+  it("exports and restores occurrence overrides and template_amount, and migrates v5 backups", async () => {
+    await seedFullSample(db);
+    const self = (await db.getFirstAsync<{ id: string }>(
+      "SELECT id FROM owners WHERE is_self = 1 AND deleted_at IS NULL"
+    ))!;
+    await db.execAsync(`
+      INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, override_name, override_category_id, override_category_set, override_owner_id, created_at, updated_at, deleted_at)
+      VALUES ('inst-2', 'tx-1', 2, 195000, 0, '2026-02-10', NULL, 'PENDING', 'Aluguel Fev', NULL, 1, '${self.id}', '2026-01-10T10:00:00.000Z', '2026-01-10T10:00:00.000Z', NULL);
+    `);
+
+    const exported = await exportDatabaseBackup(db);
+    const parsedRoundTrip = parseAndValidateBackup(JSON.stringify(exported));
+    expect(parsedRoundTrip.data.transactions[0].template_amount).toBe(180000);
+    expect(
+      parsedRoundTrip.data.installments.find((i) => i.id === "inst-2")
+    ).toMatchObject({
+      override_name: "Aluguel Fev",
+      override_category_id: null,
+      override_category_set: 1,
+      override_owner_id: self.id,
+    });
+
+    await restoreDatabaseBackup(db, parsedRoundTrip, {
+      referenceDate: new Date("2026-02-15T12:00:00.000Z"),
+    });
+    const instAfter = await db.getFirstAsync<{
+      override_name: string | null;
+      override_category_id: string | null;
+      override_category_set: number;
+      override_owner_id: string | null;
+    }>(
+      "SELECT override_name, override_category_id, override_category_set, override_owner_id FROM installments WHERE id = 'inst-2'"
+    );
+    expect(instAfter).toEqual({
+      override_name: "Aluguel Fev",
+      override_category_id: null,
+      override_category_set: 1,
+      override_owner_id: self.id,
+    });
+
+    // Restaura backup v5 (sem template_amount nem colunas de override): deriva template_amount da última parcela ativa.
+    const v5Transactions = exported.data.transactions.map((row) => {
+      const copy: Record<string, unknown> = { ...row };
+      delete copy.template_amount;
+      return copy;
+    });
+    const v5Installments = [...exported.data.installments]
+      .reverse()
+      .map((row) => {
+        const copy: Record<string, unknown> = { ...row };
+        delete copy.override_name;
+        delete copy.override_category_id;
+        delete copy.override_category_set;
+        delete copy.override_owner_id;
+        return copy;
+      });
+    const v5TxNoInst = {
+      ...v5Transactions[0],
+      id: "tx-no-inst",
+      name: "Recorrente sem parcela ativa",
+      amount: 7700,
+    };
+    const v5Json = JSON.stringify({
+      ...exported,
+      schemaVersion: 5,
+      data: {
+        ...exported.data,
+        transactions: [...v5Transactions, v5TxNoInst],
+        installments: [
+          ...v5Installments,
+          {
+            ...v5Installments[0],
+            id: "inst-deleted-v5",
+            transaction_id: "tx-no-inst",
+            number: 99,
+            amount: 99999,
+            deleted_at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const parsedV5 = parseAndValidateBackup(v5Json);
+    expect(parsedV5.schemaVersion).toBe(6);
+    expect(parsedV5.data.transactions[0].template_amount).toBe(195000);
+    expect(
+      parsedV5.data.transactions.find((t) => t.id === "tx-no-inst")
+        ?.template_amount
+    ).toBe(7700);
+    expect(parsedV5.data.installments[0]).toMatchObject({
+      override_name: null,
+      override_category_id: null,
+      override_category_set: 0,
+      override_owner_id: null,
+    });
+
+    const v5Result = await restoreDatabaseBackup(
+      db,
+      parseAndValidateBackup(
+        JSON.stringify({
+          ...exported,
+          schemaVersion: 5,
+          data: {
+            ...exported.data,
+            transactions: v5Transactions,
+            installments: v5Installments,
+          },
+        })
+      ),
+      { referenceDate: new Date("2026-03-15T12:00:00.000Z") }
+    );
+    expect(v5Result.schemaVersion).toBe(6);
+    const inst3 = await db.getFirstAsync<{ amount: number }>(
+      "SELECT amount FROM installments WHERE transaction_id = 'tx-1' AND number = 3 AND deleted_at IS NULL"
+    );
+    expect(inst3?.amount).toBe(195000);
+
+    // Rejeita inconsistências nas colunas v6
+    const badCatSet = JSON.parse(JSON.stringify(exported)) as BackupPayloadV1;
+    badCatSet.data.installments[0].override_category_id = "cat-1";
+    badCatSet.data.installments[0].override_category_set = 0;
+    expect(() => parseAndValidateBackup(JSON.stringify(badCatSet))).toThrow(
+      "Override de categoria inconsistente"
+    );
+
+    const badOverrideCatFk = JSON.parse(
+      JSON.stringify(exported)
+    ) as BackupPayloadV1;
+    badOverrideCatFk.data.installments[0].override_category_id = "missing-cat";
+    badOverrideCatFk.data.installments[0].override_category_set = 1;
+    expect(() =>
+      parseAndValidateBackup(JSON.stringify(badOverrideCatFk))
+    ).toThrow("referencia categoria inexistente em override");
+
+    const badOverrideOwnerFk = JSON.parse(
+      JSON.stringify(exported)
+    ) as BackupPayloadV1;
+    badOverrideOwnerFk.data.installments[0].override_owner_id = "missing-owner";
+    expect(() =>
+      parseAndValidateBackup(JSON.stringify(badOverrideOwnerFk))
+    ).toThrow("referencia responsável inexistente em override");
+
+    const badNonRecTemplate = JSON.parse(
+      JSON.stringify(exported)
+    ) as BackupPayloadV1;
+    badNonRecTemplate.data.transactions[1].template_amount = 1000;
+    expect(() =>
+      parseAndValidateBackup(JSON.stringify(badNonRecTemplate))
+    ).toThrow("não pode ter template_amount");
+
+    const missingRecTemplate = JSON.parse(
+      JSON.stringify(exported)
+    ) as BackupPayloadV1;
+    missingRecTemplate.data.transactions[0].template_amount = null;
+    expect(() =>
+      parseAndValidateBackup(JSON.stringify(missingRecTemplate))
+    ).toThrow("sem template_amount");
   });
 });

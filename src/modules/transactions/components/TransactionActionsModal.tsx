@@ -6,6 +6,7 @@ import {
   getTransactionDeletionSummary,
   type InstallmentPayment,
   listInstallmentPayments,
+  reactivateRecurrence,
   stopRecurrence,
   type TransactionListItem,
 } from "../../../database";
@@ -227,6 +228,23 @@ function TransactionActionsContent({
     }
   };
 
+  const handleReactivateRecurrence = async (): Promise<void> => {
+    setErrorMessage(null);
+    setIsSubmitting(true);
+
+    try {
+      await reactivateRecurrence(db, item.transactionId);
+      onMutated();
+      onClose();
+    } catch (error) {
+      setErrorMessage(
+        extractErrorMessage(error, "Não foi possível reativar a recorrência.")
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleConfirmDelete = async (): Promise<void> => {
     setErrorMessage(null);
     setIsSubmitting(true);
@@ -440,6 +458,20 @@ function TransactionActionsContent({
                 <Text style={styles.actionText}>Encerrar recorrência</Text>
               </TouchableOpacity>
             </>
+          ) : item.recurrence && !item.active ? (
+            <TouchableOpacity
+              onPress={() => {
+                void handleReactivateRecurrence();
+              }}
+              disabled={isSubmitting}
+              activeOpacity={opacity.pressed}
+              accessibilityRole="button"
+              testID="action-reactivate-recurrence-button"
+              style={styles.actionRow}
+            >
+              <Icon name="repeat" size={20} color={colors.accent} />
+              <Text style={styles.actionText}>Reativar recorrência</Text>
+            </TouchableOpacity>
           ) : null}
 
           <TouchableOpacity

@@ -13,6 +13,7 @@ import {
   getTransactionDeletionSummary,
   type InstallmentPayment,
   listInstallmentPayments,
+  reactivateRecurrence,
   stopRecurrence,
   type TransactionListItem,
 } from "../../../database";
@@ -27,6 +28,7 @@ jest.mock("../../../database", () => {
     ...actual,
     advanceRecurringInstallment: jest.fn(),
     listInstallmentPayments: jest.fn(),
+    reactivateRecurrence: jest.fn(),
     stopRecurrence: jest.fn(),
     deleteTransaction: jest.fn(),
     getTransactionDeletionSummary: jest.fn(),
@@ -41,6 +43,7 @@ jest.mock("../../../state/privacy", () => ({
 
 const mockAdvance = jest.mocked(advanceRecurringInstallment);
 const mockListPayments = jest.mocked(listInstallmentPayments);
+const mockReactivateRecurrence = jest.mocked(reactivateRecurrence);
 const mockStopRecurrence = jest.mocked(stopRecurrence);
 const mockDeleteTransaction = jest.mocked(deleteTransaction);
 const mockGetDeletionSummary = jest.mocked(getTransactionDeletionSummary);
@@ -273,6 +276,56 @@ describe("TransactionActionsModal", () => {
     await fireEvent.press(screen.getByTestId("actions-confirm-execute-button"));
     await waitFor(() => {
       expect(mockStopRecurrence).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "tx-1"
+      );
+      expect(onMutated).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("reactivates an inactive recurrence, handles failure without closing, and invalidates on success", async () => {
+    const onClose = jest.fn();
+    const onMutated = jest.fn();
+
+    mockReactivateRecurrence
+      .mockRejectedValueOnce(new Error("Erro ao reativar"))
+      .mockResolvedValueOnce({} as never);
+
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({ recurrence: true, active: false })}
+        onClose={onClose}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={onMutated}
+      />
+    );
+
+    expect(screen.queryByTestId("action-advance-recurrence-button")).toBeNull();
+    expect(screen.queryByTestId("action-stop-recurrence-button")).toBeNull();
+    const reactivateButton = screen.getByTestId(
+      "action-reactivate-recurrence-button"
+    );
+    expect(reactivateButton.props.accessibilityRole).toBe("button");
+    expect(screen.getByText("Reativar recorrência")).toBeTruthy();
+
+    await fireEvent.press(reactivateButton);
+    await waitFor(() => {
+      expect(
+        screen.getByText("Não foi possível reativar a recorrência.")
+      ).toBeTruthy();
+    });
+    expect(onMutated).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await fireEvent.press(
+      screen.getByTestId("action-reactivate-recurrence-button")
+    );
+    await waitFor(() => {
+      expect(mockReactivateRecurrence).toHaveBeenLastCalledWith(
         expect.anything(),
         "tx-1"
       );

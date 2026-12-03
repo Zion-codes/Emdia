@@ -195,3 +195,38 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
 
 - Trocas legítimas de tipo em lançamentos sem pagamentos ativos e sem fatura continuam funcionando diretamente nas duas direções.
 - Para alterar o tipo de um lançamento pago ou vinculado a cartão, o usuário precisa primeiro estornar os pagamentos e/ou salvar a desvinculação da fatura antes de realizar a troca de tipo.
+
+## ZIO-44 / ZIO-73: Overrides por ocorrência em recorrentes, `template_amount` e reativação
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+1. **ZIO-44:** editar nome, categoria ou responsável de um lançamento recorrente sobrescrevia diretamente `transactions`, reescrevendo todo o histórico (inclusive ocorrências passadas e pagas), enquanto o seletor de escopo (`"Só esta"`, `"Esta e as próximas"`, `"Todas"`) era aplicado apenas a valor e data. Além disso, encerrar uma recorrência gravava `active = 0` sem oferecer reativação na interface ou no repositório.
+2. **ZIO-73:** as projeções futuras (`listTransactions` e `getRecurringExpensesOverview`) e a geração de novas parcelas (`ensureRecurringInstallmentsInTransaction` e `advanceRecurringInstallment`) liam o valor da última parcela materializada. Editar com `"Só esta"` a última parcela gerada vazava esse valor pontual para todos os meses seguintes.
+
+### Decisão
+
+- **Modelo de dados (migração `006_recurrence_overrides_and_template`, schema v6):**
+  - `installments` recebe `override_name` (`TEXT`), `override_category_id` (`TEXT REFERENCES categories(id) ON DELETE SET NULL`), `override_category_set` (`INTEGER NOT NULL DEFAULT 0 CHECK (IN (0, 1))`, permitindo representar "Sem categoria" explícito em uma ocorrência mesmo quando `override_category_id` é `NULL`) e `override_owner_id` (`TEXT REFERENCES owners(id) ON DELETE RESTRICT`).
+  - `transactions` recebe `template_amount` (`INTEGER`, nulo para não recorrentes), preenchido na migração com o valor da última parcela materializada ativa de cada recorrente (com fallback para `transactions.amount`).
+  - O backup (v6) exporta e restaura as novas colunas e migra payloads anteriores derivando `template_amount` da última parcela ativa de cada recorrente e inicializando overrides nulos.
+- **Regras de edição em transação SQL exclusiva (`updateTransaction`):**
+  - O escopo (`recurrenceScope`) é obrigatório em recorrentes sempre que qualquer um dos campos `name`, `categoryId`, `ownerId`, `amount` ou `dueDate` muda. Ocorrências pagas ou parcialmente pagas nunca são alteradas.
+  - `"Só esta"` (ocorrência `N`): grava `override_*` e/ou altera `amount`/`due_date` apenas na parcela `N` (se em aberto); não altera `transactions` nem `template_amount`.
+  - `"Esta e as próximas"` (a partir de `N`): preserva os valores antigos via `override_*` nas ocorrências materializadas `< N` e nas pagas/parciais `>= N` que ainda não tenham override daquele campo; atualiza a base em `transactions` (`name`, `category_id`, `owner_id`, `amount`, `template_amount`), limpa `override_*` nas ocorrências `>= N` não pagas e aplica novos valor/data nelas.
+  - `"Todas"`: preserva os valores antigos via `override_*` nas ocorrências pagas/parciais que ainda não tenham override daquele campo; atualiza a base e `template_amount`, limpa `override_*` nas não pagas e aplica novos valor/data nelas.
+  - Ocorrência projetada (não materializada): bloqueada na interface com `"Ocorrência futura ainda não gerada: edite uma ocorrência já gerada"`, mantendo o bloqueio de edição da ZIO-34.
+- **Leituras centralizadas (`src/database/effectiveOccurrence.ts`):**
+  - Valores efetivos (`COALESCE(override_name, transactions.name)`, `CASE WHEN override_category_set = 1 THEN override_category_id ELSE transactions.category_id END`, `COALESCE(override_owner_id, transactions.owner_id)`) aplicados em listagem real, detalhe/parcelas, `recurringExpenses`, `summary` (previsto, realizado em caixa, pendentes, atrasados, gastos por categoria, filtros de categoria e responsável), `invoices` e `owners` (extrato e trava de exclusão).
+  - Projeções (`listTransactions`, `getRecurringExpensesOverview`) e geração (`ensureRecurringInstallmentsInTransaction`, `advanceRecurringInstallment`) usam os metadados da base e `transactions.template_amount`.
+- **Reativação (`reactivateRecurrence`):**
+  - Exige recorrência inativa (`recurrence = 1`, `active = 0`), grava `active = 1` e chama `ensureRecurringInstallmentsInTransaction` na mesma transação exclusiva, gerando da última parcela até o mês atual sem duplicar números nem apagar o histórico. Em `TransactionActionsModal`, recorrentes inativas exibem `"Reativar recorrência"` (`testID="action-reactivate-recurrence-button"`).
+- **Formulário (`TransactionFormModal.tsx`):**
+  - Envia apenas os campos realmente alterados na edição, passa a enviar `recurrenceScope` também quando apenas metadados mudam e exibe `"Ocorrências pagas ou parcialmente pagas serão mantidas."` quando há ocorrências pagas ou parcialmente pagas.
+
+### Consequências
+
+- Alterações pontuais (`"Só esta"`) em nome, categoria, responsável, valor ou data ficam isoladas na ocorrência escolhida e não afetam histórico nem meses futuros projetados.
+- Recorrências encerradas mantêm suas ocorrências materializadas e podem voltar a gerar parcelas futuras ao serem reativadas.

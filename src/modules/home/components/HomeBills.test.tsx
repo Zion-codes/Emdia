@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { processColor } from "react-native";
 import {
   fireEvent,
   render,
@@ -12,6 +13,8 @@ import {
   listTransactions,
   type TransactionListItem,
 } from "../../../database";
+import { iconPaths } from "../../../shared/icons/iconPaths";
+import { palettes } from "../../../theme/colors";
 import { useDatabase } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
 import { HomeBills } from "./HomeBills";
@@ -34,13 +37,17 @@ it("shows the four earliest pending bills, opens projected bills without offerin
     const client = new QueryClient(),
       onOpen = jest.fn();
     const invalidate = jest.spyOn(client, "invalidateQueries");
-    const renderBills = (bills: TransactionListItem[]) => (
+    const renderBills = (
+      bills: TransactionListItem[],
+      hasPreviousMonthsOverdue?: boolean
+    ) => (
       <QueryClientProvider client={client}>
         <PrivacyProvider>
           <HomeBills
             bills={bills}
             month="2026-11"
             ownerLabel="Ana"
+            hasPreviousMonthsOverdue={hasPreviousMonthsOverdue}
             onOpen={onOpen}
           />
         </PrivacyProvider>
@@ -50,6 +57,29 @@ it("shows the four earliest pending bills, opens projected bills without offerin
     expect(
       await screen.findByText("Nenhuma conta a pagar pendente em novembro.")
     ).toBeTruthy();
+    const doneIcon = screen.getByTestId("home-bills-empty-icon", {
+      includeHiddenElements: true,
+    });
+    expect(
+      doneIcon.queryAll((node) => typeof node.props.d === "string")[0].props
+    ).toMatchObject({
+      d: iconPaths["checkmark-circle"],
+      fill: { payload: processColor(palettes.light.success), type: 0 },
+    });
+
+    await view.rerender(renderBills([], true));
+    expect(
+      screen.getByText("Nenhuma conta a pagar pendente em novembro.")
+    ).toBeTruthy();
+    const neutralIcon = screen.getByTestId("home-bills-empty-icon", {
+      includeHiddenElements: true,
+    });
+    expect(
+      neutralIcon.queryAll((node) => typeof node.props.d === "string")[0].props
+    ).toMatchObject({
+      d: iconPaths["calendar-outline"],
+      fill: { payload: processColor(palettes.light.textMuted), type: 0 },
+    });
     const bill = { ...first, isOverdue: true };
     const extra = (id: string, changes: Partial<TransactionListItem>) => ({
       ...bill,
@@ -91,7 +121,7 @@ it("shows the four earliest pending bills, opens projected bills without offerin
     expect(onOpen).toHaveBeenCalledWith();
     await fireEvent.press(screen.getByText("Mercado"));
     expect(onOpen).toHaveBeenCalledWith(bill);
-    await view.rerender(renderBills([bill]));
+    await view.rerender(renderBills([bill], true));
     expect(screen.getByText("1 atrasada")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Quitar Mercado"));
     await fireEvent.press(screen.getByTestId("payment-settle-button"));

@@ -17,6 +17,7 @@ type BillsProps = {
   bills: TransactionListItem[];
   month: string;
   ownerLabel: string;
+  hasPreviousMonthsOverdue?: boolean;
   onOpen: (item?: TransactionListItem) => void;
 };
 const visibleBillCount = 4;
@@ -25,7 +26,13 @@ function isOverdueBill(bill: TransactionListItem) {
   return !bill.isProjected && bill.isOverdue;
 }
 
-export function HomeBills({ bills, month, ownerLabel, onOpen }: BillsProps) {
+export function HomeBills({
+  bills,
+  month,
+  ownerLabel,
+  hasPreviousMonthsOverdue,
+  onOpen,
+}: BillsProps) {
   const styles = useThemedStyles(themedStyles);
   const colors = useColors();
   const money = useMoney();
@@ -64,7 +71,14 @@ export function HomeBills({ bills, month, ownerLabel, onOpen }: BillsProps) {
       </View>
       {!pending.length && (
         <View style={styles.done}>
-          <Icon name="checkmark-circle" color={colors.success} size={22} />
+          <Icon
+            name={
+              hasPreviousMonthsOverdue ? "calendar-outline" : "checkmark-circle"
+            }
+            color={hasPreviousMonthsOverdue ? colors.textMuted : colors.success}
+            size={22}
+            testID="home-bills-empty-icon"
+          />
           <Text style={styles.doneText}>
             Nenhuma conta a pagar pendente em {monthName}.
           </Text>

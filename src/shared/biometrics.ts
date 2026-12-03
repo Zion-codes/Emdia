@@ -16,6 +16,15 @@ export async function checkBiometricAvailability(): Promise<boolean> {
   }
 }
 
+export async function hasDeviceAuthentication(): Promise<boolean> {
+  try {
+    const level = await LocalAuthentication.getEnrolledLevelAsync();
+    return level !== LocalAuthentication.SecurityLevel.NONE;
+  } catch {
+    return true;
+  }
+}
+
 export async function authenticateWithBiometrics(
   promptMessage: string
 ): Promise<BiometricAuthResult> {

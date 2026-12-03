@@ -1,5 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
-import { getStored, removeStored, setStored } from "./storage";
+import { getStored, readStored, removeStored, setStored } from "./storage";
 
 describe("storage", () => {
   it("stores, reads and removes values", async () => {
@@ -22,5 +22,21 @@ describe("storage", () => {
     expect(await getStored("k")).toBeNull();
     await expect(setStored("k", "v")).resolves.toBeUndefined();
     await expect(removeStored("k")).resolves.toBeUndefined();
+  });
+
+  it("readStored distinguishes a missing value from a read error", async () => {
+    await expect(readStored("absent")).resolves.toEqual({
+      ok: true,
+      value: null,
+    });
+
+    await setStored("present", "yes");
+    await expect(readStored("present")).resolves.toEqual({
+      ok: true,
+      value: "yes",
+    });
+
+    jest.mocked(Storage.getItemAsync).mockRejectedValueOnce(new Error("read"));
+    await expect(readStored("present")).resolves.toEqual({ ok: false });
   });
 });

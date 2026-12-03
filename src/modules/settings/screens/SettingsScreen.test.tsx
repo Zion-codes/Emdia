@@ -191,6 +191,9 @@ describe("SettingsScreen", () => {
       enable: enableLock,
       disable: disableLock,
       unlock: jest.fn(),
+      lockIssue: null,
+      retry: jest.fn(),
+      disableWithoutAuthentication: jest.fn(),
     });
   });
 
@@ -293,6 +296,9 @@ describe("SettingsScreen", () => {
       enable: enableLock,
       disable: disableLock,
       unlock: jest.fn(),
+      lockIssue: null,
+      retry: jest.fn(),
+      disableWithoutAuthentication: jest.fn(),
     });
 
     await render(<SettingsScreen />);

@@ -165,7 +165,7 @@ describe("AppLockProvider", () => {
     });
     expect(success).toBe(false);
     expect(result.current.errorMessage).toBe(
-      "Autenticação cancelada. Toque em Desbloquear para tentar novamente."
+      "Autenticação cancelada. Toque no botão para tentar novamente."
     );
 
     mockAuthenticate.mockResolvedValueOnce({
@@ -220,57 +220,326 @@ describe("AppLockProvider", () => {
     expect(result.current.isEnabled).toBe(false);
   });
 
-  it("prevents permanent lockout by disabling lock when unlock returns unavailable, and handles concurrent unlock calls", async () => {
-    await Storage.setItemAsync("biometric_lock_enabled", "true");
+  describe("fail-closed lock", () => {
+    const mockLevel = jest.mocked(LocalAuthentication.getEnrolledLevelAsync);
 
-    let resolveAuth!: (
-      value: LocalAuthentication.LocalAuthenticationResult
-    ) => void;
-    mockAuthenticate.mockImplementationOnce(
-      () =>
-        new Promise<LocalAuthentication.LocalAuthenticationResult>(
-          (resolve) => {
-            resolveAuth = resolve;
-          }
-        )
-    );
+    beforeEach(() => {
+      mockLevel.mockResolvedValue(
+        LocalAuthentication.SecurityLevel.BIOMETRIC_STRONG
+      );
+    });
 
-    const { result } = await renderHook(() => useAppLock(), { wrapper });
+    async function renderLockedWithoutCredentials(): Promise<{
+      current: ReturnType<typeof useAppLock>;
+    }> {
+      await Storage.setItemAsync("biometric_lock_enabled", "true");
+      mockLevel.mockResolvedValue(LocalAuthentication.SecurityLevel.NONE);
+      mockAuthenticate.mockResolvedValue({
+        success: false,
+        error: "not_enrolled",
+      });
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+      await waitFor(() => {
+        expect(result.current.lockIssue).toBe("biometrics_unavailable");
+      });
+      return result;
+    }
 
-    await waitFor(() => {
-      expect(result.current.isInitialized).toBe(true);
+    it("stays locked and writes nothing when biometrics become unavailable, and handles concurrent unlocks", async () => {
+      await Storage.setItemAsync("biometric_lock_enabled", "true");
+      mockLevel.mockResolvedValue(LocalAuthentication.SecurityLevel.NONE);
+      const setSpy = jest.mocked(Storage.setItemAsync);
+      setSpy.mockClear();
+
+      let resolveAuth!: (
+        value: LocalAuthentication.LocalAuthenticationResult
+      ) => void;
+      mockAuthenticate.mockImplementationOnce(
+        () =>
+          new Promise<LocalAuthentication.LocalAuthenticationResult>(
+            (resolve) => {
+              resolveAuth = resolve;
+            }
+          )
+      );
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+
+      await waitFor(() => {
+        expect(result.current.isInitialized).toBe(true);
+        expect(result.current.isLocked).toBe(true);
+      });
+
+      let concurrentUnlock = true;
+      await act(async () => {
+        concurrentUnlock = await result.current.unlock();
+      });
+      expect(concurrentUnlock).toBe(false);
+
+      resolveAuth({ success: false, error: "not_available" });
+
+      await waitFor(() => {
+        expect(result.current.lockIssue).toBe("biometrics_unavailable");
+      });
+      expect(result.current.isLocked).toBe(true);
+      expect(result.current.isEnabled).toBe(true);
+      expect(result.current.errorMessage).toBeNull();
+      expect(setSpy).not.toHaveBeenCalled();
+      await expect(
+        Storage.getItemAsync("biometric_lock_enabled")
+      ).resolves.toBe("true");
+      expect(mockPrevent).toHaveBeenCalledWith("emdia-app-lock");
+      expect(mockAllow).not.toHaveBeenCalled();
+    });
+
+    it("asks for normal authentication again when a device credential still exists", async () => {
+      await Storage.setItemAsync("biometric_lock_enabled", "true");
+      mockAuthenticate.mockResolvedValueOnce({
+        success: false,
+        error: "not_available",
+      });
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+
+      await waitFor(() => {
+        expect(result.current.errorMessage).toBe(
+          "Não foi possível validar sua biometria. Tente novamente."
+        );
+      });
+      expect(result.current.lockIssue).toBeNull();
       expect(result.current.isLocked).toBe(true);
     });
 
-    let concurrentUnlock = true;
-    await act(async () => {
-      concurrentUnlock = await result.current.unlock();
+    it("keeps the app locked when the user cancels the confirmation", async () => {
+      const result = await renderLockedWithoutCredentials();
+      const setSpy = jest.mocked(Storage.setItemAsync);
+      setSpy.mockClear();
+
+      expect(result.current.isLocked).toBe(true);
+      expect(setSpy).not.toHaveBeenCalled();
     });
-    expect(concurrentUnlock).toBe(false);
 
-    resolveAuth({ success: false, error: "not_available" });
+    it("disables the lock only through the confirmed action", async () => {
+      const result = await renderLockedWithoutCredentials();
 
-    await waitFor(() => {
+      let disabled = false;
+      await act(async () => {
+        disabled = await result.current.disableWithoutAuthentication();
+      });
+
+      expect(disabled).toBe(true);
       expect(result.current.isLocked).toBe(false);
       expect(result.current.isEnabled).toBe(false);
-      expect(result.current.errorMessage).toBeNull();
+      expect(result.current.lockIssue).toBeNull();
+      await expect(
+        Storage.getItemAsync("biometric_lock_enabled")
+      ).resolves.toBe("false");
+      expect(mockAllow).toHaveBeenCalledWith("emdia-app-lock");
     });
-    await expect(Storage.getItemAsync("biometric_lock_enabled")).resolves.toBe(
-      "false"
-    );
 
-    mockAuthenticate.mockResolvedValueOnce({
-      success: false,
-      error: "authentication_failed",
+    it("refuses to disable without the lock issue or when a credential reappeared", async () => {
+      const { result: idle } = await renderHook(() => useAppLock(), {
+        wrapper,
+      });
+      await waitFor(() => {
+        expect(idle.current.isInitialized).toBe(true);
+      });
+      let disabled = true;
+      await act(async () => {
+        disabled = await idle.current.disableWithoutAuthentication();
+      });
+      expect(disabled).toBe(false);
+
+      const result = await renderLockedWithoutCredentials();
+      mockLevel.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+      mockAuthenticate.mockResolvedValue({ success: true });
+
+      await act(async () => {
+        disabled = await result.current.disableWithoutAuthentication();
+      });
+
+      expect(disabled).toBe(true);
+      expect(result.current.isLocked).toBe(false);
+      expect(result.current.isEnabled).toBe(true);
+      expect(result.current.lockIssue).toBeNull();
+      await expect(
+        Storage.getItemAsync("biometric_lock_enabled")
+      ).resolves.toBe("true");
     });
-    let unlockResult = true;
-    await act(async () => {
-      unlockResult = await result.current.unlock();
+
+    it("ignores disable while an authentication is in progress", async () => {
+      const result = await renderLockedWithoutCredentials();
+      mockAuthenticate.mockImplementationOnce(
+        () => new Promise<never>(() => undefined)
+      );
+
+      let disabled = true;
+      await act(async () => {
+        void result.current.unlock();
+        disabled = await result.current.disableWithoutAuthentication();
+      });
+
+      expect(disabled).toBe(false);
+      expect(result.current.isLocked).toBe(true);
     });
-    expect(unlockResult).toBe(false);
-    expect(result.current.errorMessage).toBe(
-      "Não foi possível validar sua biometria. Tente novamente."
-    );
+
+    it("clears the unavailable issue when a retry is cancelled after biometrics return", async () => {
+      const result = await renderLockedWithoutCredentials();
+      mockLevel.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+      mockAuthenticate.mockResolvedValueOnce({
+        success: false,
+        error: "user_cancel",
+      });
+
+      await act(async () => {
+        await result.current.retry();
+      });
+
+      expect(result.current.lockIssue).toBeNull();
+      expect(result.current.isLocked).toBe(true);
+      expect(result.current.errorMessage).toBe(
+        "Autenticação cancelada. Toque no botão para tentar novamente."
+      );
+    });
+
+    it("treats a read error on startup as enabled: locked, capture blocked, nothing written", async () => {
+      mockStoredLock.mockRejectedValue(new Error("read"));
+      mockAuthenticate.mockImplementation(
+        () => new Promise<never>(() => undefined)
+      );
+      const setSpy = jest.mocked(Storage.setItemAsync);
+      setSpy.mockClear();
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+
+      await waitFor(() => {
+        expect(result.current.isInitialized).toBe(true);
+      });
+      expect(result.current.isEnabled).toBe(true);
+      expect(result.current.isLocked).toBe(true);
+      expect(result.current.lockIssue).toBe("preference_unreadable");
+      expect(mockPrevent).toHaveBeenCalledWith("emdia-app-lock");
+      expect(setSpy).not.toHaveBeenCalled();
+      mockStoredLock.mockReset();
+    });
+
+    it("unlocks the session on successful authentication even if the read failed", async () => {
+      mockStoredLock.mockRejectedValue(new Error("read"));
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+
+      await waitFor(() => {
+        expect(result.current.isLocked).toBe(false);
+      });
+      expect(result.current.isEnabled).toBe(true);
+      expect(result.current.lockIssue).toBeNull();
+      mockStoredLock.mockReset();
+    });
+
+    it("retry rereads the preference and then authenticates", async () => {
+      mockStoredLock.mockRejectedValue(new Error("read"));
+      mockAuthenticate.mockResolvedValueOnce({
+        success: false,
+        error: "user_cancel",
+      });
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+      await waitFor(() => {
+        expect(result.current.errorMessage).not.toBeNull();
+      });
+      expect(result.current.lockIssue).toBe("preference_unreadable");
+
+      let retried = true;
+      await act(async () => {
+        retried = await result.current.retry();
+      });
+      expect(retried).toBe(false);
+      expect(result.current.lockIssue).toBe("preference_unreadable");
+      expect(result.current.isLocked).toBe(true);
+
+      mockStoredLock.mockReset();
+      mockStoredLock.mockResolvedValue("true");
+      await act(async () => {
+        retried = await result.current.retry();
+      });
+      expect(retried).toBe(true);
+      expect(result.current.lockIssue).toBeNull();
+      expect(result.current.isLocked).toBe(false);
+      expect(result.current.isEnabled).toBe(true);
+    });
+
+    it("retry that reads the lock as disabled unlocks without authenticating", async () => {
+      mockStoredLock.mockRejectedValue(new Error("read"));
+      mockAuthenticate.mockResolvedValueOnce({
+        success: false,
+        error: "user_cancel",
+      });
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+      await waitFor(() => {
+        expect(result.current.errorMessage).not.toBeNull();
+      });
+      mockAuthenticate.mockClear();
+
+      mockStoredLock.mockReset();
+      mockStoredLock.mockResolvedValue("false");
+      await act(async () => {
+        await result.current.retry();
+      });
+
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(result.current.isLocked).toBe(false);
+      expect(result.current.isEnabled).toBe(false);
+      expect(result.current.lockIssue).toBeNull();
+    });
+
+    it("ignores retry while authenticating", async () => {
+      mockStoredLock.mockRejectedValue(new Error("read"));
+      mockAuthenticate.mockImplementation(
+        () => new Promise<never>(() => undefined)
+      );
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+      await waitFor(() => {
+        expect(result.current.isAuthenticating).toBe(true);
+      });
+
+      let retried = true;
+      await act(async () => {
+        retried = await result.current.retry();
+      });
+      expect(retried).toBe(false);
+      mockStoredLock.mockReset();
+    });
+
+    it("disable from settings authenticates with a device credential when no biometrics are enrolled", async () => {
+      mockHasHardware.mockResolvedValue(false);
+      mockLevel.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+      mockAuthenticate.mockResolvedValue({
+        success: false,
+        error: "authentication_failed",
+      });
+
+      const { result } = await renderHook(() => useAppLock(), { wrapper });
+      await waitFor(() => {
+        expect(result.current.isInitialized).toBe(true);
+      });
+
+      let disabled = true;
+      await act(async () => {
+        disabled = await result.current.disable();
+      });
+      expect(disabled).toBe(false);
+      expect(mockAuthenticate).toHaveBeenCalled();
+
+      mockLevel.mockResolvedValue(LocalAuthentication.SecurityLevel.NONE);
+      mockAuthenticate.mockClear();
+      await act(async () => {
+        disabled = await result.current.disable();
+      });
+      expect(disabled).toBe(true);
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+    });
   });
 
   it("ignores mount resolution after unmount and throws outside provider", async () => {

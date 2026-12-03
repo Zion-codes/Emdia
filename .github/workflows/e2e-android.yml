@@ -1,6 +1,8 @@
 name: E2E Android
 
 on:
+  push:
+    branches: [zefernandodev/zio-88-validar-no-ci-os-fluxos-maestro]
   pull_request:
     branches: [main]
   workflow_dispatch:

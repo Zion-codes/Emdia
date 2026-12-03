@@ -691,8 +691,24 @@ describe("database backup", () => {
   });
 
   it("normalizes legacy ISO timestamp paid_at values when parsing and restoring a v3 backup", async () => {
-    const previousTz = process.env.TZ;
-    process.env.TZ = "America/Sao_Paulo";
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
 
     try {
       await seedFullSample(db);
@@ -737,10 +753,8 @@ describe("database backup", () => {
         { id: "inst-deleted", paid_at: null },
       ]);
     } finally {
-      if (previousTz === undefined) {
-        delete process.env.TZ;
-      } else {
-        process.env.TZ = previousTz;
+      for (const spy of spies) {
+        spy.mockRestore();
       }
     }
   });

@@ -131,18 +131,37 @@ describe("dates utilities", () => {
   });
 
   describe("resolvePaidAt & normalizePaidAtToLocalDate", () => {
-    const previousTz = process.env.TZ;
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    let spies: jest.SpyInstance[] = [];
+
+    beforeEach(() => {
+      spies = [
+        jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+          this: Date
+        ) {
+          return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+        }),
+        jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+          this: Date
+        ) {
+          return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+        }),
+        jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+          this: Date
+        ) {
+          return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+        }),
+      ];
+    });
 
     afterEach(() => {
-      if (previousTz === undefined) {
-        delete process.env.TZ;
-      } else {
-        process.env.TZ = previousTz;
+      for (const spy of spies) {
+        spy.mockRestore();
       }
+      spies = [];
     });
 
     it("resolves 22:00 on 30/11 in UTC-3 as 2026-11-30 when omitted or timestamp", () => {
-      process.env.TZ = "America/Sao_Paulo";
       jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
 
       expect(resolvePaidAt()).toBe("2026-11-30");
@@ -158,8 +177,6 @@ describe("dates utilities", () => {
     });
 
     it("normalizes ISO timestamps to local date key while preserving date keys, null, and invalid values", () => {
-      process.env.TZ = "America/Sao_Paulo";
-
       expect(normalizePaidAtToLocalDate(null)).toBeNull();
       expect(normalizePaidAtToLocalDate(" 2026-11-30 ")).toBe("2026-11-30");
       expect(normalizePaidAtToLocalDate("2026-12-01T01:00:00.000Z")).toBe(

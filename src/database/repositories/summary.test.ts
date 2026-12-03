@@ -528,8 +528,24 @@ describe("summary repository", () => {
   });
 
   it("computes monthly realized totals accurately when paid_at is a local date key", async () => {
-    const previousTz = process.env.TZ;
-    process.env.TZ = "America/Sao_Paulo";
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
     jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
 
     try {
@@ -563,7 +579,7 @@ describe("summary repository", () => {
 
       const summary = await getMonthlySummary(db, {
         month: "2026-11",
-        referenceDate: new Date(2026, 10, 30, 22, 0, 0),
+        referenceDate: new Date("2026-12-01T01:00:00.000Z"),
       });
       expect(summary.totals).toEqual({
         incomeTotal: 3000,
@@ -574,10 +590,8 @@ describe("summary repository", () => {
         realizedCashFlow: 1800,
       });
     } finally {
-      if (previousTz === undefined) {
-        delete process.env.TZ;
-      } else {
-        process.env.TZ = previousTz;
+      for (const spy of spies) {
+        spy.mockRestore();
       }
     }
   });

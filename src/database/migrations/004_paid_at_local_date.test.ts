@@ -7,10 +7,28 @@ import { getDatabaseVersion, runMigrations } from "./index";
 
 describe("004_paid_at_local_date", () => {
   let db: SQLite.SQLiteDatabase;
-  const previousTz = process.env.TZ;
+  const utcMinus3Ms = 3 * 60 * 60 * 1000;
+  let spies: jest.SpyInstance[] = [];
   const ts = "2026-12-01T01:00:00.000Z";
 
   beforeEach(async () => {
+    spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
     db = createInMemorySqliteAdapter();
     await db.execAsync("PRAGMA foreign_keys = ON;");
     await runMigrations(db, [
@@ -21,17 +39,14 @@ describe("004_paid_at_local_date", () => {
   });
 
   afterEach(async () => {
-    if (previousTz === undefined) {
-      delete process.env.TZ;
-    } else {
-      process.env.TZ = previousTz;
+    for (const spy of spies) {
+      spy.mockRestore();
     }
+    spies = [];
     await db.closeAsync();
   });
 
   it("converts ISO timestamp paid_at values to local date keys and preserves date keys and NULL", async () => {
-    process.env.TZ = "America/Sao_Paulo";
-
     await db.execAsync(`
       INSERT INTO owners (id, name, is_self, created_at, updated_at)
       VALUES ('o1', 'Você', 1, '${ts}', '${ts}');

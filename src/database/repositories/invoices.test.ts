@@ -571,8 +571,24 @@ describe("invoices repository", () => {
   });
 
   it("records local date key paidAt when payInvoice omits paidAt at 22:00 UTC-3", async () => {
-    const previousTz = process.env.TZ;
-    process.env.TZ = "America/Sao_Paulo";
+    const utcMinus3Ms = 3 * 60 * 60 * 1000;
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCFullYear();
+      }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCMonth();
+      }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (
+        this: Date
+      ) {
+        return new Date(this.getTime() - utcMinus3Ms).getUTCDate();
+      }),
+    ];
     jest.setSystemTime(new Date("2026-12-01T01:00:00.000Z"));
 
     try {
@@ -601,10 +617,8 @@ describe("invoices repository", () => {
       const summary = await getInvoiceMonthSummary(db, invoice.id, "2026-12");
       expect(summary.installments[0].paidAt).toBe("2026-11-30");
     } finally {
-      if (previousTz === undefined) {
-        delete process.env.TZ;
-      } else {
-        process.env.TZ = previousTz;
+      for (const spy of spies) {
+        spy.mockRestore();
       }
     }
   });

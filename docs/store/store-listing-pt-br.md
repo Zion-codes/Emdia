@@ -13,7 +13,7 @@
 
 - **Título do app (máx. 30 caracteres):** `Em Dia`
 - **Descrição curta (máx. 80 caracteres):**
-  `Controle financeiro 100% local: contas, cartões, faturas, metas e orçamentos.`
+  `Controle financeiro 100% local: gastos, cartões, faturas, metas e orçamentos.`
 - **Categoria:** `Finanças`
 - **Classificação indicativa:** Livre (preencher questionário padrão sem conteúdo restrito / sem anúncios / sem compras no app)
 - **Descrição completa (máx. 4000 caracteres):**
@@ -21,17 +21,16 @@
 ```text
 Organize suas finanças pessoais com privacidade total e sem depender de internet ou cadastro.
 
-O Em Dia é um aplicativo de controle financeiro pessoal 100% local (offline-first). Todos os seus lançamentos, contas, cartões e metas ficam salvos apenas no seu aparelho.
+O Em Dia é um aplicativo de controle financeiro pessoal 100% local (offline-first). Todos os seus lançamentos, cartões, orçamentos e metas ficam salvos apenas no seu aparelho.
 
 Principais recursos:
-• Visão geral clara do mês: saldo, receitas, despesas e acompanhamento rápido dos seus gastos.
-• Contas e cartões de crédito: controle múltiplas contas, limites, fechamento, vencimento e faturas parciais ou quitadas.
-• Lançamentos e parcelamentos: registre receitas, despesas, transferências, recorrências mensais e compras parceladas com geração automática das parcelas.
-• Divisão por participantes: acompanhe gastos compartilhados com outras pessoas de forma organizada.
-• Orçamentos por categoria: defina limites mensais e visualize o quanto já foi utilizado.
-• Metas financeiras e investimentos: acompanhe sua evolução e reservas com clareza.
-• Modo privacidade e biometria: oculte valores na tela com um toque e proteja o acesso ao app com a biometria do seu aparelho.
-• Backup e restauração local: exporte e restaure seus dados em arquivo JSON quando quiser, sob seu controle.
+• Visão geral clara do mês: saldo, receitas, despesas, contas em aberto ou atrasadas e acompanhamento rápido dos seus gastos por categoria.
+• Cartões de crédito e faturas: cadastre cartões com limite e dia de vencimento e acompanhe faturas em aberto ou pagas (parcial ou totalmente).
+• Lançamentos, parcelamentos e recorrências: registre receitas e despesas, compras parceladas com detalhe por parcela e despesas com recorrência mensal.
+• Categorias e orçamentos: organize seus gastos por categoria, defina limites mensais por categoria e acompanhe o percentual utilizado.
+• Meta de gastos mensal: defina um teto mensal de despesas e acompanhe sua evolução na tela inicial.
+• Responsáveis: associe lançamentos a responsáveis e consulte o extrato individual de cada um.
+• Privacidade, segurança e aparência: oculte valores na tela com o modo privacidade, proteja o acesso com bloqueio biométrico e escolha entre tema automático, claro ou escuro.
 
 Privacidade em primeiro lugar:
 • Sem criação de conta ou login obrigatório.
@@ -43,16 +42,16 @@ Privacidade em primeiro lugar:
 
 ```text
 Lançamento do Em Dia 2.0:
-• Nova arquitetura 100% local em SQLite com suporte a contas, cartões, faturas, orçamentos, metas e investimentos.
-• Suporte a compras parceladas, recorrências mensais e divisão entre participantes.
-• Proteção biométrica e modo privacidade para ocultar valores na tela.
-• Exportação e restauração de backup local em JSON.
+• Arquitetura 100% local em SQLite com visão geral mensal, lançamentos de receitas e despesas, categorias, orçamentos e meta de gastos.
+• Controle de cartões e faturas com pagamento parcial ou total, compras parceladas e despesas com recorrência mensal.
+• Cadastro de responsáveis com extrato individual de lançamentos.
+• Bloqueio biométrico, modo privacidade para ocultar valores e temas automático, claro e escuro.
 ```
 
 - **Checklist de Assets (Play Store):**
   - Ícone do app: `assets/icon.png` (1024×1024) e `assets/adaptive-icon.png` (1024×1024).
   - Recurso gráfico (Feature Graphic): `1024 × 500` PNG/JPG (gerar antes da publicação).
-  - Capturas de tela (Phone): mínimo 2 imagens em proporção 9:16 (ex.: `1080 × 1920`), recomendadas 4–6 telas (Início, Lançamentos, Cartões/Fatura, Orçamentos, Metas, Configurações).
+  - Capturas de tela (Phone): mínimo 2 imagens em proporção 9:16 (ex.: `1080 × 1920`), recomendadas 4–6 telas (Início, Lançamentos, Cartões/Faturas, Categorias, Responsáveis, Configurações).
 
 - **Questionário Data Safety (Play Console):**
   - O app coleta ou compartilha algum dos tipos de dados de usuário obrigatórios? **Não**.
@@ -66,9 +65,9 @@ Lançamento do Em Dia 2.0:
 - **Subtítulo (máx. 30 caracteres):** `Finanças pessoais offline`
 - **Categoria principal:** `Finanças`
 - **Texto promocional (máx. 170 caracteres):**
-  `Controle suas contas, cartões, faturas, orçamentos e metas com privacidade total: 100% local no seu iPhone, sem conta e sem anúncios.`
+  `Controle gastos, cartões, faturas, orçamentos e metas com privacidade total: 100% local no seu iPhone, sem conta e sem anúncios.`
 - **Palavras-chave (máx. 100 caracteres):**
-  `finanças,gastos,orçamento,cartão,fatura,controle financeiro,offline,metas,despesas,economia`
+  `finanças,gastos,orçamento,cartão,fatura,controle financeiro,offline,metas,despesas,parcelas`
 - **Descrição:** usar a mesma descrição completa em `pt-BR` da seção Google Play Console acima.
 - **Notas da versão (`2.0.0`):** usar as mesmas notas da versão `2.0.0` acima.
 - **URL de Política de Privacidade:** `https://emdia-privacidade.netlify.app`

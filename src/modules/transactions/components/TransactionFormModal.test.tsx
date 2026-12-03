@@ -465,6 +465,10 @@ describe("TransactionFormModal", () => {
     expect(screen.getByText("Todas")).toBeTruthy();
     expect(screen.getByTestId("tx-form-edit-summary")).toBeTruthy();
     await fireEvent.press(screen.getByText("Esta e as próximas"));
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "150,00"
+    );
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     await waitFor(() =>
       expect(mockUpdateTransaction).toHaveBeenCalledWith(
@@ -535,9 +539,9 @@ describe("TransactionFormModal", () => {
         onSuccess={jest.fn()}
         editingItem={createEditingItem({
           recurrence: false,
-          installmentsCount: 1,
+          installmentsCount: 2,
           status: "PAID",
-          paidAmount: 120,
+          paidAmount: 60,
         })}
         categories={categories}
         owners={owners}
@@ -712,5 +716,100 @@ describe("TransactionFormModal", () => {
     await waitFor(() =>
       expect(mockGetTransactionDeletionSummary).toHaveBeenCalledTimes(2)
     );
+  });
+
+  it("sends only changed values on edit and omits scope for a rename", async () => {
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-name-input"),
+      "Internet nova"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+    const input = mockUpdateTransaction.mock.calls[0][2];
+    expect(input.amount).toBeUndefined();
+    expect(input.dueDate).toBeUndefined();
+    expect(input.installmentsCount).toBeUndefined();
+    expect(input.recurrenceScope).toBeUndefined();
+  });
+
+  it("locks values of projected occurrences with a reason", async () => {
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true, isProjected: true })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    expect(screen.getByTestId("tx-form-amount-input").props.editable).toBe(
+      false
+    );
+    expect(screen.getByText(/Ocorrência futura ainda não gerada/)).toBeTruthy();
+    expect(screen.queryByText("Só esta")).toBeNull();
+  });
+
+  it("sends changed amount and count for a non-recurring purchase without scope", async () => {
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({
+          recurrence: false,
+          installmentsCount: 4,
+        })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-installments-input"),
+      "6"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+    const input = mockUpdateTransaction.mock.calls[0][2];
+    expect(input.installmentsCount).toBe(6);
+    expect(input.recurrenceScope).toBeUndefined();
+    expect(input.occurrenceNumber).toBeUndefined();
+  });
+
+  it("sends the new due date when it changes", async () => {
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-due-date"));
+    await fireEvent(
+      screen.getByTestId("native-date-time-picker"),
+      "onChange",
+      { type: "set", nativeEvent: {} },
+      new Date(2026, 11, 25)
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+    expect(mockUpdateTransaction.mock.calls[0][2].dueDate).toBe("2026-12-25");
   });
 });

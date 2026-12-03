@@ -135,6 +135,10 @@ function TransactionFormContent({
     editingItem ? editingItem.invoiceId : null
   );
   const [notes, setNotes] = useState(editingItem?.notes ?? "");
+  const [baseline, setBaseline] = useState(() => ({
+    amount: editingItem?.amount ?? 0,
+    dueDateKey: editingItem?.dueDate ?? "",
+  }));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [duplicateConflict, setDuplicateConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -146,6 +150,15 @@ function TransactionFormContent({
 
   const [step, setStep] = useState(1);
   const isEditing = editingItem !== null;
+  const isPaidSingle =
+    editingItem !== null &&
+    !editingItem.recurrence &&
+    editingItem.installmentsCount === 1 &&
+    editingItem.status === "PAID";
+  const isSplitEntry = editingItem !== null && editingItem.groupId !== null;
+  const isProjectedEntry = editingItem?.isProjected === true;
+  const valuesLocked = isPaidSingle || isSplitEntry || isProjectedEntry;
+  const installmentsLocked = valuesLocked || editingItem?.recurrence === true;
 
   useEffect(() => {
     if (!editingItem) return;
@@ -157,18 +170,18 @@ function TransactionFormContent({
       .then(([summary, transaction]) => {
         if (isActive) {
           setPaidInstallmentCount(summary.paidInstallments);
-          if (transaction) {
+          if (transaction && !editingItem.recurrence) {
             setAmountInput(formatAmountInput(transaction.amount));
-            if (!editingItem.recurrence) {
-              const firstOpenInstallment = transaction.installments.find(
-                (installment) =>
-                  installment.status !== "PAID" && installment.paidAmount === 0
-              );
-              if (firstOpenInstallment) {
-                setDueDate(
-                  parseDateKeyToLocalDate(firstOpenInstallment.dueDate)
-                );
-              }
+            const firstOpenInstallment = transaction.installments.find(
+              (installment) =>
+                installment.status !== "PAID" && installment.paidAmount === 0
+            );
+            setBaseline((current) => ({
+              amount: transaction.amount,
+              dueDateKey: firstOpenInstallment?.dueDate ?? current.dueDateKey,
+            }));
+            if (firstOpenInstallment) {
+              setDueDate(parseDateKeyToLocalDate(firstOpenInstallment.dueDate));
             }
           }
           setPaidAmountTotal(
@@ -281,6 +294,13 @@ function TransactionFormContent({
       const normalizedNotes = notes.trim() ? notes.trim() : null;
 
       if (editingItem) {
+        const dueDateKey = toLocalDateKey(dueDate);
+        const amountChanged =
+          Math.round(parsedAmount * 100) !== Math.round(baseline.amount * 100);
+        const dateChanged = dueDateKey !== baseline.dueDateKey;
+        const valuesChanged = amountChanged || dateChanged;
+        const countChanged =
+          parsedInstallments !== editingItem.installmentsCount;
         await updateTransaction(db, editingItem.transactionId, {
           name: trimmedName,
           type,
@@ -289,10 +309,13 @@ function TransactionFormContent({
           invoiceId,
           recurrence: editingItem.installmentsCount > 1 ? false : recurrence,
           notes: normalizedNotes,
-          amount: parsedAmount,
-          dueDate: toLocalDateKey(dueDate),
-          installmentsCount: parsedInstallments,
-          recurrenceScope: editingItem.recurrence ? recurrenceScope : undefined,
+          amount: amountChanged ? parsedAmount : undefined,
+          dueDate: dateChanged ? dueDateKey : undefined,
+          installmentsCount: countChanged ? parsedInstallments : undefined,
+          recurrenceScope:
+            editingItem.recurrence && valuesChanged
+              ? recurrenceScope
+              : undefined,
           occurrenceNumber: editingItem.recurrence
             ? editingItem.number
             : undefined,
@@ -474,21 +497,8 @@ function TransactionFormContent({
               <TextInput
                 value={installmentsInput}
                 onChangeText={handleInstallmentsChange}
-                editable={
-                  !isEditing ||
-                  (!editingItem?.recurrence &&
-                    editingItem?.groupId === null &&
-                    (editingItem?.installmentsCount !== 1 ||
-                      editingItem?.status !== "PAID"))
-                }
-                accessibilityState={{
-                  disabled:
-                    isEditing &&
-                    (editingItem?.recurrence ||
-                      editingItem?.groupId !== null ||
-                      (editingItem?.installmentsCount === 1 &&
-                        editingItem?.status === "PAID")),
-                }}
+                editable={!installmentsLocked}
+                accessibilityState={{ disabled: installmentsLocked }}
                 placeholder="1"
                 placeholderTextColor={colors.placeholder}
                 keyboardType="number-pad"
@@ -496,14 +506,7 @@ function TransactionFormContent({
                 testID="tx-form-installments-input"
                 style={styles.input}
               />
-              {isEditing &&
-              !editingItem?.recurrence &&
-              editingItem?.groupId === null &&
-              paidInstallmentCount > 0 &&
-              !(
-                editingItem?.installmentsCount === 1 &&
-                editingItem?.status === "PAID"
-              ) ? (
+              {isEditing && !installmentsLocked && paidInstallmentCount > 0 ? (
                 <Text
                   style={styles.helperText}
                   testID="tx-form-min-installments"
@@ -651,21 +654,8 @@ function TransactionFormContent({
               <TextInput
                 secureTextEntry={isHidden}
                 value={amountInput}
-                editable={
-                  !isEditing ||
-                  (editingItem?.groupId === null &&
-                    (editingItem?.recurrence ||
-                      editingItem?.installmentsCount !== 1 ||
-                      editingItem?.status !== "PAID"))
-                }
-                accessibilityState={{
-                  disabled:
-                    isEditing &&
-                    (editingItem?.groupId !== null ||
-                      (!editingItem?.recurrence &&
-                        editingItem?.installmentsCount === 1 &&
-                        editingItem?.status === "PAID")),
-                }}
+                editable={!valuesLocked}
+                accessibilityState={{ disabled: valuesLocked }}
                 onChangeText={(value) => {
                   setAmountInput(value);
                   setDuplicateConflict(false);
@@ -683,30 +673,27 @@ function TransactionFormContent({
               label="Primeiro vencimento"
               value={dueDate}
               onChange={setDueDate}
-              disabled={
-                isEditing &&
-                (editingItem?.groupId !== null ||
-                  (!editingItem?.recurrence &&
-                    editingItem?.installmentsCount === 1 &&
-                    editingItem?.status === "PAID"))
-              }
+              disabled={valuesLocked}
               testID="tx-form-due-date"
             />
-            {isEditing && editingItem?.groupId !== null ? (
+            {isSplitEntry ? (
               <Text style={styles.helperText}>
                 Valor, data e parcelas não podem ser alterados em lançamentos
                 divididos entre responsáveis.
               </Text>
             ) : null}
-            {isEditing &&
-            !editingItem?.recurrence &&
-            editingItem?.installmentsCount === 1 &&
-            editingItem.status === "PAID" ? (
+            {isPaidSingle ? (
               <Text style={styles.helperText}>
                 Estorne o pagamento para alterar valor ou data.
               </Text>
             ) : null}
-            {isEditing && editingItem?.recurrence ? (
+            {isProjectedEntry ? (
+              <Text style={styles.helperText}>
+                Ocorrência futura ainda não gerada: valor e data só podem ser
+                alterados depois que ela for gerada.
+              </Text>
+            ) : null}
+            {isEditing && editingItem?.recurrence && !valuesLocked ? (
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Aplicar alteração a</Text>
                 {(
@@ -741,7 +728,10 @@ function TransactionFormContent({
                 ))}
               </View>
             ) : null}
-            {isEditing && parsedAmount > 0 && parsedInstallments > 0 ? (
+            {isEditing &&
+            !valuesLocked &&
+            parsedAmount > 0 &&
+            parsedInstallments > 0 ? (
               <Text style={styles.helperText} testID="tx-form-edit-summary">
                 {editingItem?.recurrence
                   ? `${paidInstallmentCount} ocorrência${paidInstallmentCount === 1 ? " paga" : "s pagas"} mantida${paidInstallmentCount === 1 ? "" : "s"}; ${formatMoney(parsedAmount)} por ocorrência.`

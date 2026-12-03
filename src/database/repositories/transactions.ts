@@ -984,6 +984,7 @@ export async function updateTransaction(
       (row) => row.status !== "PAID" && row.paid_amount > 0
     );
     if (
+      !isRecurring &&
       partialRows.length > 0 &&
       (requestedAmount !== null ||
         requestedDate !== null ||
@@ -1029,7 +1030,9 @@ export async function updateTransaction(
     let nextTotalCents = requestedAmount ?? existing.amount;
     let nextInstallmentsCount = existing.installments_count;
     let recurringRowsToUpdate: InstallmentRow[] | null = null;
-    if (existing.recurrence === 1 && input.recurrenceScope) {
+    const changesRecurringValues =
+      requestedAmount !== null || requestedDate !== null;
+    if (isRecurring && input.recurrenceScope && changesRecurringValues) {
       const occurrenceNumber = input.occurrenceNumber ?? 1;
       const selected = installmentRows.find(
         (row) => row.number === occurrenceNumber
@@ -1037,7 +1040,7 @@ export async function updateTransaction(
       if (!selected)
         throw new DatabaseError("NOT_FOUND", "Ocorrência não encontrada.");
       const scopeRows = installmentRows.filter((row) => {
-        if (row.status === "PAID") return false;
+        if (row.status === "PAID" || row.paid_amount > 0) return false;
         if (input.recurrenceScope === "this")
           return row.number === occurrenceNumber;
         if (input.recurrenceScope === "this_and_future")

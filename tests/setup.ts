@@ -1,4 +1,5 @@
 const mockKvStore = new Map<string, string>();
+const mockSecureStore = new Map<string, string>();
 const mockFileContents = new Map<string, string>();
 const mockCreatedDirectories = new Set<string>();
 
@@ -85,6 +86,26 @@ class MockFile {
   delete(): void {
     mockFileContents.delete(this.uri);
   }
+
+  moveSync(
+    destination: MockFile | MockDirectory,
+    options?: { overwrite?: boolean }
+  ): void {
+    const content = mockFileContents.get(this.uri);
+    if (content === undefined) {
+      throw new Error(`File not found: ${this.uri}`);
+    }
+    const targetUri =
+      destination instanceof MockDirectory
+        ? joinMockUri(destination.uri, this.name)
+        : destination.uri;
+    if (mockFileContents.has(targetUri) && !options?.overwrite) {
+      throw new Error(`Destination already exists: ${targetUri}`);
+    }
+    mockFileContents.delete(this.uri);
+    mockFileContents.set(targetUri, content);
+    this.uri = targetUri;
+  }
 }
 
 jest.mock("expo-file-system", () => ({
@@ -103,6 +124,28 @@ jest.mock("expo-sharing", () => ({
 
 jest.mock("expo-crypto", () => ({
   randomUUID: jest.fn(() => globalThis.crypto.randomUUID()),
+  getRandomBytes: jest.fn((byteCount: number) =>
+    globalThis.crypto.getRandomValues(new Uint8Array(byteCount))
+  ),
+}));
+
+jest.mock("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK: 0,
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
+  ALWAYS: 2,
+  WHEN_PASSCODE_SET_THIS_DEVICE_ONLY: 3,
+  ALWAYS_THIS_DEVICE_ONLY: 4,
+  WHEN_UNLOCKED: 5,
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  getItemAsync: jest.fn(
+    async (key: string) => mockSecureStore.get(key) ?? null
+  ),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockSecureStore.set(key, value);
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockSecureStore.delete(key);
+  }),
 }));
 
 jest.mock("expo-document-picker", () => ({
@@ -118,6 +161,7 @@ jest.mock(
 );
 
 jest.mock("expo-sqlite", () => ({
+  defaultDatabaseDirectory: "/documents/SQLite",
   openDatabaseAsync: jest.fn(async () => {
     const db = {
       execAsync: jest.fn().mockResolvedValue(undefined),
@@ -198,6 +242,7 @@ beforeEach(() => {
 
 afterEach(() => {
   mockKvStore.clear();
+  mockSecureStore.clear();
   mockFileContents.clear();
   mockCreatedDirectories.clear();
   jest.clearAllTimers();

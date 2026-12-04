@@ -1,5 +1,12 @@
 import { type JSX, useState } from "react";
-import { Switch, TextInput, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  Switch,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { BACKUP_MIN_PASSWORD_LENGTH } from "../../../database";
 import { Icon } from "../../../shared/components/Icon";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
@@ -65,14 +72,23 @@ export function SettingsScreen(): JSX.Element {
     disable: disableLock,
   } = useAppLock();
   const {
+    isExportModalOpen,
     isExporting,
+    isEncryptingExport,
     isRestoring,
+    isDecryptingRestore,
     isConfirmingRestore,
     isBusy: isBackupBusy,
+    pendingEncryptedRestore,
+    decryptError,
     pendingRestore,
     feedback: backupFeedback,
+    openExportModal,
+    closeExportModal,
     exportBackup,
     startRestore,
+    cancelEncryptedRestore,
+    submitEncryptedRestorePassword,
     cancelRestore,
     confirmRestore,
   } = useBackupActions();
@@ -82,6 +98,14 @@ export function SettingsScreen(): JSX.Element {
   const [draftColor, setDraftColor] = useState(profile.avatarColor);
   const [nameError, setNameError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const [useExportPassword, setUseExportPassword] = useState(false);
+  const [exportPassword, setExportPassword] = useState("");
+  const [exportPasswordConfirm, setExportPasswordConfirm] = useState("");
+  const [exportPasswordError, setExportPasswordError] = useState<string | null>(
+    null
+  );
+  const [restorePassword, setRestorePassword] = useState("");
   const openEditModal = (): void => {
     setDraftName(profile.name);
     setDraftColor(profile.avatarColor);
@@ -121,6 +145,70 @@ export function SettingsScreen(): JSX.Element {
       void enableLock();
     } else {
       void disableLock();
+    }
+  };
+
+  const resetExportPasswordForm = (): void => {
+    setUseExportPassword(false);
+    setExportPassword("");
+    setExportPasswordConfirm("");
+    setExportPasswordError(null);
+  };
+
+  const handleOpenExportModal = (): void => {
+    resetExportPasswordForm();
+    openExportModal();
+  };
+
+  const handleCloseExportModal = (): void => {
+    if (isExporting) {
+      return;
+    }
+    resetExportPasswordForm();
+    closeExportModal();
+  };
+
+  const handleToggleExportPassword = (nextValue: boolean): void => {
+    setUseExportPassword(nextValue);
+    setExportPasswordError(null);
+    if (!nextValue) {
+      setExportPassword("");
+      setExportPasswordConfirm("");
+    }
+  };
+
+  const handleConfirmExport = async (): Promise<void> => {
+    if (useExportPassword) {
+      if (exportPassword.length < BACKUP_MIN_PASSWORD_LENGTH) {
+        setExportPasswordError(
+          `A senha deve ter pelo menos ${BACKUP_MIN_PASSWORD_LENGTH} caracteres.`
+        );
+        return;
+      }
+      if (exportPassword !== exportPasswordConfirm) {
+        setExportPasswordError("As senhas não coincidem.");
+        return;
+      }
+      const passwordToUse = exportPassword;
+      setExportPasswordError(null);
+      await exportBackup({ password: passwordToUse });
+      resetExportPasswordForm();
+      return;
+    }
+
+    await exportBackup();
+    resetExportPasswordForm();
+  };
+
+  const handleCancelEncryptedRestore = (): void => {
+    setRestorePassword("");
+    cancelEncryptedRestore();
+  };
+
+  const handleSubmitEncryptedRestore = async (): Promise<void> => {
+    const ok = await submitEncryptedRestorePassword(restorePassword);
+    if (ok) {
+      setRestorePassword("");
     }
   };
 
@@ -263,9 +351,7 @@ export function SettingsScreen(): JSX.Element {
             </Text>
             <View style={styles.backupActions}>
               <TouchableOpacity
-                onPress={() => {
-                  void exportBackup();
-                }}
+                onPress={handleOpenExportModal}
                 disabled={isBackupBusy}
                 activeOpacity={opacity.pressed}
                 accessibilityRole="button"
@@ -418,6 +504,252 @@ export function SettingsScreen(): JSX.Element {
             </TouchableOpacity>
           </View>
         </View>
+      </ModalSheet>
+
+      <ModalSheet
+        scrollable
+        visible={isExportModalOpen}
+        onClose={handleCloseExportModal}
+        title="Exportar backup"
+        testID="export-backup-modal"
+      >
+        <View style={styles.modalBody}>
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleTextGroup}>
+              <Text style={styles.toggleTitle}>
+                Proteger com senha (opcional)
+              </Text>
+              <Text style={styles.toggleSubtitle}>
+                Criptografa o arquivo exportado com AES-256-GCM.
+              </Text>
+            </View>
+            <Switch
+              value={useExportPassword}
+              onValueChange={handleToggleExportPassword}
+              disabled={isExporting}
+              trackColor={{
+                false: colors.borderStrong,
+                true: colors.accent,
+              }}
+              thumbColor={colors.surface}
+              accessibilityLabel="Proteger com senha (opcional)"
+              testID="export-password-toggle"
+            />
+          </View>
+
+          {useExportPassword ? (
+            <>
+              <View style={styles.warningBox} testID="export-password-warning">
+                <Text style={styles.warningBannerText}>
+                  Sem a senha não será possível restaurar este backup.
+                </Text>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>
+                  Senha (mínimo de 8 caracteres)
+                </Text>
+                <TextInput
+                  value={exportPassword}
+                  onChangeText={(text) => {
+                    setExportPassword(text);
+                    if (exportPasswordError) {
+                      setExportPasswordError(null);
+                    }
+                  }}
+                  placeholder="Digite uma senha"
+                  placeholderTextColor={colors.placeholder}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!isExporting}
+                  style={styles.input}
+                  accessibilityLabel="Senha do backup"
+                  testID="export-password-input"
+                />
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Confirmar senha</Text>
+                <TextInput
+                  value={exportPasswordConfirm}
+                  onChangeText={(text) => {
+                    setExportPasswordConfirm(text);
+                    if (exportPasswordError) {
+                      setExportPasswordError(null);
+                    }
+                  }}
+                  placeholder="Repita a senha"
+                  placeholderTextColor={colors.placeholder}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!isExporting}
+                  style={styles.input}
+                  accessibilityLabel="Confirmar senha do backup"
+                  testID="export-password-confirm-input"
+                />
+              </View>
+
+              {exportPasswordError ? (
+                <Text
+                  style={styles.errorText}
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                  testID="export-password-error"
+                >
+                  {exportPasswordError}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
+
+          {isExporting ? (
+            <View
+              style={styles.progressRow}
+              accessibilityLiveRegion="polite"
+              testID="export-backup-progress"
+            >
+              <ActivityIndicator size="small" color={colors.accent} />
+              <Text style={styles.helperText}>
+                {isEncryptingExport
+                  ? "Criptografando backup..."
+                  : "Preparando backup..."}
+              </Text>
+            </View>
+          ) : null}
+
+          <View style={styles.modalActions}>
+            <TouchableOpacity
+              onPress={handleCloseExportModal}
+              disabled={isExporting}
+              activeOpacity={opacity.pressed}
+              accessibilityRole="button"
+              accessibilityLabel="Cancelar exportação"
+              accessibilityState={{ disabled: isExporting }}
+              testID="cancel-export-button"
+              style={[
+                styles.secondaryButton,
+                isExporting ? styles.disabled : undefined,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Cancelar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                void handleConfirmExport();
+              }}
+              disabled={isExporting}
+              activeOpacity={opacity.pressed}
+              accessibilityRole="button"
+              accessibilityLabel="Confirmar exportação"
+              accessibilityState={{ disabled: isExporting }}
+              testID="confirm-export-button"
+              style={[
+                styles.primaryButton,
+                isExporting ? styles.disabled : undefined,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>
+                {isExporting ? "Exportando..." : "Exportar"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ModalSheet>
+
+      <ModalSheet
+        scrollable
+        visible={pendingEncryptedRestore !== null}
+        onClose={handleCancelEncryptedRestore}
+        title="Backup protegido por senha"
+        testID="decrypt-backup-modal"
+      >
+        {pendingEncryptedRestore ? (
+          <View style={styles.modalBody}>
+            <Text style={styles.helperText} testID="decrypt-backup-filename">
+              Arquivo: {pendingEncryptedRestore.fileName}
+            </Text>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Senha do backup</Text>
+              <TextInput
+                value={restorePassword}
+                onChangeText={setRestorePassword}
+                placeholder="Digite a senha"
+                placeholderTextColor={colors.placeholder}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isDecryptingRestore}
+                style={styles.input}
+                accessibilityLabel="Senha para restaurar backup"
+                testID="restore-password-input"
+              />
+            </View>
+
+            {decryptError ? (
+              <Text
+                style={styles.errorText}
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                testID="restore-password-error"
+              >
+                {decryptError}
+              </Text>
+            ) : null}
+
+            {isDecryptingRestore ? (
+              <View
+                style={styles.progressRow}
+                accessibilityLiveRegion="polite"
+                testID="decrypt-backup-progress"
+              >
+                <ActivityIndicator size="small" color={colors.accent} />
+                <Text style={styles.helperText}>
+                  Descriptografando backup...
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={handleCancelEncryptedRestore}
+                disabled={isDecryptingRestore}
+                activeOpacity={opacity.pressed}
+                accessibilityRole="button"
+                accessibilityLabel="Cancelar desbloqueio"
+                accessibilityState={{ disabled: isDecryptingRestore }}
+                testID="cancel-decrypt-button"
+                style={[
+                  styles.secondaryButton,
+                  isDecryptingRestore ? styles.disabled : undefined,
+                ]}
+              >
+                <Text style={styles.secondaryButtonText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  void handleSubmitEncryptedRestore();
+                }}
+                disabled={isDecryptingRestore}
+                activeOpacity={opacity.pressed}
+                accessibilityRole="button"
+                accessibilityLabel="Desbloquear backup"
+                accessibilityState={{ disabled: isDecryptingRestore }}
+                testID="confirm-decrypt-button"
+                style={[
+                  styles.primaryButton,
+                  isDecryptingRestore ? styles.disabled : undefined,
+                ]}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {isDecryptingRestore ? "Descriptografando..." : "Desbloquear"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
       </ModalSheet>
 
       <ModalSheet
@@ -661,6 +993,22 @@ const themedStyles = createThemedStyles((colors) => ({
   warningText: {
     ...typography.meta,
     color: colors.danger,
+  },
+  warningBox: {
+    borderRadius: radii.controlSm,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    backgroundColor: colors.warningMuted,
+    padding: spacing.s12,
+  },
+  warningBannerText: {
+    ...typography.meta,
+    color: colors.warning,
+  },
+  progressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.s10,
   },
   dangerButton: {
     flex: 1,

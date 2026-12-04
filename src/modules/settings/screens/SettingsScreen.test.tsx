@@ -12,6 +12,8 @@ import {
   BACKUP_VERSION,
   type BackupPayloadV1,
   DatabaseError,
+  encryptBackupJson,
+  MIN_BACKUP_PBKDF2_ITERATIONS,
   restoreDatabaseBackup,
 } from "../../../database";
 import {
@@ -329,16 +331,19 @@ describe("SettingsScreen", () => {
     expect(screen.getByText("CA")).toBeTruthy();
   });
 
-  it("handles biometric states and export errors/success for backup export", async () => {
+  it("handles biometric states, password validation, progress and export errors/success for backup export", async () => {
     await render(<SettingsScreen />);
 
     mockAuthenticateWithBiometrics.mockResolvedValueOnce("cancelled");
     await fireEvent.press(screen.getByTestId("export-backup-button"));
+    expect(screen.getByTestId("export-backup-modal")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
     expect(mockExportBackupFile).not.toHaveBeenCalled();
     expect(screen.queryByTestId("backup-error-text")).toBeNull();
 
     mockAuthenticateWithBiometrics.mockResolvedValueOnce("unavailable");
     await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
     expect(screen.getByTestId("backup-error-text")).toHaveTextContent(
       /Biometria ou senha do dispositivo indisponível/
     );
@@ -346,6 +351,7 @@ describe("SettingsScreen", () => {
 
     mockAuthenticateWithBiometrics.mockResolvedValueOnce("error");
     await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
     expect(screen.getByTestId("backup-error-text")).toHaveTextContent(
       /Não foi possível validar sua biometria\./
     );
@@ -355,14 +361,84 @@ describe("SettingsScreen", () => {
       new DatabaseError("VALIDATION_ERROR", "Compartilhamento indisponível.")
     );
     await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
     expect(screen.getByTestId("backup-error-text")).toHaveTextContent(
       "Compartilhamento indisponível."
     );
 
     mockExportBackupFile.mockRejectedValueOnce(new Error("io fail"));
     await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
     expect(screen.getByTestId("backup-error-text")).toHaveTextContent(
       "Não foi possível exportar o backup."
+    );
+
+    // Cancel export modal before confirming
+    await fireEvent.press(screen.getByTestId("export-backup-button"));
+    expect(screen.getByTestId("export-backup-modal")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("cancel-export-button"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("export-backup-modal")).toBeNull();
+    });
+
+    // Toggle password protection ON, test warning & validation, toggle OFF & back ON
+    await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await fireEvent(
+      screen.getByTestId("export-password-toggle"),
+      "valueChange",
+      true
+    );
+    expect(screen.getByTestId("export-password-warning")).toHaveTextContent(
+      "Sem a senha não será possível restaurar este backup."
+    );
+
+    await fireEvent.changeText(
+      screen.getByTestId("export-password-input"),
+      "123"
+    );
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
+    expect(screen.getByTestId("export-password-error")).toHaveTextContent(
+      "A senha deve ter pelo menos 8 caracteres."
+    );
+
+    await fireEvent.changeText(
+      screen.getByTestId("export-password-input"),
+      "senha1234"
+    );
+    expect(screen.queryByTestId("export-password-error")).toBeNull();
+    await fireEvent.changeText(
+      screen.getByTestId("export-password-confirm-input"),
+      "outra1234"
+    );
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
+    expect(screen.getByTestId("export-password-error")).toHaveTextContent(
+      "As senhas não coincidem."
+    );
+
+    // Clear error on confirm input change, toggle OFF then ON again
+    await fireEvent.changeText(
+      screen.getByTestId("export-password-confirm-input"),
+      "senha1234"
+    );
+    expect(screen.queryByTestId("export-password-error")).toBeNull();
+    await fireEvent(
+      screen.getByTestId("export-password-toggle"),
+      "valueChange",
+      false
+    );
+    expect(screen.queryByTestId("export-password-input")).toBeNull();
+    await fireEvent(
+      screen.getByTestId("export-password-toggle"),
+      "valueChange",
+      true
+    );
+    await fireEvent.changeText(
+      screen.getByTestId("export-password-input"),
+      "senha-forte-9"
+    );
+    await fireEvent.changeText(
+      screen.getByTestId("export-password-confirm-input"),
+      "senha-forte-9"
     );
 
     let resolveExport!: () => void;
@@ -376,18 +452,94 @@ describe("SettingsScreen", () => {
             });
         })
     );
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await fireEvent.press(screen.getByTestId("confirm-export-button"));
     await waitFor(() => {
-      expect(screen.getByText("Exportando...")).toBeTruthy();
+      expect(screen.getByTestId("export-backup-progress")).toBeTruthy();
+      expect(screen.getByText("Criptografando backup...")).toBeTruthy();
     });
-    await fireEvent.press(screen.getByTestId("export-backup-button"));
+    await fireEvent.press(screen.getByTestId("cancel-export-button"));
+    await fireEvent(screen.getByTestId("export-backup-modal"), "requestClose");
+    expect(screen.getByTestId("export-backup-progress")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("restore-backup-button"));
     expect(mockAuthenticateWithBiometrics).toHaveBeenCalledTimes(6);
+    expect(mockExportBackupFile).toHaveBeenLastCalledWith(
+      mockDb,
+      expect.any(Date),
+      { password: "senha-forte-9" }
+    );
 
     resolveExport();
     await waitFor(() => {
       expect(screen.getByTestId("backup-success-text")).toHaveTextContent(
         "Backup exportado com sucesso."
+      );
+    });
+  });
+
+  it("handles encrypted backup restore modal with wrong password, cancel, and valid unlock", async () => {
+    const envelope = await encryptBackupJson(
+      buildValidBackupJson(1),
+      "chave-secreta-8",
+      MIN_BACKUP_PBKDF2_ITERATIONS
+    );
+
+    await render(<SettingsScreen />);
+
+    mockPickBackupFile.mockResolvedValueOnce({
+      fileName: "protegido.json",
+      content: JSON.stringify(envelope),
+    });
+
+    await fireEvent.press(screen.getByTestId("restore-backup-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("decrypt-backup-modal")).toBeTruthy();
+    });
+    expect(screen.getByTestId("decrypt-backup-filename")).toHaveTextContent(
+      /protegido\.json/
+    );
+
+    await fireEvent.press(screen.getByTestId("confirm-decrypt-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("restore-password-error")).toHaveTextContent(
+        "Informe a senha do backup."
+      );
+    });
+
+    await fireEvent.changeText(
+      screen.getByTestId("restore-password-input"),
+      "senha-errada"
+    );
+    await fireEvent.press(screen.getByTestId("confirm-decrypt-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("restore-password-error")).toHaveTextContent(
+        "Senha incorreta ou arquivo corrompido"
+      );
+    });
+
+    await fireEvent.press(screen.getByTestId("cancel-decrypt-button"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("decrypt-backup-modal")).toBeNull();
+    });
+
+    mockPickBackupFile.mockResolvedValueOnce({
+      fileName: "protegido.json",
+      content: JSON.stringify(envelope),
+    });
+    await fireEvent.press(screen.getByTestId("restore-backup-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("decrypt-backup-modal")).toBeTruthy();
+    });
+
+    await fireEvent.changeText(
+      screen.getByTestId("restore-password-input"),
+      "chave-secreta-8"
+    );
+    await fireEvent.press(screen.getByTestId("confirm-decrypt-button"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("restore-backup-modal")).toBeTruthy();
+      expect(screen.getByTestId("restore-backup-summary")).toHaveTextContent(
+        /protegido\.json/
       );
     });
   });

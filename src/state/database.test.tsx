@@ -1,4 +1,5 @@
 import {
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -8,13 +9,20 @@ import * as SQLite from "expo-sqlite";
 import { type JSX } from "react";
 import { Text } from "react-native";
 import { openDatabase } from "../database";
+import { consumeUnreadableDatabaseNotice } from "../database/client";
 import { DatabaseProvider, useDatabase } from "./database";
 
 jest.mock("../database", () => ({
   openDatabase: jest.fn(),
 }));
+jest.mock("../database/client", () => ({
+  consumeUnreadableDatabaseNotice: jest.fn(() => false),
+}));
 
 const mockOpenDatabase = jest.mocked(openDatabase);
+const mockConsumeUnreadableNotice = jest.mocked(
+  consumeUnreadableDatabaseNotice
+);
 
 function Consumer(): JSX.Element {
   const db = useDatabase();
@@ -22,6 +30,10 @@ function Consumer(): JSX.Element {
 }
 
 describe("DatabaseProvider", () => {
+  beforeEach(() => {
+    mockConsumeUnreadableNotice.mockReturnValue(false);
+  });
+
   it("renders null while loading and renders children when database is ready", async () => {
     let resolveDb!: (db: SQLite.SQLiteDatabase) => void;
     const pendingDb = new Promise<SQLite.SQLiteDatabase>((resolve) => {
@@ -44,6 +56,52 @@ describe("DatabaseProvider", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("db-ready").props.children).toBe("function");
+    });
+    expect(screen.queryByTestId("unreadable-db-modal")).toBeNull();
+  });
+
+  it("shows unreadable database recovery modal once and allows dismissing it", async () => {
+    mockConsumeUnreadableNotice.mockReturnValueOnce(true);
+    mockOpenDatabase.mockResolvedValueOnce({
+      execAsync: jest.fn(),
+    } as unknown as SQLite.SQLiteDatabase);
+
+    await render(
+      <DatabaseProvider>
+        <Consumer />
+      </DatabaseProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("unreadable-db-modal")).toBeTruthy();
+      expect(screen.getByTestId("unreadable-db-message")).toHaveTextContent(
+        "Não foi possível abrir os dados deste aparelho. Se você tem um backup exportado, restaure em Configurações > Backup."
+      );
+    });
+
+    await fireEvent.press(screen.getByTestId("unreadable-db-dismiss-button"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("unreadable-db-modal")).toBeNull();
+    });
+
+    mockConsumeUnreadableNotice.mockReturnValueOnce(true);
+    mockOpenDatabase.mockResolvedValueOnce({
+      execAsync: jest.fn(),
+    } as unknown as SQLite.SQLiteDatabase);
+
+    await render(
+      <DatabaseProvider>
+        <Consumer />
+      </DatabaseProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("unreadable-db-modal")).toBeTruthy();
+    });
+
+    await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("unreadable-db-modal")).toBeNull();
     });
   });
 

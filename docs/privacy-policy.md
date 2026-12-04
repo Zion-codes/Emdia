@@ -14,7 +14,9 @@ Todas as informações registradas no aplicativo — incluindo categorias, respo
 - Não mantemos servidores remotos para receber, processar ou armazenar seus dados financeiros.
 - Não enviamos, vendemos, alugamos ou compartilhamos qualquer dado com terceiros.
 - No Android, o backup automático em nuvem do sistema operacional é desativado (`allowBackup: false`) para evitar cópias não autorizadas dos dados financeiros locais.
+- O banco de dados local é criptografado (SQLCipher). A chave de criptografia é gerada no próprio aparelho e guardada no armazenamento seguro do sistema (Keychain no iOS, Keystore no Android), restrita àquele aparelho, e não é incluída em backups do iCloud nem transferida para outro aparelho. Assim, uma cópia do arquivo do banco em um backup do sistema não pode ser lida sem essa chave.
 - O aplicativo oferece exportação e restauração manual de backup local em arquivo JSON; o arquivo gerado fica inteiramente sob controle do usuário, no destino que ele escolher, e ambas as operações exigem confirmação por biometria ou senha do dispositivo. Antes de restaurar um arquivo, uma cópia de segurança local temporária é criada no dispositivo.
+- Ao exportar, você pode proteger o arquivo com uma senha opcional (criptografia AES-256-GCM, com chave derivada da senha por PBKDF2-SHA256). A senha não é armazenada nem enviada a lugar algum: sem ela não é possível restaurar o backup protegido. Backups exportados sem senha ficam em texto legível e devem ser guardados com cuidado.
 
 ## 2. Coleta automática, telemetria e publicidade
 

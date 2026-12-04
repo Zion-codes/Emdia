@@ -257,3 +257,28 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
 
 - Meta mensal e orçamentos por categoria passam a ter exatamente a mesma regra de vigência e remoção a partir do mês escolhido.
 - O usuário é informado antes de confirmar que meses futuros agendados também ficarão sem meta ou orçamento e que meses anteriores não mudam.
+
+## ZIO-53: Criptografia do banco e backup exportado com senha
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+O SQLite era aberto sem criptografia (`src/database/client.ts`) e, no iOS, o arquivo entra no backup do iCloud. Os backups JSON exportados (ZIO-31) saíam em texto puro. No Android, `allowBackup: false` já estava configurado.
+
+### Decisão
+
+- **Banco criptografado com SQLCipher:** `useSQLCipher: true` no config plugin do `expo-sqlite` (`app.json`). A chave são 32 bytes aleatórios (`expo-crypto`) em hex, guardados no `expo-secure-store` com `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY`. O app é 100% local e só abre o banco em primeiro plano (sem tarefas em background), então não precisa de `AFTER_FIRST_UNLOCK`. Por ser `THIS_DEVICE_ONLY`, a chave não vai para o iCloud nem para outro aparelho, e o arquivo no backup fica inútil sem ela.
+- **Abertura (`client.ts`):** lê ou cria a chave, abre o banco, executa `PRAGMA key = "x'<hex>'"` antes de qualquer outra consulta e valida com `SELECT count(*) FROM sqlite_master`. A interface pública `openDatabase`/`closeDatabase` não mudou. Transações exclusivas abrem uma nova conexão e também aplicam `PRAGMA key`.
+- **Migração única do banco em texto puro:** se o arquivo existe e não há chave, abre o arquivo em texto puro, executa `ATTACH` de um arquivo novo com a chave, `sqlcipher_export`, copia `user_version`, `DETACH`, renomeia o original para `emdia.db.plain-bak-<timestamp>`, põe o novo no lugar e só apaga o original depois de abrir e validar o novo e gravar a chave. Qualquer falha antes disso restaura o original intacto e a migração é tentada de novo na próxima abertura. Se a falha persistir, a tela de erro de abertura do banco é exibida e os dados continuam no arquivo original.
+- **Chave ausente com banco criptografado** (restore do iCloud em outro aparelho ou chave apagada): nada é apagado. O arquivo é renomeado para `emdia.db.unreadable-<timestamp>` (com `-wal`/`-shm`), um banco novo é aberto e um aviso é exibido: "Não foi possível abrir os dados deste aparelho. Se você tem um backup exportado, restaure em Configurações > Backup." Não há loop: a chave nova passa a existir e o estado fica registrado.
+- **Backup exportado com senha opcional:** antes de exportar, a pessoa pode ativar "Proteger com senha (opcional)", informar senha e confirmação (mínimo de 8 caracteres) e vê o aviso "Sem a senha não será possível restaurar este backup." A criptografia usa `@noble/ciphers` (AES-256-GCM) e `@noble/hashes` (PBKDF2-SHA256, 310.000 iterações, `pbkdf2Async` com yield para a UI continuar responsiva), salt de 16 bytes e nonce de 12 bytes aleatórios. Formato: `{ "format": "emdia-backup-encrypted", "version": 1, "kdf": { "name": "PBKDF2-SHA256", "iterations": N, "salt": b64 }, "cipher": { "name": "AES-256-GCM", "nonce": b64 }, "ciphertext": b64 }`; o texto puro é exatamente o JSON de backup. Sem senha, o formato anterior permanece.
+- **Restore:** detecta o formato criptografado, pede a senha e decifra. Senha errada ou dado adulterado (falha de autenticação do GCM) mostra "Senha incorreta ou arquivo corrompido" sem alterar nada; depois de decifrar, seguem a validação e a migração de payload existentes. A biometria continua exigida antes de exportar e de restaurar. Durante o PBKDF2 há indicador de progresso e os botões ficam desabilitados.
+- **Iterações PBKDF2:** o tempo no Hermes não pôde ser medido em aparelho neste ambiente; mantido o valor de 310.000 (padrão OWASP) com `pbkdf2Async`, que cede a thread periodicamente. O arquivo guarda o número de iterações, então o valor pode mudar no futuro sem quebrar backups antigos (aceitos entre 100.000 e 5.000.000).
+
+### Consequências
+
+- Arquivos de banco copiados por backup do sistema não são legíveis sem a chave do Keychain/Keystore daquele aparelho. Quem trocar de aparelho precisa restaurar por um backup exportado.
+- Backups exportados sem senha continuam em texto puro; a interface oferece a senha como opção.
+- Janela residual: um encerramento forçado do app entre a troca dos arquivos e a gravação da chave, durante a migração, deixaria o original em `emdia.db.plain-bak-<timestamp>` (nada é apagado).

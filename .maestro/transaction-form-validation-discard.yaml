@@ -17,7 +17,12 @@ appId: app.zioncodes.emdia
     id: "tx-form-next-button"
 - tapOn:
     id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "0"
 - hideKeyboard
+- tapOn:
+    id: "tx-form-next-button"
 - assertVisible:
     id: "tx-form-amount-error"
 - assertVisible: "Informe um valor válido maior que zero."

@@ -260,19 +260,149 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
-  it("preserva backups quando há banco principal e falta a chave", async () => {
-    seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
+  it("refaz a migração quando o original em texto puro sobreviveu à troca", async () => {
+    seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "cópia parcial");
     seedDiskDatabase(`${DATABASE_NAME}.plain-bak-10`, "dados antigos");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário parcial");
     seedDiskDatabase(DATABASE_NAME, "banco existente");
-    await expect(openDatabase()).rejects.toThrow("backup de migração");
-    expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
-    expect(
-      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).text()
-    ).toBe("dados anteriores");
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+          "banco existente"
+        );
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(
+        createMockDb({
+          getFirstAsync: jest.fn().mockResolvedValue({ count: 3 }),
+        })
+      )
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
     expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
-      "banco existente"
+      "cifrado novo"
     );
+    expect(
+      new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).exists
+    ).toBe(false);
+    expect(
+      new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-10`).exists
+    ).toBe(false);
+    expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).not.toBeNull();
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
+  });
+
+  it.each([
+    [
+      "ilegível",
+      { getFirstAsync: jest.fn().mockRejectedValue(new Error("cifrado")) },
+    ],
+    ["vazio", { getFirstAsync: jest.fn().mockResolvedValue({ count: 0 }) }],
+    ["sem resposta", { getFirstAsync: jest.fn().mockResolvedValue(null) }],
+  ])(
+    "restaura o backup quando o principal está %s e a chave não foi gravada",
+    async (_state, probe) => {
+      const backup = `${DATABASE_NAME}.plain-bak-20`;
+      seedDiskDatabase(backup, "original");
+      seedDiskDatabase(DATABASE_NAME, "cifrado sem chave");
+      seedDiskDatabase(`${DATABASE_NAME}-journal`, "journal cifrado");
+      const probeDb = createMockDb(probe as Partial<SQLite.SQLiteDatabase>);
+      const plainDb = createMockDb({
+        getFirstAsync: jest
+          .fn()
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ user_version: 0 }),
+        runAsync: jest.fn(async () => {
+          expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+            "original"
+          );
+          expect(
+            new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-journal`).exists
+          ).toBe(false);
+          seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "novo cifrado");
+          return { changes: 0, lastInsertRowId: 0 };
+        }),
+      });
+      jest
+        .mocked(SQLite.openDatabaseAsync)
+        .mockResolvedValueOnce(probeDb)
+        .mockResolvedValueOnce(plainDb)
+        .mockResolvedValueOnce(createMockDb());
+      await openDatabase();
+      expect(probeDb.closeAsync).toHaveBeenCalled();
+      expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+        "novo cifrado"
+      );
+      expect(
+        await new File(
+          TEST_DB_DIR_URI,
+          `${DATABASE_NAME}.preserved-main-20`
+        ).text()
+      ).toBe("cifrado sem chave");
+      expect(
+        await new File(
+          TEST_DB_DIR_URI,
+          `${DATABASE_NAME}.preserved-main-20-journal`
+        ).text()
+      ).toBe("journal cifrado");
+      expect(new File(TEST_DB_DIR_URI, backup).exists).toBe(false);
+      expect(
+        await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
+      ).toBeNull();
+      expect(consumeUnreadableDatabaseNotice()).toBe(false);
+    }
+  );
+
+  it("não altera arquivos se o principal é ilegível e só existe o temporário", async () => {
+    seedDiskDatabase(DATABASE_NAME, "banco ilegível");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário");
+    await expect(openDatabase()).rejects.toThrow("backup de migração");
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "banco ilegível"
+    );
+    expect(
+      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.enc-tmp`).text()
+    ).toBe("temporário");
+  });
+
+  it("mantém o banco aberto se a limpeza dos backups falhar", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    const realDelete = File.prototype.delete;
+    jest.spyOn(File.prototype, "delete").mockImplementation(function (
+      this: File
+    ) {
+      if (this.name === backup) throw new Error("exclusão falhou");
+      realDelete.call(this);
+    });
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await expect(openDatabase()).resolves.toBeDefined();
+    expect(await new File(TEST_DB_DIR_URI, backup).text()).toBe("original");
+    expect(
+      await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
+    ).toBeNull();
   });
 
   it("recupera o backup mais recente quando não há banco nem arquivos temporários", async () => {
@@ -297,11 +427,11 @@ describe("database client", () => {
       .mockResolvedValueOnce(createMockDb());
     await openDatabase();
     expect(
-      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-10`).text()
-    ).toBe("dados antigos");
+      new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-10`).exists
+    ).toBe(false);
     expect(
-      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).text()
-    ).toBe("dados recentes");
+      new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).exists
+    ).toBe(false);
     expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
       "banco cifrado"
     );
@@ -339,9 +469,7 @@ describe("database client", () => {
       .mockResolvedValueOnce(plainDb)
       .mockResolvedValueOnce(createMockDb());
     await openDatabase();
-    expect(await new File(TEST_DB_DIR_URI, backupName).text()).toBe(
-      "dados recuperáveis"
-    );
+    expect(new File(TEST_DB_DIR_URI, backupName).exists).toBe(false);
     expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
       "cifrado correto"
     );
@@ -520,6 +648,9 @@ describe("database client", () => {
         .mockResolvedValueOnce({ count: 1 })
         .mockResolvedValueOnce({ user_version: 0 }),
       runAsync: jest.fn(async () => {
+        expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+          "original"
+        );
         seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
         return { changes: 0, lastInsertRowId: 0 };
       }),
@@ -535,7 +666,7 @@ describe("database client", () => {
         `${DATABASE_NAME}.preserved-enc-20`
       ).text()
     ).toBe("temporário íntegro");
-    expect(await new File(TEST_DB_DIR_URI, backup).text()).toBe("original");
+    expect(new File(TEST_DB_DIR_URI, backup).exists).toBe(false);
   });
 
   it("retoma o arquivamento do temporário interrompido", async () => {
@@ -556,6 +687,9 @@ describe("database client", () => {
             `${DATABASE_NAME}.preserved-enc-20`
           ).text()
         ).toBe("temporário íntegro");
+        expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+          "original"
+        );
         seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
         return { changes: 0, lastInsertRowId: 0 };
       }),
@@ -565,7 +699,7 @@ describe("database client", () => {
       .mockResolvedValueOnce(plainDb)
       .mockResolvedValueOnce(createMockDb());
     await openDatabase();
-    expect(await new File(TEST_DB_DIR_URI, backup).text()).toBe("original");
+    expect(new File(TEST_DB_DIR_URI, backup).exists).toBe(false);
   });
 
   it.each([
@@ -657,8 +791,8 @@ describe("database client", () => {
       .mockResolvedValueOnce(createMockDb());
     await openDatabase();
     expect(
-      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).text()
-    ).toBe("dados anteriores");
+      new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).exists
+    ).toBe(false);
     expect(
       await new File(
         TEST_DB_DIR_URI,
@@ -689,6 +823,9 @@ describe("database client", () => {
           await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()
         ).toBe("registros no wal");
         expect(
+          await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-shm`).text()
+        ).toBe("estado shm");
+        expect(
           await new File(
             TEST_DB_DIR_URI,
             `${DATABASE_NAME}.preserved-enc-20`
@@ -703,12 +840,8 @@ describe("database client", () => {
       .mockResolvedValueOnce(plainDb)
       .mockResolvedValueOnce(createMockDb());
     await openDatabase();
-    expect(await new File(TEST_DB_DIR_URI, `${backup}-wal`).text()).toBe(
-      "registros no wal"
-    );
-    expect(await new File(TEST_DB_DIR_URI, `${backup}-shm`).text()).toBe(
-      "estado shm"
-    );
+    expect(new File(TEST_DB_DIR_URI, `${backup}-wal`).exists).toBe(false);
+    expect(new File(TEST_DB_DIR_URI, `${backup}-shm`).exists).toBe(false);
   });
 
   it("repete a cópia do WAL após interrupção sem perder dados", async () => {
@@ -746,9 +879,7 @@ describe("database client", () => {
       .mockResolvedValueOnce(plainDb)
       .mockResolvedValueOnce(createMockDb());
     await openDatabase();
-    expect(await new File(TEST_DB_DIR_URI, `${backup}-wal`).text()).toBe(
-      "wal íntegro"
-    );
+    expect(new File(TEST_DB_DIR_URI, `${backup}-wal`).exists).toBe(false);
   });
 
   it.each([
@@ -1029,7 +1160,35 @@ describe("database client", () => {
     expect(await new File(TEST_DB_DIR_URI, backup!.name).text()).toBe(
       "original-plaintext-1"
     );
-    await expect(openDatabase()).rejects.toThrow("backup de migração");
+
+    // A próxima abertura refaz a migração a partir do original restaurado.
+    const plainDb3 = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 4 }),
+      runAsync: jest.fn(async () => {
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "enc-ok");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .spyOn(Date, "now")
+      .mockReturnValue(Number(backup!.name.split("-").pop()) + 1);
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(
+        createMockDb({
+          getFirstAsync: jest.fn().mockResolvedValue({ count: 1 }),
+        })
+      )
+      .mockResolvedValueOnce(plainDb3)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "enc-ok"
+    );
+    expect(new File(TEST_DB_DIR_URI, backup!.name).exists).toBe(false);
   });
   it("quarantines unreadable encrypted database when key is missing (with or without migration marker) without deleting it and opens a clean DB without looping", async () => {
     // Case 1: migration marker set (e.g. iCloud restore to new device) and key missing

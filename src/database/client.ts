@@ -16,6 +16,11 @@ const DB_RECOVERY_PREPARE = "emdia_sqlite_recovery_prepare_v1";
 
 const HEX_KEY_REGEX = /^[0-9a-f]{64}$/i;
 const SQLITE_SIDECAR_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
+// Auxiliares antes do principal: uma interrupção nunca deixa o arquivo
+// principal sem seus auxiliares no destino.
+const SIDECARS_FIRST_SUFFIXES = [...SQLITE_SIDECAR_SUFFIXES.slice(1), ""];
+const PLAINTEXT_BACKUP_PREFIX = `${DATABASE_NAME}.plain-bak-`;
+const PLAINTEXT_BACKUP_SUFFIX_REGEX = /^\d+(?:-wal|-shm|-journal)?$/;
 
 // O app opera 100% local e em primeiro plano (sem tarefas/serviços em background),
 // portanto a chave só precisa estar acessível com o aparelho desbloqueado e nunca
@@ -106,7 +111,7 @@ function copyDatabaseFiles(
   toBaseName: string,
   overwrite: boolean
 ): void {
-  for (const suffix of [...SQLITE_SIDECAR_SUFFIXES.slice(1), ""]) {
+  for (const suffix of SIDECARS_FIRST_SUFFIXES) {
     const source = new File(dirUri, `${fromBaseName}${suffix}`);
     if (source.exists) {
       source.copySync(new File(dirUri, `${toBaseName}${suffix}`), {
@@ -123,15 +128,76 @@ function findBackupArtifacts(dirUri: string): {
   const directory = new Directory(dirUri);
   if (!directory.exists) return { backup: null, hasArtifacts: false };
   const names = directory.list().map((entry) => entry.name);
-  const prefix = `${DATABASE_NAME}.plain-bak-`;
   return {
     backup: newestPlaintextBackup(DATABASE_NAME, names),
-    hasArtifacts: names.some(
-      (name) =>
-        name.startsWith(prefix) &&
-        /^\d+(?:-wal|-shm|-journal)?$/.test(name.slice(prefix.length))
-    ),
+    hasArtifacts: names.some(isPlaintextBackupArtifact),
   };
+}
+
+function isPlaintextBackupArtifact(name: string): boolean {
+  return (
+    name.startsWith(PLAINTEXT_BACKUP_PREFIX) &&
+    PLAINTEXT_BACKUP_SUFFIX_REGEX.test(
+      name.slice(PLAINTEXT_BACKUP_PREFIX.length)
+    )
+  );
+}
+
+/**
+ * Remove as cópias em texto puro depois que o banco cifrado foi verificado e
+ * a chave persistida. Best-effort: uma falha aqui não invalida o banco já
+ * aberto; os artefatos restantes não impedem as próximas aberturas.
+ */
+function deletePlaintextBackups(dirUri: string): void {
+  try {
+    for (const entry of new Directory(dirUri).list()) {
+      if (entry instanceof File && isPlaintextBackupArtifact(entry.name)) {
+        entry.delete();
+      }
+    }
+  } catch {
+    // Mantém o banco aberto; a limpeza é repetida na próxima migração.
+  }
+}
+
+function hasEncryptedTemporaryFiles(paths: DatabasePaths): boolean {
+  return SQLITE_SIDECAR_SUFFIXES.some(
+    (suffix) =>
+      new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
+  );
+}
+
+/** Indica se o arquivo principal é um banco em texto puro com dados. */
+async function isPopulatedPlaintextDatabase(): Promise<boolean> {
+  const probe = await SQLite.openDatabaseAsync(DATABASE_NAME);
+  try {
+    const row = await probe.getFirstAsync<{ count: number }>(
+      "SELECT count(*) AS count FROM sqlite_master;"
+    );
+    return (row?.count ?? 0) > 0;
+  } catch {
+    return false;
+  } finally {
+    await ignoreFailure(probe.closeAsync());
+  }
+}
+
+/**
+ * Preserva o banco principal de uma troca interrompida (cifrado com uma
+ * chave que não chegou a ser gravada) para que o backup completo possa ser
+ * restaurado. O nome deriva do backup, então uma nova tentativa é idempotente.
+ */
+function preserveInterruptedMain(dirUri: string, backup: string): void {
+  const timestamp = backup.slice(PLAINTEXT_BACKUP_PREFIX.length);
+  const target = `${DATABASE_NAME}.preserved-main-${timestamp}`;
+  for (const suffix of SIDECARS_FIRST_SUFFIXES) {
+    const source = new File(dirUri, `${DATABASE_NAME}${suffix}`);
+    if (source.exists) {
+      source.moveSync(new File(dirUri, `${target}${suffix}`), {
+        overwrite: true,
+      });
+    }
+  }
 }
 
 function quarantineUnreadableDatabase(dirUri: string): void {
@@ -341,10 +407,7 @@ async function recoverMissingDatabase(
     const sidecars = SQLITE_SIDECAR_SUFFIXES.slice(1).filter(
       (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
     );
-    const hasTemporaryFile = SQLITE_SIDECAR_SUFFIXES.some(
-      (suffix) =>
-        new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
-    );
+    const hasTemporaryFile = hasEncryptedTemporaryFiles(paths);
     let recordedSidecars: readonly string[] = [];
     if (preparing !== null) {
       if (hasMain)
@@ -384,7 +447,7 @@ async function recoverMissingDatabase(
     ) {
       throw new Error("Arquivo temporário de recuperação indisponível.");
     }
-    const timestamp = backup.slice(`${DATABASE_NAME}.plain-bak-`.length);
+    const timestamp = backup.slice(PLAINTEXT_BACKUP_PREFIX.length);
     const archive = `${DATABASE_NAME}.preserved-enc-${timestamp}`;
     if (preparing === null) {
       if (
@@ -503,10 +566,36 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     ) {
       throw new Error("Diretório do banco indisponível durante a recuperação.");
     }
-    const dbFileExists =
+    let dbFileExists =
       paths !== null && new File(paths.dirUri, DATABASE_NAME).exists;
 
     const artifacts = paths !== null ? findBackupArtifacts(paths.dirUri) : null;
+    let resumeMigration = false;
+    if (
+      paths !== null &&
+      dbFileExists &&
+      validStoredKey === null &&
+      (artifacts?.hasArtifacts === true || hasEncryptedTemporaryFiles(paths)) &&
+      (await getStored(DB_ENCRYPTION_STATE_KEY)) !== "done" &&
+      (await SecureStore.getItemAsync(
+        DB_RECOVERY_MARKER,
+        SECURE_STORE_OPTIONS
+      )) === null &&
+      (await SecureStore.getItemAsync(
+        DB_RECOVERY_PREPARE,
+        SECURE_STORE_OPTIONS
+      )) === null
+    ) {
+      // Troca interrompida: o principal ainda é o original em texto puro
+      // (refaz a migração) ou já é o cifrado sem chave gravada (restaura o
+      // backup, que foi copiado por completo antes de o original sair).
+      if (await isPopulatedPlaintextDatabase()) {
+        resumeMigration = true;
+      } else if (artifacts?.backup != null) {
+        preserveInterruptedMain(paths.dirUri, artifacts.backup);
+        dbFileExists = false;
+      }
+    }
     const recovered =
       paths !== null
         ? await recoverMissingDatabase(
@@ -517,20 +606,22 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
         : null;
     const hasBackupArtifacts = artifacts?.hasArtifacts ?? false;
     const hasTemporaryFiles =
-      paths !== null &&
-      SQLITE_SIDECAR_SUFFIXES.some(
-        (suffix) =>
-          new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
-      );
+      paths !== null && hasEncryptedTemporaryFiles(paths);
     const hasOrphanSidecars =
       paths !== null &&
       !dbFileExists &&
       SQLITE_SIDECAR_SUFFIXES.slice(1).some(
         (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
       );
-    if (recovered !== null) {
+    if (recovered !== null && paths !== null) {
       db = recovered.db;
       activeKeyHex = recovered.keyHex;
+      deletePlaintextBackups(paths.dirUri);
+    } else if (resumeMigration && paths !== null) {
+      const migrated = await migrateOrQuarantineExistingDatabase(paths);
+      db = migrated.db;
+      activeKeyHex = migrated.keyHex;
+      deletePlaintextBackups(paths.dirUri);
     } else if (
       ((hasBackupArtifacts || hasTemporaryFiles) &&
         (validStoredKey === null || !dbFileExists)) ||

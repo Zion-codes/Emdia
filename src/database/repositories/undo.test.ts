@@ -224,4 +224,84 @@ describe("undo repository", () => {
     );
     expect(activePayments).toEqual([{ amount: 2000 }]);
   });
+
+  it("rejects restoring payments when the transaction changed or the limit would be exceeded", async () => {
+    const owner = await getSelfOwner(db);
+    const tx = await createTransaction(db, {
+      name: "Limite",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+    });
+    const installmentId = tx.installments[0].id;
+    await registerInstallmentPayment(db, {
+      installmentId,
+      amount: 30,
+      paidAt: "2026-01-11",
+    });
+    const { receipt } = await revertInstallmentPaymentWithUndo(
+      db,
+      installmentId,
+      {
+        confirmed: true,
+      }
+    );
+    await db.runAsync(
+      "UPDATE transactions SET name = ?, updated_at = ? WHERE id = ?",
+      "Editada",
+      "2026-02-01T00:00:00.000Z",
+      tx.id
+    );
+    await expect(undoPaymentReversal(db, receipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+
+    const second = await createTransaction(db, {
+      name: "Limite excedido",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+    });
+    const secondInstallment = second.installments[0].id;
+    await registerInstallmentPayment(db, {
+      installmentId: secondInstallment,
+      amount: 30,
+      paidAt: "2026-01-11",
+    });
+    const { receipt: secondReceipt } = await revertInstallmentPaymentWithUndo(
+      db,
+      secondInstallment,
+      { confirmed: true }
+    );
+    await registerInstallmentPayment(db, {
+      installmentId: secondInstallment,
+      amount: 80,
+      paidAt: "2026-02-11",
+    });
+    await expect(undoPaymentReversal(db, secondReceipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+
+    await db.runAsync(
+      "UPDATE transactions SET name = ?, updated_at = ? WHERE id = ?",
+      "Limite",
+      tx.updatedAt,
+      tx.id
+    );
+    await registerInstallmentPayment(db, {
+      installmentId,
+      amount: 80,
+      paidAt: "2026-02-11",
+    });
+    await expect(undoPaymentReversal(db, receipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+    const activePayments = await db.getAllAsync<{ amount: number }>(
+      "SELECT amount FROM installment_payments WHERE installment_id = ? AND deleted_at IS NULL",
+      installmentId
+    );
+    expect(activePayments).toEqual([{ amount: 8000 }]);
+  });
 });

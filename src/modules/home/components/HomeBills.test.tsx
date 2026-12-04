@@ -20,6 +20,9 @@ import { PrivacyProvider } from "../../../state/privacy";
 import { HomeBills } from "./HomeBills";
 
 jest.mock("../../../state/database", () => ({ useDatabase: jest.fn() }));
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+}));
 
 it("shows the four earliest pending bills, opens projected bills without offering payment and records a local payment", async () => {
   const db = await createTestDatabase();

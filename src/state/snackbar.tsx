@@ -30,7 +30,11 @@ type SnackbarContextValue = {
   clear: () => void;
 };
 
-const SnackbarContext = createContext<SnackbarContextValue | null>(null);
+const EMPTY_SNACKBAR_CONTEXT: SnackbarContextValue = {
+  showSuccess: () => -1,
+  clear: () => undefined,
+};
+const SnackbarContext = createContext(EMPTY_SNACKBAR_CONTEXT);
 let clearCurrentQueue: (() => void) | null = null;
 export function clearPendingSnackbars(): void {
   clearCurrentQueue?.();
@@ -169,7 +173,7 @@ export function SnackbarProvider({
       appState.current = next;
       if (previous === "active" && next !== "active") clear();
     });
-    return () => subscription.remove();
+    return () => subscription?.remove?.();
   }, [clear]);
 
   useEffect(() => {
@@ -229,8 +233,5 @@ export function SnackbarProvider({
 }
 
 export function useSnackbar(): SnackbarContextValue {
-  const value = useContext(SnackbarContext);
-  if (!value)
-    throw new Error("useSnackbar precisa estar dentro de SnackbarProvider");
-  return value;
+  return useContext(SnackbarContext);
 }

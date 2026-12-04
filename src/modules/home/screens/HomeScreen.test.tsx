@@ -35,6 +35,9 @@ jest.mock("../../../state/profile", () => ({
 }));
 jest.mock("../../../state/database", () => ({ useDatabase: jest.fn() }));
 jest.mock("../../../theme/breakpoints", () => ({ useIsWide: jest.fn() }));
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+}));
 
 describe("HomeScreen", () => {
   let db: SQLiteDatabase;

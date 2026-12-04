@@ -21,8 +21,9 @@ import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import { TransactionActionsModal } from "./TransactionActionsModal";
 
+const mockShowSuccess = jest.fn();
 jest.mock("../../../state/snackbar", () => ({
-  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+  useSnackbar: () => ({ showSuccess: mockShowSuccess, clear: jest.fn() }),
 }));
 
 jest.mock("../../../database", () => {
@@ -339,6 +340,7 @@ describe("TransactionActionsModal", () => {
   });
 
   it("confirms delete transaction with error handling", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
     const onClose = jest.fn();
     const onMutated = jest.fn();
 
@@ -379,6 +381,12 @@ describe("TransactionActionsModal", () => {
       expect(onMutated).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+    sheet.mock.lastCall?.[0].onDismiss?.();
+    expect(mockShowSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Lançamento excluído" })
+    );
+    await mockShowSuccess.mock.calls[0][0].undo.run().catch(() => undefined);
+    sheet.mockRestore();
   });
 
   it("shows the consequence when deleting a transaction with no paid installments", async () => {

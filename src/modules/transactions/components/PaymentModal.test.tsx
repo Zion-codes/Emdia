@@ -5,6 +5,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import * as SQLite from "expo-sqlite";
+import * as sheets from "../../../shared/components/ModalSheet";
 import {
   registerInstallmentPayment,
   revertInstallmentPaymentWithUndo,
@@ -15,6 +16,7 @@ import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
 import { PaymentModal } from "./PaymentModal";
 
+const mockShowSuccess = jest.fn();
 jest.mock("../../../database", () => {
   const actual =
     jest.requireActual<typeof import("../../../database")>("../../../database");
@@ -33,7 +35,7 @@ jest.mock("../../../state/privacy", () => ({
   usePrivacy: jest.fn(),
 }));
 jest.mock("../../../state/snackbar", () => ({
-  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+  useSnackbar: () => ({ showSuccess: mockShowSuccess, clear: jest.fn() }),
 }));
 
 const mockRegisterPayment = jest.mocked(registerInstallmentPayment);
@@ -261,6 +263,7 @@ describe("PaymentModal", () => {
   });
 
   it("handles confirmed revert and error state", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
     const onClose = jest.fn();
     const onSuccess = jest.fn();
 
@@ -300,6 +303,14 @@ describe("PaymentModal", () => {
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+    sheet.mock.calls
+      .findLast(([props]) => props.testID === "payment-modal")?.[0]
+      .onDismiss?.();
+    expect(mockShowSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Pagamento estornado" })
+    );
+    await mockShowSuccess.mock.calls[0][0].undo.run().catch(() => undefined);
+    sheet.mockRestore();
   });
   it("starts partial payments empty and opens direct settlement at confirmation", async () => {
     mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });

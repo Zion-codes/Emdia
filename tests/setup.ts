@@ -1,3 +1,14 @@
+interface NodeCryptoHash {
+  update(data: string): NodeCryptoHash;
+  digest(encoding: "hex"): string;
+}
+
+interface NodeCrypto {
+  createHash(algorithm: "md5"): NodeCryptoHash;
+}
+
+const { createHash } = jest.requireActual<NodeCrypto>("crypto");
+
 const mockKvStore = new Map<string, string>();
 const mockSecureStore = new Map<string, string>();
 const mockFileContents = new Map<string, string>();
@@ -66,6 +77,21 @@ class MockFile {
 
   get exists(): boolean {
     return mockFileContents.has(this.uri);
+  }
+
+  info(options?: { md5?: boolean }): {
+    exists: boolean;
+    size?: number;
+    md5?: string;
+  } {
+    const content = mockFileContents.get(this.uri);
+    if (content === undefined) {
+      return { exists: false };
+    }
+    const md5 = options?.md5
+      ? createHash("md5").update(content).digest("hex")
+      : undefined;
+    return { exists: true, size: content.length, md5 };
   }
 
   create(): void {

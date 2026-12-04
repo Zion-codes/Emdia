@@ -458,31 +458,91 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
-  it("não move arquivos quando a sondagem do principal falha por outro motivo", async () => {
+  it("restaura o backup quando o principal em texto puro está truncado", async () => {
     const backup = `${DATABASE_NAME}.plain-bak-20`;
-    seedDiskDatabase(backup, "original");
-    seedDiskDatabase(DATABASE_NAME, "texto puro");
+    seedDiskDatabase(backup, "original completo");
+    seedDiskDatabase(DATABASE_NAME, "original trunc");
     const probeDb = createMockDb({
       getFirstAsync: jest
         .fn()
-        .mockRejectedValue(new Error("database is locked")),
+        .mockRejectedValue(
+          new Error("Error code 11: database disk image is malformed")
+        ),
     });
-    jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(probeDb);
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+          "original completo"
+        );
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "novo cifrado");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(probeDb)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
 
-    await expect(openDatabase()).rejects.toThrow("database is locked");
+    await openDatabase();
 
     expect(probeDb.closeAsync).toHaveBeenCalledTimes(1);
     expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
-      "texto puro"
+      "novo cifrado"
     );
-    expect(await new File(TEST_DB_DIR_URI, backup).text()).toBe("original");
+    expect(
+      await new File(
+        TEST_DB_DIR_URI,
+        `${DATABASE_NAME}.preserved-main-20`
+      ).text()
+    ).toBe("original trunc");
     expect(
       new Directory(TEST_DB_DIR_URI)
         .list()
-        .some((entry) => entry.name.includes(".preserved-main-"))
+        .some((entry) => entry.name.includes(".plain-bak-"))
     ).toBe(false);
+    expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).not.toBeNull();
+    expect(
+      await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
+    ).toBeNull();
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
+
+  it.each([
+    "database is locked",
+    "SQLITE_BUSY: database is busy",
+    "Error code 10: disk I/O error (SQLITE_IOERR)",
+    "SQLITE_CANTOPEN: unable to open database file",
+  ])(
+    "não move arquivos quando a sondagem do principal falha com %s",
+    async (message) => {
+      const backup = `${DATABASE_NAME}.plain-bak-20`;
+      seedDiskDatabase(backup, "original");
+      seedDiskDatabase(DATABASE_NAME, "texto puro");
+      const probeDb = createMockDb({
+        getFirstAsync: jest.fn().mockRejectedValue(new Error(message)),
+      });
+      jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(probeDb);
+
+      await expect(openDatabase()).rejects.toThrow(message);
+
+      expect(probeDb.closeAsync).toHaveBeenCalledTimes(1);
+      expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+        "texto puro"
+      );
+      expect(await new File(TEST_DB_DIR_URI, backup).text()).toBe("original");
+      expect(
+        new Directory(TEST_DB_DIR_URI)
+          .list()
+          .some((entry) => entry.name.includes(".preserved-main-"))
+      ).toBe(false);
+      expect(consumeUnreadableDatabaseNotice()).toBe(false);
+    }
+  );
 
   it("restaura o backup quando a migração consta concluída mas a chave não foi gravada", async () => {
     await storage.setStored(DB_ENCRYPTION_STATE_KEY, "done");
@@ -745,17 +805,22 @@ describe("database client", () => {
   it("preserva o backup se a leitura do banco recuperado falhar", async () => {
     const backupName = `${DATABASE_NAME}.plain-bak-20`;
     seedDiskDatabase(backupName, "backup ilegível");
+    const unreadable = new Error("file is not a database");
     jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(
       createMockDb({
-        getFirstAsync: jest
-          .fn()
-          .mockRejectedValueOnce(new Error("banco inválido")),
+        getFirstAsync: jest.fn().mockRejectedValueOnce(unreadable),
       })
     );
-    await expectRecoveryFailure(
-      "BACKUP_UNREADABLE",
-      "O backup de migração não pôde ser aberto."
+    const error = await openDatabase().then(
+      () => null,
+      (failure: unknown) => failure
     );
+    expect(isDatabaseRecoveryError(error)).toBe(true);
+    expect(error).toMatchObject({
+      code: "BACKUP_UNREADABLE",
+      message: "O backup de migração não pôde ser aberto.",
+      cause: unreadable,
+    });
     expect(await new File(TEST_DB_DIR_URI, backupName).text()).toBe(
       "backup ilegível"
     );
@@ -763,6 +828,93 @@ describe("database client", () => {
       backupName
     );
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
+  });
+
+  it("mantém backup e marcador quando a leitura do banco recuperado falha por erro transitório", async () => {
+    const backupName = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backupName, "dados recuperáveis");
+    const recoveredDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("database is locked")),
+    });
+    jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(recoveredDb);
+
+    const error = await openDatabase().then(
+      () => null,
+      (failure: unknown) => failure
+    );
+
+    expect(isDatabaseRecoveryError(error)).toBe(false);
+    expect(error).toEqual(new Error("database is locked"));
+    expect(recoveredDb.closeAsync).toHaveBeenCalledTimes(1);
+    expect(await new File(TEST_DB_DIR_URI, backupName).text()).toBe(
+      "dados recuperáveis"
+    );
+    expect(await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")).toBe(
+      backupName
+    );
+    expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).toBeNull();
+    expect(consumeUnreadableDatabaseNotice()).toBe(false);
+  });
+
+  it("não coloca em quarentena o banco sem chave quando a leitura falha por erro transitório", async () => {
+    seedDiskDatabase(DATABASE_NAME, "texto puro");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal em texto puro");
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("SQLITE_IOERR: disk I/O error")),
+    });
+    jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(plainDb);
+
+    await expect(openDatabase()).rejects.toThrow(
+      "SQLITE_IOERR: disk I/O error"
+    );
+
+    expect(plainDb.closeAsync).toHaveBeenCalledTimes(1);
+    expect(
+      new Directory(TEST_DB_DIR_URI)
+        .list()
+        .map((entry) => entry.name)
+        .sort()
+    ).toEqual([DATABASE_NAME, `${DATABASE_NAME}-wal`]);
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "texto puro"
+    );
+    expect(await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()).toBe(
+      "wal em texto puro"
+    );
+    expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).toBeNull();
+    expect(await storage.getStored(DB_ENCRYPTION_STATE_KEY)).toBeNull();
+    expect(consumeUnreadableDatabaseNotice()).toBe(false);
+  });
+
+  it("coloca em quarentena o banco sem chave quando a leitura acusa imagem corrompida", async () => {
+    seedDiskDatabase(DATABASE_NAME, "banco corrompido");
+    const corruptDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("SQLITE_CORRUPT")),
+    });
+    const freshDb = createMockDb();
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(corruptDb)
+      .mockResolvedValueOnce(freshDb);
+
+    const db = await openDatabase();
+
+    expect(db).toBe(freshDb);
+    expect(corruptDb.closeAsync).toHaveBeenCalledTimes(1);
+    const quarantined = new Directory(TEST_DB_DIR_URI)
+      .list()
+      .map((entry) => entry.name)
+      .find((name) => /^emdia\.db\.unreadable-[^/]+$/.test(name));
+    expect(await new File(TEST_DB_DIR_URI, quarantined!).text()).toBe(
+      "banco corrompido"
+    );
+    expect(consumeUnreadableDatabaseNotice()).toBe(true);
   });
 
   it("guarda a chave anterior antes de iniciar a recuperação", async () => {
@@ -1322,6 +1474,28 @@ describe("database client", () => {
     );
   });
 
+  it("trata como conflito o WAL sem MD5 disponível", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    seedDiskDatabase(`${backup}-wal`, "mesmo wal");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "mesmo wal");
+    const infoSpy = jest
+      .spyOn(File.prototype, "info")
+      .mockReturnValue({ exists: true });
+    await expectRecoveryFailure(
+      "BACKUP_SIDECAR_CONFLICT",
+      "Arquivos auxiliares conflitantes no backup."
+    );
+    expect(infoSpy).toHaveBeenCalledWith({ md5: true });
+    expect(await new File(TEST_DB_DIR_URI, `${backup}-wal`).text()).toBe(
+      "mesmo wal"
+    );
+    expect(await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()).toBe(
+      "mesmo wal"
+    );
+    expect(await SecureStore.getItemAsync(RECOVERY_PREPARE_KEY)).toBeNull();
+  });
+
   it("não cria banco se existe apenas WAL órfão", async () => {
     seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal órfão");
     await expectRecoveryFailure(
@@ -1760,6 +1934,81 @@ describe("database client", () => {
       "cifrado novo"
     );
     expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it("recupera sem conflito após interrupção entre copiar o WAL e o principal na restauração", async () => {
+    seedDiskDatabase(DATABASE_NAME, "dados originais");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal original");
+    const backup = `${DATABASE_NAME}.plain-bak-1000`;
+    const dateSpy = jest.spyOn(Date, "now").mockReturnValue(1000);
+    const realCopy = File.prototype.copySync;
+    const copySpy = jest
+      .spyOn(File.prototype, "copySync")
+      .mockImplementation(function (
+        this: File,
+        ...args: Parameters<File["copySync"]>
+      ) {
+        if (this.name === backup && args[0].name === DATABASE_NAME) {
+          throw new Error("processo encerrado");
+        }
+        realCopy.apply(this, args);
+      });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plaintextSourceDb("cifrado corrompido"))
+      .mockResolvedValueOnce(
+        createMockDb({
+          getAllAsync: jest
+            .fn()
+            .mockResolvedValue([{ integrity_check: "erro" }]),
+        })
+      );
+
+    await expect(openDatabase()).rejects.toThrow("processo encerrado");
+
+    expect(directoryNames()).toEqual([
+      `${DATABASE_NAME}-wal`,
+      backup,
+      `${backup}-wal`,
+    ]);
+    expect(await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()).toBe(
+      "wal original"
+    );
+
+    copySpy.mockRestore();
+    dateSpy.mockReturnValue(2000);
+    const recoveredDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+          "dados originais"
+        );
+        expect(
+          await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()
+        ).toBe("wal original");
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(recoveredDb)
+      .mockResolvedValueOnce(createMockDb());
+
+    await openDatabase();
+
+    expect(directoryNames()).toEqual([DATABASE_NAME]);
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "cifrado novo"
+    );
+    expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).not.toBeNull();
+    expect(
+      await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
+    ).toBeNull();
+    expect(await SecureStore.getItemAsync(RECOVERY_PREPARE_KEY)).toBeNull();
   });
 
   it("preserva o original quando a integridade do banco cifrado falha", async () => {

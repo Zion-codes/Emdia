@@ -23,7 +23,8 @@ const SIDECARS_FIRST_SUFFIXES = [...SQLITE_AUXILIARY_SUFFIXES, ""];
 const ENCRYPTED_TEMPORARY_NAME = `${DATABASE_NAME}.enc-tmp`;
 const PLAINTEXT_BACKUP_PREFIX = `${DATABASE_NAME}.plain-bak-`;
 const PLAINTEXT_BACKUP_SUFFIX_REGEX = /^\d+(?:-wal|-shm|-journal)?$/;
-const UNREADABLE_DATABASE_ERROR_REGEX = /file is not a database|SQLITE_NOTADB/i;
+const UNREADABLE_DATABASE_ERROR_REGEX =
+  /file is not a database|SQLITE_NOTADB|database disk image is malformed|SQLITE_CORRUPT/i;
 
 // O app opera 100% local e em primeiro plano (sem tarefas/serviços em background),
 // portanto a chave só precisa estar acessível com o aparelho desbloqueado e nunca
@@ -70,6 +71,10 @@ interface DirectoryLeftovers {
   dbFileExists: boolean;
   hasPendingArtifacts: boolean;
 }
+
+type PlaintextOpenResult =
+  | { kind: "readable"; db: SQLite.SQLiteDatabase }
+  | { kind: "unreadable"; error: unknown };
 
 type InterruptedSwap =
   | { kind: "none" }
@@ -412,40 +417,42 @@ async function startFreshAfterQuarantine(
   return createFreshEncryptedDatabase(paths);
 }
 
-async function openReadablePlaintextDatabase(): Promise<SQLite.SQLiteDatabase | null> {
+async function openReadablePlaintextDatabase(): Promise<PlaintextOpenResult> {
   const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
   try {
     await db.getFirstAsync<{ count: number }>(
       "SELECT count(*) AS count FROM sqlite_master;"
     );
-    return db;
-  } catch {
+    return { kind: "readable", db };
+  } catch (error) {
     await ignoreFailure(db.closeAsync());
-    return null;
+    if (isUnreadableDatabaseError(error)) return { kind: "unreadable", error };
+    throw error;
   }
 }
 
 async function migrateOrQuarantineExistingDatabase(
   paths: DatabasePaths
 ): Promise<DatabaseHandle> {
-  const plainDb = await openReadablePlaintextDatabase();
-  if (plainDb === null) {
+  const opened = await openReadablePlaintextDatabase();
+  if (opened.kind === "unreadable") {
     return startFreshAfterQuarantine(paths);
   }
-  return encryptPlaintextDatabase(paths, plainDb);
+  return encryptPlaintextDatabase(paths, opened.db);
 }
 
 async function migrateRecoveredDatabase(
   paths: DatabasePaths
 ): Promise<DatabaseHandle> {
-  const plainDb = await openReadablePlaintextDatabase();
-  if (plainDb === null) {
+  const opened = await openReadablePlaintextDatabase();
+  if (opened.kind === "unreadable") {
     throw new DatabaseRecoveryError(
       "BACKUP_UNREADABLE",
-      "O backup de migração não pôde ser aberto."
+      "O backup de migração não pôde ser aberto.",
+      opened.error
     );
   }
-  return encryptPlaintextDatabase(paths, plainDb);
+  return encryptPlaintextDatabase(paths, opened.db);
 }
 
 async function encryptPlaintextDatabase(
@@ -623,15 +630,34 @@ function assertPreparationMatchesFiles(
   }
 }
 
+function hasSameContent(
+  paths: DatabasePaths,
+  firstName: string,
+  secondName: string
+): boolean {
+  const first = new File(paths.dirUri, firstName).info({ md5: true }).md5;
+  const second = new File(paths.dirUri, secondName).info({ md5: true }).md5;
+  return first !== undefined && first === second;
+}
+
+function isConflictingSidecar(
+  paths: DatabasePaths,
+  backup: string,
+  suffix: AuxiliarySuffix
+): boolean {
+  return (
+    databaseFileExists(paths, `${backup}${suffix}`) &&
+    !hasSameContent(paths, `${DATABASE_NAME}${suffix}`, `${backup}${suffix}`)
+  );
+}
+
 function assertNoArchiveConflicts(
   paths: DatabasePaths,
   backup: string,
   files: InterruptedFiles
 ): void {
   if (
-    files.sidecars.some((suffix) =>
-      databaseFileExists(paths, `${backup}${suffix}`)
-    )
+    files.sidecars.some((suffix) => isConflictingSidecar(paths, backup, suffix))
   ) {
     throw new DatabaseRecoveryError(
       "BACKUP_SIDECAR_CONFLICT",

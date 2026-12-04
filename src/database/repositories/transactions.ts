@@ -151,6 +151,7 @@ export interface UpdateTransactionInput {
 
 export interface DuplicateCheckInput {
   name: string;
+  type: TransactionType;
   amount: number;
   dueDate: string;
   ownerId: string;
@@ -513,6 +514,7 @@ async function assertForeignKeysExist(
 async function findDuplicatesInTxn(
   db: SQLite.SQLiteDatabase,
   name: string,
+  type: TransactionType,
   amountCents: number,
   dueDateKey: string,
   ownerId: string
@@ -542,11 +544,13 @@ async function findDuplicatesInTxn(
       AND i.number = 1
       AND i.deleted_at IS NULL
      WHERE t.owner_id = ?
+       AND t.type = ?
        AND t.amount = ?
        AND substr(i.due_date, 1, 10) = ?
        AND t.deleted_at IS NULL
      ORDER BY t.created_at ASC`,
     ownerId,
+    type,
     amountCents,
     dueDateKey
   );
@@ -580,6 +584,7 @@ async function createTransactionInTxn(
     const duplicates = await findDuplicatesInTxn(
       txn,
       prepared.name,
+      prepared.type,
       prepared.totalCents,
       schedule.dueDates[0],
       prepared.ownerId
@@ -712,6 +717,7 @@ export async function findDuplicateTransactions(
   input: DuplicateCheckInput
 ): Promise<Transaction[]> {
   const name = validateTransactionName(input.name);
+  const type = validateTransactionType(input.type);
   const amountCents = toPositiveCents(input.amount);
   const dueDateKey = normalizeDateKey(input.dueDate);
   const ownerId = validateRequiredId(
@@ -726,7 +732,14 @@ export async function findDuplicateTransactions(
     1
   ).dueDates;
 
-  return findDuplicatesInTxn(db, name, amountCents, firstDueDate, ownerId);
+  return findDuplicatesInTxn(
+    db,
+    name,
+    type,
+    amountCents,
+    firstDueDate,
+    ownerId
+  );
 }
 
 export async function createTransaction(

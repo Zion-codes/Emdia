@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { TransactionListItem } from "../../../database";
@@ -165,17 +166,7 @@ export function HomeBills({
         item={paying}
         mode="pay"
         onClose={() => setPaying(null)}
-        onSuccess={() => {
-          for (const key of [
-            "monthly-summary",
-            "transactions",
-            "invoice-summary",
-            "invoices",
-            "categories",
-          ]) {
-            void client.invalidateQueries({ queryKey: [key] });
-          }
-        }}
+        onSuccess={() => invalidateFinance(client)}
       />
     </View>
   );

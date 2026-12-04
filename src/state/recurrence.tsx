@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { ensureRecurringInstallments } from "../database";
 import { useDatabase } from "./database";
+import { invalidateFinance } from "../shared/query/invalidateFinance";
 
 export function RecurrenceSync(): null {
   const db = useDatabase();
@@ -27,7 +28,7 @@ export function RecurrenceSync(): null {
           (result.createdInstallmentsCount > 0 ||
             result.deactivatedTransactionsCount > 0)
         ) {
-          void queryClient.invalidateQueries();
+          void invalidateFinance(queryClient);
         }
       } catch {
         return;

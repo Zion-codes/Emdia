@@ -33,6 +33,8 @@ import { toMonthKey } from "../../../shared/utils/format";
 import { images } from "../../../theme/images";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
+import { queryKeys } from "../../../shared/query/queryKeys";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 import {
   controlHeight,
   opacity,
@@ -118,8 +120,7 @@ export function TransactionsScreen({
   const trimmedSearch = search.trim();
 
   const transactionsQuery = useQuery<TransactionListItem[]>({
-    queryKey: [
-      "transactions",
+    queryKey: queryKeys.transactions.list(
       month,
       trimmedSearch,
       filters.type,
@@ -127,8 +128,8 @@ export function TransactionsScreen({
       filters.categoryId,
       filters.ownerId,
       filters.includeOverdue,
-      filters.sortBy,
-    ],
+      filters.sortBy
+    ),
     queryFn: () =>
       listTransactions(db, {
         month,
@@ -154,27 +155,21 @@ export function TransactionsScreen({
   };
 
   const categoriesQuery = useQuery<Category[]>({
-    queryKey: ["categories"],
+    queryKey: queryKeys.categories.all(),
     queryFn: () => listCategories(db),
   });
 
   const ownersQuery = useQuery<Owner[]>({
-    queryKey: ["owners"],
+    queryKey: queryKeys.owners.all(),
     queryFn: () => listOwners(db),
   });
 
   const invoicesQuery = useQuery<Invoice[]>({
-    queryKey: ["invoices"],
+    queryKey: queryKeys.invoices.all(),
     queryFn: () => listInvoices(db),
   });
 
-  const invalidateAll = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ["transactions"] });
-    void queryClient.invalidateQueries({ queryKey: ["monthly-summary"] });
-    void queryClient.invalidateQueries({ queryKey: ["invoices"] });
-    void queryClient.invalidateQueries({ queryKey: ["invoice-summary"] });
-    void queryClient.invalidateQueries({ queryKey: ["categories"] });
-  };
+  const invalidateAll = (): Promise<void> => invalidateFinance(queryClient);
 
   const owner = ownersQuery.data?.find(
     (option) => option.id === filters.ownerId

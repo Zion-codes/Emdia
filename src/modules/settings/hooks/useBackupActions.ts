@@ -23,6 +23,7 @@ import {
 import { useDatabase } from "../../../state/database";
 import { useProfile } from "../../../state/profile";
 import { clearPendingSnackbars } from "../../../state/snackbar";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 
 export interface PendingBackupRestore {
   fileName: string;
@@ -293,7 +294,7 @@ export function useBackupActions(): BackupActionsState {
       await createSafetyBackupFile(db);
       await restoreDatabaseBackup(db, pendingRestore.payload);
       clearPendingSnackbars();
-      await queryClient.invalidateQueries();
+      await invalidateFinance(queryClient);
       await refreshProfile();
       setPendingRestore(null);
       setFeedback({

@@ -345,3 +345,15 @@ TalkBack/VoiceOver, fonte ampliada, tema escuro e teclado precisam ser validados
 - Quitar e Estornar na lista são ações com papel `button`, sem estado `checked`, pois abrem diálogos; preservam os rótulos, ações, conteúdo de status e ausência de ação em lançamentos projetados.
 - O valor mascarado continua visualmente como `R$ ••••`; leitores de tela recebem `valor oculto` no contexto da frase, sem expor o montante real.
 - Campos funcionais e trilhos desligados de switches usam `borderStrong` para maior contraste.
+
+# ZIO-65 — Invalidação centralizada do React Query
+
+Depois de qualquer escrita financeira confirmada, invalidamos por prefixo as
+famílias `transactions`, `monthly-summary`, `invoices`, `invoice-summary`,
+`categories` e `owners`. Os callbacks dos pais fazem uma única chamada a
+`invalidateFinance`; os repositórios SQLite não conhecem o cache do React Query.
+Mantemos as opções padrão de `invalidateQueries`, sem `exact: true` nem
+`refetchType: 'all'`. A política pode refazer consultas de mais telas após uma
+escrita, em troca de evitar dados obsoletos em superfícies financeiras
+relacionadas. O catálogo de categorias sem mês mantém a chave própria
+`["categories"]`, distinta das consultas mensais `["categories", month]`.

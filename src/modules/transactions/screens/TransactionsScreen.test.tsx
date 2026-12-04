@@ -22,6 +22,7 @@ import {
   revertInstallmentPaymentWithUndo,
   type TransactionListItem,
 } from "../../../database";
+import { queryKeys } from "../../../shared/query/queryKeys";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
 import { TransactionsScreen } from "./TransactionsScreen";
@@ -356,11 +357,10 @@ describe("TransactionsScreen", () => {
       expect(screen.getByLabelText("Remover filtro " + label)).toBeTruthy();
     }
     await act(() => {
-      client.setQueryData(
-        ["owners"],
-        [{ ...owners[0], isSelf: false, name: "Ana" }]
-      );
-      client.setQueryData(["categories"], []);
+      client.setQueryData(queryKeys.owners.all(), [
+        { ...owners[0], isSelf: false, name: "Ana" },
+      ]);
+      client.setQueryData(queryKeys.categories.all(), []);
     });
     expect(await screen.findByLabelText("Remover filtro Ana")).toBeTruthy();
     await open();
@@ -369,7 +369,7 @@ describe("TransactionsScreen", () => {
     await pick("status", "all");
     await fireEvent.press(screen.getByTestId("filters-apply-button"));
     await act(() => {
-      client.setQueryData(["owners"], []);
+      client.setQueryData(queryKeys.owners.all(), []);
     });
     await screen.findByLabelText("Remover filtro Responsável");
     for (const label of [
@@ -403,10 +403,16 @@ describe("TransactionsScreen", () => {
     mockDeleteTransaction.mockResolvedValue(undefined);
 
     const queryClient = await renderScreen();
-    queryClient.setQueryData(["invoices", "2026-11"], invoices);
-    queryClient.setQueryData(["invoices", "2026-12"], invoices);
-    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-11"], {});
-    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-12"], {});
+    queryClient.setQueryData(queryKeys.invoices.byMonth("2026-11"), invoices);
+    queryClient.setQueryData(queryKeys.invoices.byMonth("2026-12"), invoices);
+    queryClient.setQueryData(
+      queryKeys.invoiceSummary.detail("inv-1", "2026-11"),
+      {}
+    );
+    queryClient.setQueryData(
+      queryKeys.invoiceSummary.detail("inv-1", "2026-12"),
+      {}
+    );
     const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
 
     await waitFor(() => {
@@ -454,18 +460,24 @@ describe("TransactionsScreen", () => {
       queryKey: ["invoice-summary"],
     });
     for (const key of [
-      ["invoices", "2026-11"],
-      ["invoices", "2026-12"],
-      ["invoice-summary", "inv-1", "2026-11"],
-      ["invoice-summary", "inv-1", "2026-12"],
+      queryKeys.invoices.byMonth("2026-11"),
+      queryKeys.invoices.byMonth("2026-12"),
+      queryKeys.invoiceSummary.detail("inv-1", "2026-11"),
+      queryKeys.invoiceSummary.detail("inv-1", "2026-12"),
     ]) {
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     }
 
-    queryClient.setQueryData(["invoices", "2026-11"], invoices);
-    queryClient.setQueryData(["invoices", "2026-12"], invoices);
-    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-11"], {});
-    queryClient.setQueryData(["invoice-summary", "inv-1", "2026-12"], {});
+    queryClient.setQueryData(queryKeys.invoices.byMonth("2026-11"), invoices);
+    queryClient.setQueryData(queryKeys.invoices.byMonth("2026-12"), invoices);
+    queryClient.setQueryData(
+      queryKeys.invoiceSummary.detail("inv-1", "2026-11"),
+      {}
+    );
+    queryClient.setQueryData(
+      queryKeys.invoiceSummary.detail("inv-1", "2026-12"),
+      {}
+    );
     invalidateSpy.mockClear();
 
     await fireEvent.press(screen.getByTestId("transaction-item-inst-pending"));
@@ -480,10 +492,10 @@ describe("TransactionsScreen", () => {
       queryKey: ["invoice-summary"],
     });
     for (const key of [
-      ["invoices", "2026-11"],
-      ["invoices", "2026-12"],
-      ["invoice-summary", "inv-1", "2026-11"],
-      ["invoice-summary", "inv-1", "2026-12"],
+      queryKeys.invoices.byMonth("2026-11"),
+      queryKeys.invoices.byMonth("2026-12"),
+      queryKeys.invoiceSummary.detail("inv-1", "2026-11"),
+      queryKeys.invoiceSummary.detail("inv-1", "2026-12"),
     ]) {
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     }

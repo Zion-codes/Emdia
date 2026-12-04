@@ -16,6 +16,7 @@ import { DEFAULT_SELF_OWNER_NAME } from "../database/seed";
 import { getStored, setStored } from "../shared/storage";
 import { avatarPalette } from "../theme/colors";
 import { useDatabase } from "./database";
+import { invalidateFinance } from "../shared/query/invalidateFinance";
 
 const LOCAL_PROFILE_KEY = "local_profile";
 
@@ -171,7 +172,7 @@ export function ProfileProvider({
 
       if (input.name !== undefined) {
         await updateSelfOwnerName(db, nextName);
-        await queryClient.invalidateQueries();
+        await invalidateFinance(queryClient);
       }
 
       const nextProfile: LocalProfile = {

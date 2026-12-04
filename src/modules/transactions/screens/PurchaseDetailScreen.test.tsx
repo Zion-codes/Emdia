@@ -13,6 +13,7 @@ import {
   settleInstallment,
 } from "../../../database";
 import { setStored } from "../../../shared/storage";
+import { queryKeys } from "../../../shared/query/queryKeys";
 import { useDatabase } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
 import { PurchaseDetailScreen } from "./PurchaseDetailScreen";
@@ -176,10 +177,16 @@ describe("PurchaseDetailScreen", () => {
       invoiceId: invoice.id,
     });
 
-    client.setQueryData(["invoices", "2026-12"], [invoice]);
-    client.setQueryData(["invoices", "2027-01"], [invoice]);
-    client.setQueryData(["invoice-summary", invoice.id, "2026-12"], {});
-    client.setQueryData(["invoice-summary", invoice.id, "2027-01"], {});
+    client.setQueryData(queryKeys.invoices.byMonth("2026-12"), [invoice]);
+    client.setQueryData(queryKeys.invoices.byMonth("2027-01"), [invoice]);
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      {}
+    );
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
+      {}
+    );
     const invalidateSpy = jest.spyOn(client, "invalidateQueries");
 
     await open(tx.id);
@@ -202,10 +209,10 @@ describe("PurchaseDetailScreen", () => {
       queryKey: ["invoice-summary"],
     });
     for (const key of [
-      ["invoices", "2026-12"],
-      ["invoices", "2027-01"],
-      ["invoice-summary", invoice.id, "2026-12"],
-      ["invoice-summary", invoice.id, "2027-01"],
+      queryKeys.invoices.byMonth("2026-12"),
+      queryKeys.invoices.byMonth("2027-01"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
     ]) {
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     }
@@ -217,10 +224,16 @@ describe("PurchaseDetailScreen", () => {
       availableLimit: -50,
     });
 
-    client.setQueryData(["invoices", "2026-12"], [invoice]);
-    client.setQueryData(["invoices", "2027-01"], [invoice]);
-    client.setQueryData(["invoice-summary", invoice.id, "2026-12"], {});
-    client.setQueryData(["invoice-summary", invoice.id, "2027-01"], {});
+    client.setQueryData(queryKeys.invoices.byMonth("2026-12"), [invoice]);
+    client.setQueryData(queryKeys.invoices.byMonth("2027-01"), [invoice]);
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      {}
+    );
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
+      {}
+    );
     invalidateSpy.mockClear();
 
     await fireEvent.press(
@@ -236,10 +249,10 @@ describe("PurchaseDetailScreen", () => {
       queryKey: ["invoice-summary"],
     });
     for (const key of [
-      ["invoices", "2026-12"],
-      ["invoices", "2027-01"],
-      ["invoice-summary", invoice.id, "2026-12"],
-      ["invoice-summary", invoice.id, "2027-01"],
+      queryKeys.invoices.byMonth("2026-12"),
+      queryKeys.invoices.byMonth("2027-01"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
     ]) {
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     }

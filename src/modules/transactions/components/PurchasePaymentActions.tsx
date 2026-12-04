@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 import { Pressable, View } from "react-native";
 import {
   settlePurchaseBalance,
@@ -84,7 +85,7 @@ export function PurchasePaymentActions({
           "Não foi possível atualizar as parcelas. Tente novamente."
         )
       );
-      void client.invalidateQueries({ queryKey: ["transactions"] });
+      void invalidateFinance(client);
     } finally {
       setTarget(null);
       setSaving(false);

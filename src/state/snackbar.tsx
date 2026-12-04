@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DatabaseError } from "../database/errors";
 import { useAppLock } from "./appLock";
 import { Snackbar } from "../shared/components/Snackbar";
+import { invalidateFinance } from "../shared/query/invalidateFinance";
 
 const LIFETIME_MS = 10_000;
 type UndoKind = "deletion" | "payment-reversal";
@@ -112,15 +113,7 @@ export function SnackbarProvider({
       );
       try {
         await undo.run();
-        await Promise.all(
-          [
-            "transactions",
-            "monthly-summary",
-            "invoices",
-            "invoice-summary",
-            "categories",
-          ].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))
-        );
+        await invalidateFinance(queryClient);
         setQueue((current) => [
           ...current.filter((entry) => entry.id !== item.id),
           {

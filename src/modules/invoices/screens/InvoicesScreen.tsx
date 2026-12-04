@@ -30,6 +30,8 @@ import {
 } from "../../../theme/tokens";
 import { InvoiceFormModal } from "../components/InvoiceFormModal";
 import { InvoicePaymentModal } from "../components/InvoicePaymentModal";
+import { queryKeys } from "../../../shared/query/queryKeys";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 import {
   formatInvoiceDueDate,
   formatInvoiceMonthLabel,
@@ -84,7 +86,7 @@ export function InvoicesScreen({
   }, [creating, onCreateHandled]);
 
   const invoicesQuery = useQuery<Invoice[]>({
-    queryKey: ["invoices", month],
+    queryKey: queryKeys.invoices.byMonth(month),
     queryFn: () => listInvoices(db, { month }),
   });
 
@@ -95,17 +97,16 @@ export function InvoicesScreen({
     null;
 
   const summaryQuery = useQuery<InvoiceMonthSummary>({
-    queryKey: ["invoice-summary", selectedInvoice?.id ?? null, month],
+    queryKey: queryKeys.invoiceSummary.detail(
+      selectedInvoice?.id ?? null,
+      month
+    ),
     enabled: Boolean(selectedInvoice),
     queryFn: () => getInvoiceMonthSummary(db, selectedInvoice!.id, month),
   });
 
-  const invalidateInvoiceData = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ["invoices"] });
-    void queryClient.invalidateQueries({ queryKey: ["invoice-summary"] });
-    void queryClient.invalidateQueries({ queryKey: ["transactions"] });
-    void queryClient.invalidateQueries({ queryKey: ["monthly-summary"] });
-  };
+  const invalidateInvoiceData = (): Promise<void> =>
+    invalidateFinance(queryClient);
 
   const badgeStylesByTone: Record<
     InvoiceBadgeTone,

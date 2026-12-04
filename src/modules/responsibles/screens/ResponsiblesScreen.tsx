@@ -21,6 +21,8 @@ import {
 import { images } from "../../../theme/images";
 import { ResponsibleStatement } from "../components/ResponsibleStatement";
 import { responsibleStyles } from "../styles";
+import { queryKeys } from "../../../shared/query/queryKeys";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 
 type EditAction =
   { kind: "create" } | { kind: "edit" | "delete"; owner: Owner };
@@ -31,7 +33,7 @@ export function ResponsiblesScreen() {
   const db = useDatabase();
   const client = useQueryClient();
   const owners = useQuery({
-    queryKey: ["owners"],
+    queryKey: queryKeys.owners.all(),
     queryFn: () => listOwners(db),
   });
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -45,11 +47,7 @@ export function ResponsiblesScreen() {
       else await deleteOwner(db, action.owner.id);
     },
     onSuccess: async () => {
-      await Promise.all(
-        ["owners", "transactions", "invoice-summary", "monthly-summary"].map(
-          (key) => client.invalidateQueries({ queryKey: [key] })
-        )
-      );
+      await invalidateFinance(client);
       setDialog(null);
     },
     onSettled: () => {

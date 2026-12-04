@@ -282,3 +282,21 @@ O SQLite era aberto sem criptografia (`src/database/client.ts`) e, no iOS, o arq
 - Arquivos de banco copiados por backup do sistema não são legíveis sem a chave do Keychain/Keystore daquele aparelho. Quem trocar de aparelho precisa restaurar por um backup exportado.
 - Backups exportados sem senha continuam em texto puro; a interface oferece a senha como opção.
 - Janela residual: um encerramento forçado do app entre a troca dos arquivos e a gravação da chave, durante a migração, deixaria o original em `emdia.db.plain-bak-<timestamp>` (nada é apagado).
+
+## ZIO-58: Barra inferior responsiva e controles legíveis com fonte ampliada
+
+**Data:** 2026-12-04
+
+**Status:** Aprovada e implementada
+
+### Decisão
+
+- No celular, os rótulos são **Início**, **Categorias**, **Pessoas** e **Ajustes**. Os títulos das telas e os nomes acessíveis permanecem **Categorias**, **Responsáveis** e **Configurações**. “Tipos” não é usado porque o produto já usa “tipo” para Entrada/Saída.
+- A interface respeita a escala de fonte do sistema, sem limitar o multiplicador. Até `fontScale` 1,3, os cinco destinos (incluindo Novo lançamento) ficam em uma linha. Acima de 1,3, a barra reflowa em três colunas e duas linhas, com Novo lançamento no centro da primeira linha e leitura dos demais itens em ordem.
+- O fundo opaco da barra cobre toda a largura até a borda inferior, inclusive a safe area. O corpo mantém altura mínima de 72 dp, alvos de toque de pelo menos 44 dp, laterais e cantos superiores atuais. As telas reservam a altura medida da barra mais 12 dp de espaço; o inset inferior compõe essa medida uma única vez.
+- Gatilho central, histórico de navegação, seleção acessível, IDs de teste e ocultação dos destinos de navegação secundários no celular são mantidos.
+- Campos de data e diálogos de Configurações usam altura mínima e padding vertical para permitir que textos ampliados cresçam; as ações permanecem roláveis nos modais.
+
+### Validação visual pendente
+
+A validação visual em 360/390 dp, com fonte a 100%/200%, nos temas claro e escuro precisa ser concluída em um aparelho.

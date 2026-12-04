@@ -232,6 +232,18 @@ describe("SettingsScreen", () => {
 
     await fireEvent.press(screen.getByTestId("edit-profile-button"));
     expect(screen.getByTestId("edit-profile-modal")).toBeTruthy();
+    expect(screen.getByTestId("profile-name-input")).toHaveStyle({
+      minHeight: 50,
+      paddingVertical: 10,
+    });
+    expect(screen.getByTestId("cancel-profile-button")).toHaveStyle({
+      minHeight: 46,
+      paddingVertical: 10,
+    });
+    expect(screen.getByTestId("save-profile-button")).toHaveStyle({
+      minHeight: 46,
+      paddingVertical: 10,
+    });
 
     await fireEvent.changeText(screen.getByTestId("profile-name-input"), "   ");
     await fireEvent.press(screen.getByTestId("save-profile-button"));
@@ -606,6 +618,14 @@ describe("SettingsScreen", () => {
     await fireEvent.press(screen.getByTestId("restore-backup-button"));
     await waitFor(() => {
       expect(screen.getByTestId("restore-backup-modal")).toBeTruthy();
+    });
+    expect(screen.getByTestId("cancel-restore-button")).toHaveStyle({
+      minHeight: 46,
+      paddingVertical: 10,
+    });
+    expect(screen.getByTestId("confirm-restore-button")).toHaveStyle({
+      minHeight: 46,
+      paddingVertical: 10,
     });
 
     mockCreateSafetyBackupFile.mockRejectedValueOnce(

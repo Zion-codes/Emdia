@@ -2,7 +2,12 @@ import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
 import { type JSX, useState } from "react";
-import { Platform, TouchableOpacity, View } from "react-native";
+import {
+  Platform,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import {
   createThemedStyles,
   useColors,
@@ -43,6 +48,7 @@ export function DateField({
   const scheme = useColorSchemeName();
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
+  const { fontScale } = useWindowDimensions();
   const [isOpen, setIsOpen] = useState(false);
   const [draftDate, setDraftDate] = useState(value);
 
@@ -90,7 +96,9 @@ export function DateField({
         disabled={disabled}
         activeOpacity={opacity.pressed}
         accessibilityRole="button"
-        accessibilityLabel={label ?? "Selecionar data"}
+        accessibilityLabel={`${label ?? "Selecionar data"}: ${formatFullDate(value)}`}
+        accessibilityValue={{ text: formatFullDate(value) }}
+        accessibilityState={{ disabled }}
         testID={testID ?? "date-field-trigger"}
         style={[styles.trigger, disabled ? styles.disabled : undefined]}
       >
@@ -126,7 +134,12 @@ export function DateField({
             maximumDate={maximumDate}
             onChange={handleIosChange}
           />
-          <View style={styles.actions}>
+          <View
+            style={[
+              styles.actions,
+              fontScale > 1.3 ? styles.stackedActions : undefined,
+            ]}
+          >
             <TouchableOpacity
               onPress={handleIosCancel}
               activeOpacity={opacity.pressed}
@@ -161,12 +174,13 @@ const themedStyles = createThemedStyles((colors) => ({
     color: colors.text,
   },
   trigger: {
-    height: controlHeight.input,
+    minHeight: controlHeight.input,
     borderRadius: radii.control,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
     paddingHorizontal: spacing.s16,
+    paddingVertical: spacing.s10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -175,6 +189,7 @@ const themedStyles = createThemedStyles((colors) => ({
   valueText: {
     ...typography.body,
     color: colors.text,
+    flexShrink: 1,
   },
   disabled: {
     opacity: opacity.disabled,
@@ -183,9 +198,13 @@ const themedStyles = createThemedStyles((colors) => ({
     flexDirection: "row",
     gap: spacing.s12,
   },
+  stackedActions: {
+    flexDirection: "column",
+  },
   secondaryButton: {
     flex: 1,
-    height: controlHeight.dialogButton,
+    minHeight: controlHeight.dialogButton,
+    paddingVertical: spacing.s10,
     borderRadius: radii.button,
     borderWidth: 1,
     borderColor: colors.border,
@@ -199,7 +218,8 @@ const themedStyles = createThemedStyles((colors) => ({
   },
   primaryButton: {
     flex: 1,
-    height: controlHeight.dialogButton,
+    minHeight: controlHeight.dialogButton,
+    paddingVertical: spacing.s10,
     borderRadius: radii.button,
     backgroundColor: colors.primary,
     alignItems: "center",

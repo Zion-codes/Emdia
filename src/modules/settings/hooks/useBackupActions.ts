@@ -3,8 +3,11 @@ import { useState } from "react";
 import {
   type BackupPayloadV1,
   type BackupSummary,
+  decryptBackupPayload,
+  type EncryptedBackupEnvelopeV1,
   isDatabaseError,
   parseAndValidateBackup,
+  parseEncryptedBackupEnvelope,
   restoreDatabaseBackup,
   summarizeBackup,
 } from "../../../database";
@@ -26,20 +29,38 @@ export interface PendingBackupRestore {
   summary: BackupSummary;
 }
 
+export interface PendingEncryptedRestore {
+  fileName: string;
+  envelope: EncryptedBackupEnvelopeV1;
+}
+
+export interface ExportBackupOptions {
+  password?: string;
+}
+
 export interface BackupFeedback {
   kind: "success" | "error";
   message: string;
 }
 
 export interface BackupActionsState {
+  isExportModalOpen: boolean;
   isExporting: boolean;
+  isEncryptingExport: boolean;
   isRestoring: boolean;
+  isDecryptingRestore: boolean;
   isConfirmingRestore: boolean;
   isBusy: boolean;
+  pendingEncryptedRestore: PendingEncryptedRestore | null;
+  decryptError: string | null;
   pendingRestore: PendingBackupRestore | null;
   feedback: BackupFeedback | null;
-  exportBackup: () => Promise<void>;
+  openExportModal: () => void;
+  closeExportModal: () => void;
+  exportBackup: (options?: ExportBackupOptions) => Promise<void>;
   startRestore: () => Promise<void>;
+  cancelEncryptedRestore: () => void;
+  submitEncryptedRestorePassword: (password: string) => Promise<boolean>;
   cancelRestore: () => void;
   confirmRestore: () => Promise<void>;
 }
@@ -59,16 +80,38 @@ export function useBackupActions(): BackupActionsState {
   const queryClient = useQueryClient();
   const { refreshProfile } = useProfile();
 
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isEncryptingExport, setIsEncryptingExport] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [isDecryptingRestore, setIsDecryptingRestore] = useState(false);
   const [isConfirmingRestore, setIsConfirmingRestore] = useState(false);
+  const [pendingEncryptedRestore, setPendingEncryptedRestore] =
+    useState<PendingEncryptedRestore | null>(null);
+  const [decryptError, setDecryptError] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] =
     useState<PendingBackupRestore | null>(null);
   const [feedback, setFeedback] = useState<BackupFeedback | null>(null);
 
-  const isBusy = isExporting || isRestoring || isConfirmingRestore;
+  const isBusy =
+    isExporting || isRestoring || isDecryptingRestore || isConfirmingRestore;
 
-  const exportBackup = async (): Promise<void> => {
+  const openExportModal = (): void => {
+    if (isBusy) {
+      return;
+    }
+    setFeedback(null);
+    setIsExportModalOpen(true);
+  };
+
+  const closeExportModal = (): void => {
+    if (isExporting) {
+      return;
+    }
+    setIsExportModalOpen(false);
+  };
+
+  const exportBackup = async (options?: ExportBackupOptions): Promise<void> => {
     if (isBusy) {
       return;
     }
@@ -82,10 +125,12 @@ export function useBackupActions(): BackupActionsState {
       );
 
       if (authResult === "cancelled") {
+        setIsExportModalOpen(false);
         return;
       }
 
       if (authResult !== "authenticated") {
+        setIsExportModalOpen(false);
         setFeedback({
           kind: "error",
           message: getBiometricBlockedMessage(authResult, "exportar o backup"),
@@ -93,12 +138,20 @@ export function useBackupActions(): BackupActionsState {
         return;
       }
 
-      await exportBackupFile(db);
+      if (options?.password !== undefined) {
+        setIsEncryptingExport(true);
+        await exportBackupFile(db, new Date(), { password: options.password });
+      } else {
+        await exportBackupFile(db);
+      }
+
+      setIsExportModalOpen(false);
       setFeedback({
         kind: "success",
         message: "Backup exportado com sucesso.",
       });
     } catch (error) {
+      setIsExportModalOpen(false);
       setFeedback({
         kind: "error",
         message: isDatabaseError(error)
@@ -106,6 +159,7 @@ export function useBackupActions(): BackupActionsState {
           : "Não foi possível exportar o backup.",
       });
     } finally {
+      setIsEncryptingExport(false);
       setIsExporting(false);
     }
   };
@@ -140,6 +194,16 @@ export function useBackupActions(): BackupActionsState {
         return;
       }
 
+      const envelope = parseEncryptedBackupEnvelope(picked.content);
+      if (envelope !== null) {
+        setDecryptError(null);
+        setPendingEncryptedRestore({
+          fileName: picked.fileName,
+          envelope,
+        });
+        return;
+      }
+
       const payload = parseAndValidateBackup(picked.content);
       const summary = summarizeBackup(payload);
 
@@ -157,6 +221,55 @@ export function useBackupActions(): BackupActionsState {
       });
     } finally {
       setIsRestoring(false);
+    }
+  };
+
+  const cancelEncryptedRestore = (): void => {
+    if (isDecryptingRestore) {
+      return;
+    }
+    setPendingEncryptedRestore(null);
+    setDecryptError(null);
+  };
+
+  const submitEncryptedRestorePassword = async (
+    password: string
+  ): Promise<boolean> => {
+    if (!pendingEncryptedRestore || isDecryptingRestore) {
+      return false;
+    }
+
+    if (password.length === 0) {
+      setDecryptError("Informe a senha do backup.");
+      return false;
+    }
+
+    setDecryptError(null);
+    setIsDecryptingRestore(true);
+
+    try {
+      const payload = await decryptBackupPayload(
+        pendingEncryptedRestore.envelope,
+        password
+      );
+      const summary = summarizeBackup(payload);
+      const fileName = pendingEncryptedRestore.fileName;
+      setPendingEncryptedRestore(null);
+      setPendingRestore({
+        fileName,
+        payload,
+        summary,
+      });
+      return true;
+    } catch (error) {
+      setDecryptError(
+        isDatabaseError(error)
+          ? error.message
+          : "Senha incorreta ou arquivo corrompido"
+      );
+      return false;
+    } finally {
+      setIsDecryptingRestore(false);
     }
   };
 
@@ -199,14 +312,23 @@ export function useBackupActions(): BackupActionsState {
   };
 
   return {
+    isExportModalOpen,
     isExporting,
+    isEncryptingExport,
     isRestoring,
+    isDecryptingRestore,
     isConfirmingRestore,
     isBusy,
+    pendingEncryptedRestore,
+    decryptError,
     pendingRestore,
     feedback,
+    openExportModal,
+    closeExportModal,
     exportBackup,
     startRestore,
+    cancelEncryptedRestore,
+    submitEncryptedRestorePassword,
     cancelRestore,
     confirmRestore,
   };

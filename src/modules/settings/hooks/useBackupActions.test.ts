@@ -6,6 +6,9 @@ import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
   type BackupPayloadV1,
+  decryptBackupPayload,
+  encryptBackupJson,
+  MIN_BACKUP_PBKDF2_ITERATIONS,
   restoreDatabaseBackup,
 } from "../../../database";
 import {
@@ -40,6 +43,7 @@ jest.mock("../../../database", () => {
     jest.requireActual<typeof import("../../../database")>("../../../database");
   return {
     ...actual,
+    decryptBackupPayload: jest.fn(actual.decryptBackupPayload),
     restoreDatabaseBackup: jest.fn(),
   };
 });
@@ -198,5 +202,173 @@ describe("useBackupActions guards", () => {
       await confirmPromise;
     });
     expect(result.current.pendingRestore).toBeNull();
+  });
+
+  it("handles export modal open/close guards, password export, and encrypted restore lifecycle", async () => {
+    const { result } = await renderHook(() => useBackupActions());
+
+    await act(async () => {
+      result.current.openExportModal();
+    });
+    expect(result.current.isExportModalOpen).toBe(true);
+
+    let resolveExport!: () => void;
+    mockExportBackupFile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExport = () =>
+            resolve({
+              fileName: "enc.json",
+              fileUri: "file:///enc.json",
+            });
+        })
+    );
+
+    let exportPromise!: Promise<void>;
+    await act(async () => {
+      exportPromise = result.current.exportBackup({
+        password: "minha-senha-secreta",
+      });
+      await Promise.resolve();
+    });
+
+    expect(result.current.isEncryptingExport).toBe(true);
+    await act(async () => {
+      result.current.openExportModal();
+      result.current.closeExportModal();
+    });
+    expect(result.current.isExportModalOpen).toBe(true);
+
+    await act(async () => {
+      resolveExport();
+      await exportPromise;
+    });
+    expect(result.current.isExportModalOpen).toBe(false);
+    expect(mockExportBackupFile).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Date),
+      { password: "minha-senha-secreta" }
+    );
+
+    await act(async () => {
+      result.current.openExportModal();
+    });
+    await act(async () => {
+      result.current.closeExportModal();
+    });
+    expect(result.current.isExportModalOpen).toBe(false);
+
+    // No-op when no pending encrypted restore
+    await act(async () => {
+      expect(
+        await result.current.submitEncryptedRestorePassword("qualquer")
+      ).toBe(false);
+    });
+
+    const envelope = await encryptBackupJson(
+      buildBackupJson(),
+      "senha-backup-123",
+      MIN_BACKUP_PBKDF2_ITERATIONS
+    );
+
+    mockPickBackupFile.mockResolvedValueOnce({
+      fileName: "protegido.json",
+      content: JSON.stringify(envelope),
+    });
+
+    await act(async () => {
+      await result.current.startRestore();
+    });
+    expect(result.current.pendingEncryptedRestore).not.toBeNull();
+    expect(result.current.pendingRestore).toBeNull();
+
+    // Empty password validation
+    await act(async () => {
+      expect(await result.current.submitEncryptedRestorePassword("")).toBe(
+        false
+      );
+    });
+    expect(result.current.decryptError).toBe("Informe a senha do backup.");
+
+    // Unexpected (non-DatabaseError) failure maps to the generic message
+    jest
+      .mocked(decryptBackupPayload)
+      .mockRejectedValueOnce(new Error("unexpected"));
+    await act(async () => {
+      expect(
+        await result.current.submitEncryptedRestorePassword("qualquer-senha")
+      ).toBe(false);
+    });
+    expect(result.current.decryptError).toBe(
+      "Senha incorreta ou arquivo corrompido"
+    );
+
+    // Wrong password
+    await act(async () => {
+      expect(
+        await result.current.submitEncryptedRestorePassword("senha-errada-1")
+      ).toBe(false);
+    });
+    expect(result.current.decryptError).toBe(
+      "Senha incorreta ou arquivo corrompido"
+    );
+
+    // Cancel clears pendingEncryptedRestore
+    await act(async () => {
+      result.current.cancelEncryptedRestore();
+    });
+    expect(result.current.pendingEncryptedRestore).toBeNull();
+    expect(result.current.decryptError).toBeNull();
+
+    // Re-pick and test in-flight guard + successful decrypt
+    mockPickBackupFile.mockResolvedValueOnce({
+      fileName: "protegido.json",
+      content: JSON.stringify(envelope),
+    });
+    await act(async () => {
+      await result.current.startRestore();
+    });
+
+    let releaseDecrypt!: () => void;
+    jest.mocked(decryptBackupPayload).mockImplementationOnce(
+      (envelopeArg, passwordArg, maxVersion) =>
+        new Promise((resolve, reject) => {
+          const actualDecrypt =
+            jest.requireActual<typeof import("../../../database")>(
+              "../../../database"
+            ).decryptBackupPayload;
+          releaseDecrypt = () => {
+            actualDecrypt(envelopeArg, passwordArg, maxVersion).then(
+              resolve,
+              reject
+            );
+          };
+        })
+    );
+
+    let decryptPromise!: Promise<boolean>;
+    await act(async () => {
+      decryptPromise =
+        result.current.submitEncryptedRestorePassword("senha-backup-123");
+      await Promise.resolve();
+    });
+
+    // Guarded while decrypting
+    await act(async () => {
+      result.current.cancelEncryptedRestore();
+    });
+    expect(result.current.pendingEncryptedRestore).not.toBeNull();
+    releaseDecrypt();
+    await act(async () => {
+      expect(await result.current.submitEncryptedRestorePassword("x")).toBe(
+        false
+      );
+    });
+
+    await act(async () => {
+      expect(await decryptPromise).toBe(true);
+    });
+    expect(result.current.pendingEncryptedRestore).toBeNull();
+    expect(result.current.pendingRestore?.fileName).toBe("protegido.json");
   });
 });

@@ -31,12 +31,32 @@ export {
   type RestoreBackupResult,
 } from "./backup";
 export {
+  BACKUP_MIN_PASSWORD_LENGTH,
+  BACKUP_NONCE_BYTES,
+  BACKUP_PBKDF2_ITERATIONS,
+  BACKUP_SALT_BYTES,
+  decryptBackupPayload,
+  ENCRYPTED_BACKUP_CIPHER,
+  ENCRYPTED_BACKUP_FORMAT,
+  ENCRYPTED_BACKUP_KDF,
+  ENCRYPTED_BACKUP_VERSION,
+  encryptBackupJson,
+  MIN_BACKUP_PBKDF2_ITERATIONS,
+  parseEncryptedBackupEnvelope,
+  type EncryptedBackupEnvelopeV1,
+} from "./backupCrypto";
+export {
   computeCardFirstDueDate,
   computeCardInstallmentDueDates,
   isValidCardDay,
   type CardInstallmentDueDatesInput,
 } from "./cardInstallments";
-export { closeDatabase, DATABASE_NAME, openDatabase } from "./client";
+export {
+  closeDatabase,
+  consumeUnreadableDatabaseNotice,
+  DATABASE_NAME,
+  openDatabase,
+} from "./client";
 export {
   addMonthsToDateKey,
   addMonthsToMonthKey,

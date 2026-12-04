@@ -8,6 +8,7 @@ import {
   getUtf8ByteLength,
   MAX_BACKUP_FILE_SIZE_BYTES,
 } from "../database/backup";
+import { encryptBackupJson } from "../database/backupCrypto";
 import { DatabaseError } from "../database/errors";
 
 const MAX_SAFETY_BACKUPS = 3;
@@ -72,17 +73,31 @@ function pruneOldSafetyBackups(safetyDir: Directory): void {
   }
 }
 
+export interface ExportBackupFileOptions {
+  password?: string;
+}
+
 export async function exportBackupFile(
   db: SQLite.SQLiteDatabase,
-  now: Date = new Date()
+  now: Date = new Date(),
+  options?: ExportBackupFileOptions
 ): Promise<ExportBackupFileResult> {
   const payload = await exportDatabaseBackup(db);
+  const plaintextJson = JSON.stringify(payload, null, 2);
+  const serialized =
+    options?.password !== undefined
+      ? JSON.stringify(
+          await encryptBackupJson(plaintextJson, options.password),
+          null,
+          2
+        )
+      : plaintextJson;
   const fileName = `emdia-backup-${formatTimestampForFileName(now)}.json`;
   const file = new File(Paths.cache, fileName);
 
   try {
     file.create({ intermediates: true, overwrite: true });
-    file.write(JSON.stringify(payload, null, 2));
+    file.write(serialized);
 
     const sharingAvailable = await Sharing.isAvailableAsync();
     if (!sharingAvailable) {

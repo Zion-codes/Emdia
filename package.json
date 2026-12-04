@@ -20,6 +20,8 @@
   },
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.3",
+    "@noble/ciphers": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
     "@react-native-community/datetimepicker": "9.1.0",
     "@react-navigation/bottom-tabs": "^7.18.18",
     "@react-navigation/native": "^7.3.18",
@@ -32,6 +34,7 @@
     "expo-font": "~57.0.4",
     "expo-local-authentication": "~57.0.3",
     "expo-screen-capture": "~57.0.4",
+    "expo-secure-store": "~57.0.4",
     "expo-sharing": "~57.0.27",
     "expo-sqlite": "~57.0.7",
     "expo-status-bar": "~57.0.1",

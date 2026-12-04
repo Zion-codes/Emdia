@@ -4,7 +4,11 @@ import * as Sharing from "expo-sharing";
 import * as SQLite from "expo-sqlite";
 import { Platform } from "react-native";
 import { createTestDatabase } from "../../tests/helpers/inMemorySqlite";
-import { MAX_BACKUP_FILE_SIZE_BYTES } from "../database/backup";
+import {
+  ENCRYPTED_BACKUP_FORMAT,
+  MAX_BACKUP_FILE_SIZE_BYTES,
+  parseEncryptedBackupEnvelope,
+} from "../database";
 import { DatabaseError } from "../database/errors";
 import {
   createSafetyBackupFile,
@@ -49,6 +53,24 @@ describe("backupFiles", () => {
 
     const parsed = JSON.parse(sharedContent) as { format: string };
     expect(parsed.format).toBe("emdia-backup");
+    expect(new File(result.fileUri).exists).toBe(false);
+  });
+
+  it("exports password-encrypted backup file when password option is supplied", async () => {
+    mockIsSharingAvailable.mockResolvedValueOnce(true);
+    let sharedContent = "";
+    mockShareAsync.mockImplementationOnce(async (uri) => {
+      sharedContent = await new File(uri).text();
+    });
+
+    const fixedDate = new Date(2026, 2, 15, 9, 5, 10);
+    const result = await exportBackupFile(db, fixedDate, {
+      password: "senha-forte-backup",
+    });
+
+    expect(result.fileName).toBe("emdia-backup-20260315-090510.json");
+    const envelope = parseEncryptedBackupEnvelope(sharedContent);
+    expect(envelope?.format).toBe(ENCRYPTED_BACKUP_FORMAT);
     expect(new File(result.fileUri).exists).toBe(false);
   });
 

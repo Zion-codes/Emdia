@@ -9,10 +9,19 @@ import {
 } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openDatabase } from "../database";
+import { consumeUnreadableDatabaseNotice } from "../database/client";
+import { ModalSheet } from "../shared/components/ModalSheet";
 import { Text } from "../shared/components/Text";
 import { createThemedStyles, useThemedStyles } from "../shared/theme";
 import { layout } from "../theme/layout";
-import { spacing, typography } from "../theme/tokens";
+import {
+  controlHeight,
+  opacity,
+  radii,
+  spacing,
+  typography,
+} from "../theme/tokens";
+import { TouchableOpacity, View } from "react-native";
 
 type DatabaseState =
   | { status: "loading" }
@@ -27,6 +36,7 @@ export function DatabaseProvider({
   children: ReactNode;
 }): JSX.Element | null {
   const [state, setState] = useState<DatabaseState>({ status: "loading" });
+  const [showUnreadableNotice, setShowUnreadableNotice] = useState(false);
   const styles = useThemedStyles(themedStyles);
 
   useEffect(() => {
@@ -35,6 +45,9 @@ export function DatabaseProvider({
     void openDatabase()
       .then((db) => {
         if (!cancelled) {
+          if (consumeUnreadableDatabaseNotice()) {
+            setShowUnreadableNotice(true);
+          }
           setState({ status: "ready", db });
         }
       })
@@ -67,6 +80,29 @@ export function DatabaseProvider({
   return (
     <DatabaseContext.Provider value={state.db}>
       {children}
+      <ModalSheet
+        visible={showUnreadableNotice}
+        onClose={() => setShowUnreadableNotice(false)}
+        title="Dados anteriores indisponíveis"
+        testID="unreadable-db-modal"
+      >
+        <View style={styles.noticeBody}>
+          <Text style={styles.noticeMessage} testID="unreadable-db-message">
+            Não foi possível abrir os dados deste aparelho. Se você tem um
+            backup exportado, restaure em Configurações &gt; Backup.
+          </Text>
+          <TouchableOpacity
+            onPress={() => setShowUnreadableNotice(false)}
+            activeOpacity={opacity.pressed}
+            accessibilityRole="button"
+            accessibilityLabel="Entendi"
+            testID="unreadable-db-dismiss-button"
+            style={styles.noticeButton}
+          >
+            <Text style={styles.noticeButtonText}>Entendi</Text>
+          </TouchableOpacity>
+        </View>
+      </ModalSheet>
     </DatabaseContext.Provider>
   );
 }
@@ -99,5 +135,23 @@ const themedStyles = createThemedStyles((colors) => ({
     ...typography.body,
     color: colors.textMuted,
     textAlign: "center",
+  },
+  noticeBody: {
+    gap: spacing.s16,
+  },
+  noticeMessage: {
+    ...typography.body,
+    color: colors.textMuted,
+  },
+  noticeButton: {
+    height: controlHeight.dialogButton,
+    borderRadius: radii.button,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  noticeButtonText: {
+    ...typography.button,
+    color: colors.textOnPrimary,
   },
 }));

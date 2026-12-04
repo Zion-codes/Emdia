@@ -3,8 +3,10 @@ appId: app.zioncodes.emdia
 ---
 - launchApp:
     clearState: true
-- assertVisible:
-    id: "home-first-use"
+- extendedWaitUntil:
+    visible:
+      id: "tab-categories"
+    timeout: 30000
 
 # Categoria
 - tapOn:

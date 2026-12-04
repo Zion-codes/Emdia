@@ -1,8 +1,6 @@
 name: E2E Android
 
 on:
-  push:
-    branches: [zefernandodev/zio-59-formularios-erro-por-campo-confirmacao]
   pull_request:
     branches: [main]
   workflow_dispatch:

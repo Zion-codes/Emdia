@@ -1,6 +1,8 @@
 name: E2E Android
 
 on:
+  push:
+    branches: [zefernandodev/zio-53-criptografia-do-banco-e-exclusao-do]
   pull_request:
     branches: [main]
   workflow_dispatch:

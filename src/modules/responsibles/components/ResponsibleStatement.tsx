@@ -130,11 +130,7 @@ export function ResponsibleStatement({
       title={`Extrato de ${owner.isSelf ? "Você" : owner.name}`}
       onClose={onClose}
     >
-      <ScrollView
-        style={{ maxHeight: "75%" }}
-        contentContainerStyle={styles.content}
-        key={`${period}-${type}-${page}`}
-      >
+      <View style={styles.content}>
         <StatementChoiceGroup
           label="Período"
           options={STATEMENT_PERIOD_OPTIONS}
@@ -147,6 +143,12 @@ export function ResponsibleStatement({
           value={type}
           onChange={changeType}
         />
+      </View>
+      <ScrollView
+        style={{ maxHeight: "75%" }}
+        contentContainerStyle={styles.content}
+        key={page}
+      >
         {statement.isPending && (
           <Text style={styles.body}>Carregando extrato…</Text>
         )}

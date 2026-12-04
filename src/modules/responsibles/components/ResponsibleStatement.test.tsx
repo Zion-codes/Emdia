@@ -129,8 +129,11 @@ describe("ResponsibleStatement", () => {
 
   it("filters by period: next month, last 3 months and everything", async () => {
     await openStatement(bia);
+    const everything = await screen.findByRole("radio", { name: "Tudo" });
     await choose("Próximo mês");
     expect(await screen.findByText("Projeto")).toBeTruthy();
+    // os filtros não remontam ao mudar a seleção: o foco do teclado é preservado
+    expect(screen.getByRole("radio", { name: "Tudo" })).toBe(everything);
     expect(screen.queryByText("Salário")).toBeNull();
     expect(screen.getByText(/^Entradas · R\$\s300,00$/)).toBeTruthy();
     expect(screen.getByText(/^Saídas · R\$\s0,00$/)).toBeTruthy();

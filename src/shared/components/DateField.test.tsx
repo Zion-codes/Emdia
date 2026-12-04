@@ -30,6 +30,10 @@ describe("DateField", () => {
 
     expect(screen.getByText("Vencimento")).toBeTruthy();
     expect(screen.getByText("10/05/2026")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Vencimento: 10/05/2026" }).props
+        .accessibilityValue
+    ).toEqual({ text: "10/05/2026" });
     expect(screen.queryByTestId("native-date-time-picker")).toBeNull();
 
     await fireEvent.press(screen.getByTestId("date-field-trigger"));
@@ -147,5 +151,55 @@ describe("DateField", () => {
 
     await fireEvent.press(screen.getByTestId("date-field-trigger"));
     expect(screen.queryByTestId("native-date-time-picker")).toBeNull();
+    expect(
+      screen.getByTestId("date-field-trigger").props.accessibilityState
+    ).toEqual({ disabled: true });
+  });
+
+  it("stacks iOS actions with the system font enlarged", async () => {
+    Object.defineProperty(ReactNative.Platform, "OS", {
+      configurable: true,
+      value: "ios",
+    });
+    jest.spyOn(ReactNative.Dimensions, "get").mockReturnValue({
+      width: 390,
+      height: 844,
+      scale: 1,
+      fontScale: 2,
+    });
+
+    await render(
+      <DateField value={new Date(2026, 4, 10)} onChange={jest.fn()} />
+    );
+    await fireEvent.press(screen.getByTestId("date-field-trigger"));
+
+    expect(screen.getByTestId("date-field-cancel").parent).toHaveStyle({
+      flexDirection: "column",
+    });
+    expect(screen.getByTestId("date-field-cancel")).toHaveStyle({
+      minHeight: 46,
+    });
+  });
+
+  it("keeps iOS actions in one row at the normal system font scale", async () => {
+    Object.defineProperty(ReactNative.Platform, "OS", {
+      configurable: true,
+      value: "ios",
+    });
+    jest.spyOn(ReactNative.Dimensions, "get").mockReturnValue({
+      width: 390,
+      height: 844,
+      scale: 1,
+      fontScale: 1,
+    });
+
+    await render(
+      <DateField value={new Date(2026, 4, 10)} onChange={jest.fn()} />
+    );
+    await fireEvent.press(screen.getByTestId("date-field-trigger"));
+
+    expect(screen.getByTestId("date-field-cancel").parent).toHaveStyle({
+      flexDirection: "row",
+    });
   });
 });

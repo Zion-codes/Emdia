@@ -53,8 +53,10 @@ describe("App", () => {
       expect(within(tabList()).queryByText("Faturas")).toBeNull();
       expect(within(tabList()).queryByText("Recorrências")).toBeNull();
       expect(within(tabList()).getByText("Categorias")).toBeTruthy();
-      expect(within(tabList()).getByText("Responsáveis")).toBeTruthy();
-      expect(within(tabList()).getByText("Configurações")).toBeTruthy();
+      expect(within(tabList()).getByText("Pessoas")).toBeTruthy();
+      expect(within(tabList()).getByText("Ajustes")).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "Responsáveis" })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "Configurações" })).toBeTruthy();
       expect(screen.queryByTestId("desktop-actions")).toBeNull();
 
       // Home mobile has only the central "+" create button (no duplicate header "+").
@@ -327,6 +329,108 @@ describe("App", () => {
       }
     }
   );
+
+  it.each([
+    [360, 1],
+    [360, 2],
+    [390, 1],
+    [390, 2],
+  ])(
+    "reflows mobile tabs at %s dp and system font scale %s",
+    async (width, fontScale) => {
+      const dimensions = jest
+        .spyOn(ReactNative.Dimensions, "get")
+        .mockReturnValue({
+          width,
+          height: 844,
+          scale: 1,
+          fontScale,
+        });
+
+      await render(<App />);
+      try {
+        const tabBar = screen.getByTestId("mobile-tab-bar-items");
+        const tabBarStyle = ReactNative.StyleSheet.flatten(tabBar.props.style);
+        expect(tabBarStyle).toMatchObject({
+          minHeight: 72,
+          flexDirection: "row",
+        });
+        expect(tabBarStyle.flexWrap).toBe(fontScale > 1.3 ? "wrap" : undefined);
+        expect(screen.getByText("Início")).toBeTruthy();
+        expect(screen.getByText("Categorias")).toBeTruthy();
+        expect(screen.getByText("Pessoas")).toBeTruthy();
+        expect(screen.getByText("Ajustes")).toBeTruthy();
+        expect(screen.getByTestId("tab-home").props.accessibilityState).toEqual(
+          {
+            selected: true,
+          }
+        );
+
+        await fireEvent.press(screen.getByTestId("tab-categories"));
+        expect(
+          screen.getByTestId("tab-categories").props.accessibilityState
+        ).toEqual({
+          selected: true,
+        });
+        await fireEvent.press(screen.getByTestId("action-create-transaction"));
+        expect(
+          await screen.findByTestId("transaction-form-modal")
+        ).toBeTruthy();
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
+
+  it("measures the tab bar and hides it while the keyboard is open", async () => {
+    const keyboardHandlers: Partial<
+      Record<"keyboardDidShow" | "keyboardDidHide", () => void>
+    > = {};
+    const removeListener = jest.fn();
+    const keyboard = jest
+      .spyOn(ReactNative.Keyboard, "addListener")
+      .mockImplementation((eventName, listener) => {
+        if (
+          eventName === "keyboardDidShow" ||
+          eventName === "keyboardDidHide"
+        ) {
+          keyboardHandlers[eventName] = listener as () => void;
+        }
+        return { remove: removeListener } as never;
+      });
+
+    const app = await render(<App />);
+    try {
+      expect(keyboard).toHaveBeenCalledWith(
+        "keyboardDidShow",
+        expect.any(Function)
+      );
+      expect(keyboard).toHaveBeenCalledWith(
+        "keyboardDidHide",
+        expect.any(Function)
+      );
+      await fireEvent.layout(screen.getByTestId("mobile-tab-bar-background"), {
+        x: 0,
+        y: 0,
+        width: 390,
+        height: 100,
+      });
+      const content = screen.getByTestId("screen-container-kav").children[0];
+      expect(
+        typeof content === "string"
+          ? undefined
+          : ReactNative.StyleSheet.flatten(content.props.style)?.paddingBottom
+      ).toBe(112);
+
+      await act(async () => keyboardHandlers.keyboardDidShow?.());
+      expect(screen.queryByTestId("mobile-tab-bar-background")).toBeNull();
+      await act(async () => keyboardHandlers.keyboardDidHide?.());
+      expect(screen.getByTestId("mobile-tab-bar-background")).toBeTruthy();
+    } finally {
+      app.unmount();
+      keyboard.mockRestore();
+    }
+  });
 
   it("renders selectable Text and default Icon size", async () => {
     await render(

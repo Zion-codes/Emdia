@@ -403,6 +403,15 @@ describe("database client", () => {
     expect(
       await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
     ).toBeNull();
+
+    // A próxima abertura com a chave gravada conclui a limpeza.
+    jest.mocked(File.prototype.delete).mockRestore();
+    await closeDatabase();
+    await openDatabase();
+    expect(new File(TEST_DB_DIR_URI, backup).exists).toBe(false);
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "cifrado"
+    );
   });
 
   it("recupera o backup mais recente quando não há banco nem arquivos temporários", async () => {

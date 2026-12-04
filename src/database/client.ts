@@ -156,7 +156,7 @@ function deletePlaintextBackups(dirUri: string): void {
       }
     }
   } catch {
-    // Mantém o banco aberto; a limpeza é repetida na próxima migração.
+    // Mantém o banco aberto; a limpeza é repetida na próxima abertura.
   }
 }
 
@@ -632,6 +632,11 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
       activeKeyHex = validStoredKey;
       try {
         db = await openEncryptedConnection(activeKeyHex);
+        // O banco abriu com a chave gravada: as cópias em texto puro que
+        // restaram de uma limpeza anterior não são mais necessárias.
+        if (paths !== null && hasBackupArtifacts) {
+          deletePlaintextBackups(paths.dirUri);
+        }
       } catch (error) {
         if (paths === null || !dbFileExists) {
           throw error;

@@ -1,6 +1,11 @@
 import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
-import { undoDeletion, undoPaymentReversal } from "./undo";
+import {
+  makeUndoReceipt,
+  undoDeletion,
+  undoPaymentReversal,
+  type UndoReceipt,
+} from "./undo";
 import {
   registerInstallmentPayment,
   revertInstallmentPaymentWithUndo,
@@ -86,6 +91,93 @@ describe("undo repository", () => {
         tx.installments[0].id
       )
     ).not.toBeNull();
+  });
+
+  it("rejects invalid, stale-parent and edited installment deletion receipts", async () => {
+    await expect(
+      undoDeletion(db, { kind: "deletion", id: "missing" } as UndoReceipt)
+    ).rejects.toThrow("Não foi possível desfazer");
+    const wrongKindReceipt = makeUndoReceipt({
+      kind: "deletion",
+      id: "wrong-kind",
+      timestamp: "2026-02-01T00:00:00.000Z",
+      transaction: null,
+      installments: [],
+      payments: [],
+    });
+    await expect(undoPaymentReversal(db, wrongKindReceipt)).rejects.toThrow(
+      "Não foi possível desfazer"
+    );
+    const missingSnapshot = makeUndoReceipt({
+      kind: "payment-reversal",
+      id: "missing-snapshot",
+      timestamp: "2026-02-01T00:00:00.000Z",
+      transaction: null,
+      installments: [],
+      payments: [],
+    });
+    await expect(undoPaymentReversal(db, missingSnapshot)).rejects.toThrow(
+      "Não foi possível desfazer"
+    );
+    const owner = await getSelfOwner(db);
+    const tx = await createTransaction(db, {
+      name: "Parcial",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+      installmentsCount: 2,
+    });
+    await registerInstallmentPayment(db, {
+      installmentId: tx.installments[0].id,
+      amount: 20,
+      paidAt: "2026-01-11",
+    });
+    const missingParentReceipt = await deleteTransactionWithUndo(db, tx.id);
+    await db.runAsync(
+      "UPDATE transactions SET deleted_at = ? WHERE id = ?",
+      "2026-02-01T00:00:00.000Z",
+      tx.id
+    );
+    await expect(undoDeletion(db, missingParentReceipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+
+    const emptyReceipt = makeUndoReceipt({
+      kind: "deletion",
+      id: "no-parent",
+      timestamp: "2026-02-01T00:00:00.000Z",
+      transaction: null,
+      installments: [],
+      payments: [],
+    });
+    await expect(undoDeletion(db, emptyReceipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+
+    const edited = await createTransaction(db, {
+      name: "Parcela alterada",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+      installmentsCount: 2,
+    });
+    await registerInstallmentPayment(db, {
+      installmentId: edited.installments[0].id,
+      amount: 20,
+      paidAt: "2026-01-11",
+    });
+    const editedReceipt = await deleteTransactionWithUndo(db, edited.id);
+    await db.runAsync(
+      "UPDATE installments SET due_date = ?, updated_at = ? WHERE id = ?",
+      "2026-02-01",
+      "2026-02-01T00:00:00.000Z",
+      edited.installments[1].id
+    );
+    await expect(undoDeletion(db, editedReceipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
   });
 
   it("restores only rows changed by deletion and keeps partial, paid and older tombstones", async () => {

@@ -117,8 +117,9 @@ const themedStyles = createThemedStyles((colors) => ({
   },
   actionText: {
     ...typography.label,
-    color: colors.accent,
+    color: colors.background,
     textAlign: "center",
+    textDecorationLine: "underline",
   },
   dismiss: {
     minWidth: 48,

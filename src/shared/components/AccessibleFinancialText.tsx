@@ -1,26 +1,20 @@
-import { type JSX, type ReactNode } from "react";
-import { View } from "react-native";
+import { type ComponentProps, type JSX } from "react";
+import { Text as NativeText } from "react-native";
 import { normalizeSpokenMoney } from "../utils/format";
 
-type AccessibleFinancialTextProps = {
-  children: ReactNode;
+type AccessibleFinancialTextProps = ComponentProps<typeof NativeText> & {
   accessibilityLabel: string;
-  testID?: string;
 };
 
-/** Keeps the visual amount intact while exposing a privacy-safe spoken phrase. */
+/** Preserves the visible text while exposing a complete, privacy-safe phrase. */
 export function AccessibleFinancialText({
-  children,
   accessibilityLabel,
-  testID,
+  ...props
 }: AccessibleFinancialTextProps): JSX.Element {
   return (
-    <View
-      accessible
+    <NativeText
+      {...props}
       accessibilityLabel={normalizeSpokenMoney(accessibilityLabel)}
-      testID={testID}
-    >
-      {children}
-    </View>
+    />
   );
 }

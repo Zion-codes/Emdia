@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { getSwitchTrackColors } from "../../../theme/colors";
 import {
   Alert,
   ScrollView,
@@ -883,10 +884,7 @@ function TransactionFormContent({
                   value={recurrence}
                   onValueChange={handleRecurrenceToggle}
                   disabled={isInstallmentsMultiple}
-                  trackColor={{
-                    false: colors.borderStrong,
-                    true: colors.accent,
-                  }}
+                  trackColor={getSwitchTrackColors(colors)}
                   thumbColor={colors.surface}
                   accessibilityLabel="Repete todo mês"
                   testID="tx-form-recurrence-switch"

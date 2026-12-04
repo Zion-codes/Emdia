@@ -233,6 +233,7 @@ describe("SettingsScreen", () => {
     await fireEvent.press(screen.getByTestId("edit-profile-button"));
     expect(screen.getByTestId("edit-profile-modal")).toBeTruthy();
     expect(screen.getByTestId("profile-name-input")).toHaveStyle({
+      borderColor: "#7A8499",
       minHeight: 50,
       paddingVertical: 10,
     });

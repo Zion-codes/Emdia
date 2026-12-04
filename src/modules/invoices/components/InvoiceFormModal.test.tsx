@@ -105,6 +105,9 @@ describe("InvoiceFormModal", () => {
       "Informe o nome do cartão."
     );
 
+    expect(screen.getByTestId("invoice-name-input")).toHaveStyle({
+      borderColor: "#7A8499",
+    });
     await fireEvent.changeText(
       screen.getByTestId("invoice-name-input"),
       "Inter"

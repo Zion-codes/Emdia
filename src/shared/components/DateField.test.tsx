@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
+import { StyleSheet } from "react-native";
 import { palettes } from "../../theme/colors";
 import { DateField } from "./DateField";
 
@@ -138,6 +139,22 @@ describe("DateField", () => {
       });
     }
   );
+
+  it("uses a strong border on the date trigger", async () => {
+    Object.defineProperty(ReactNative.Platform, "OS", {
+      configurable: true,
+      value: "android",
+    });
+    await render(
+      <DateField value={new Date(2026, 4, 10)} onChange={jest.fn()} />
+    );
+    const borderColor = StyleSheet.flatten(
+      screen.getByTestId("date-field-trigger").props.style
+    ).borderColor;
+    expect([palettes.light.borderStrong, palettes.dark.borderStrong]).toContain(
+      borderColor
+    );
+  });
 
   it("does not open when disabled", async () => {
     Object.defineProperty(ReactNative.Platform, "OS", {

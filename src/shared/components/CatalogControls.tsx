@@ -189,7 +189,7 @@ const themedStyles = createThemedStyles((colors) => ({
     flex: 1,
     minHeight: 46,
     borderWidth: 1.5,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     borderRadius: 14,
     paddingHorizontal: 14,
     backgroundColor: colors.background,

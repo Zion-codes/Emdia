@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { createRef, useState } from "react";
-import { TextInput } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import { MoneyInput, MONEY_INPUT_MAX_CENTS } from "./MoneyInput";
 
 jest.mock("../../state/privacy", () => ({
@@ -39,6 +39,14 @@ async function type(text: string) {
 }
 
 describe("MoneyInput", () => {
+  it("uses the strong border for its functional field", async () => {
+    await render(<Harness />);
+    const input = screen.getByTestId("money");
+    expect(StyleSheet.flatten(input.parent?.props.style)).toMatchObject({
+      borderColor: "#7A8499",
+    });
+  });
+
   it("shifts digits in from the right using the pt-BR format", async () => {
     await render(<Harness />);
     const input = screen.getByTestId("money");

@@ -141,6 +141,9 @@ appId: app.zioncodes.emdia
     direction: DOWN
 - tapOn:
     id: "tx-form-invoice"
+- scrollUntilVisible:
+    element: "Cartão E2E"
+    direction: DOWN
 - tapOn: "Cartão E2E"
 - tapOn:
     id: "tx-form-next-button"

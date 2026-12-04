@@ -346,7 +346,7 @@ TalkBack/VoiceOver, fonte ampliada, tema escuro e teclado precisam ser validados
 - O valor mascarado continua visualmente como `R$ ••••`; leitores de tela recebem `valor oculto` no contexto da frase, sem expor o montante real.
 - Campos funcionais e trilhos desligados de switches usam `borderStrong` para maior contraste.
 
-# ZIO-65 — Invalidação centralizada do React Query
+## ZIO-65 — Invalidação centralizada do React Query
 
 Depois de qualquer escrita financeira confirmada, invalidamos por prefixo as
 famílias `transactions`, `monthly-summary`, `invoices`, `invoice-summary`,

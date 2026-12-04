@@ -160,4 +160,24 @@ describe("Snackbar lifecycle", () => {
     log.mockRestore();
     reader.mockRestore();
   });
+
+  it("uses a polite live region on web", async () => {
+    const platform = jest.replaceProperty(Platform, "OS", "web");
+    try {
+      await render(
+        <SnackbarProvider>
+          <Harness />
+        </SnackbarProvider>
+      );
+      await fireEvent.press(screen.getByTestId("enqueue"));
+      expect(screen.getByTestId("snackbar-message").props).toMatchObject({
+        accessibilityRole: "summary",
+        accessibilityLiveRegion: "polite",
+        "aria-live": "polite",
+        role: "status",
+      });
+    } finally {
+      platform.restore();
+    }
+  });
 });

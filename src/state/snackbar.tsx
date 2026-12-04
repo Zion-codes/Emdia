@@ -152,9 +152,9 @@ export function SnackbarProvider({
 
   useEffect(() => {
     let mounted = true;
-    AccessibilityInfo.isScreenReaderEnabled()
+    Promise.resolve(AccessibilityInfo.isScreenReaderEnabled())
       .then((enabled) => {
-        if (mounted) setScreenReaderEnabled(enabled);
+        if (mounted) setScreenReaderEnabled(Boolean(enabled));
       })
       .catch(() => undefined);
     const subscription = AccessibilityInfo.addEventListener(
@@ -163,7 +163,7 @@ export function SnackbarProvider({
     );
     return () => {
       mounted = false;
-      subscription.remove();
+      subscription?.remove?.();
     };
   }, []);
 

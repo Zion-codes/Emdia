@@ -346,6 +346,20 @@ function mapTransactionRow(row: TransactionRow): Transaction {
   };
 }
 
+/**
+ * Quantidade de parcelas que a compra tem hoje. Excluir as parcelas abertas
+ * preserva as pagas e não atualiza `installments_count`, então, em compras
+ * não recorrentes, a contagem real é a de parcelas ativas. Recorrentes geram
+ * ocorrências sob demanda e mantêm o valor gravado.
+ */
+function resolveActiveInstallmentsCount(
+  storedCount: number,
+  recurrence: boolean,
+  activeCount: number
+): number {
+  return recurrence || activeCount === 0 ? storedCount : activeCount;
+}
+
 function mapInstallmentRow(row: InstallmentRow, todayKey: string): Installment {
   return {
     id: row.id,
@@ -960,6 +974,11 @@ export async function getTransactionById(
 
   return {
     ...mapTransactionRow(row),
+    installmentsCount: resolveActiveInstallmentsCount(
+      row.installments_count,
+      row.recurrence === 1,
+      installments.length
+    ),
     installments,
   };
 }
@@ -1011,6 +1030,11 @@ export async function getTransactionGroup(
     );
     result.push({
       ...mapTransactionRow(row),
+      installmentsCount: resolveActiveInstallmentsCount(
+        row.installments_count,
+        row.recurrence === 1,
+        installments.length
+      ),
       installments,
     });
   }
@@ -1146,9 +1170,14 @@ export async function updateTransaction(
       }
     }
 
+    const currentCount = resolveActiveInstallmentsCount(
+      existing.installments_count,
+      existing.recurrence === 1,
+      installmentRows.length
+    );
     const requestedCount =
       input.installmentsCount === undefined
-        ? existing.installments_count
+        ? currentCount
         : validateInstallmentsCount(input.installmentsCount);
     const baselineRow =
       installmentRows.find(
@@ -1192,7 +1221,7 @@ export async function updateTransaction(
 
     if (
       isSplit &&
-      (requestedCount !== existing.installments_count ||
+      (requestedCount !== currentCount ||
         requestedDate !== null ||
         requestedAmount !== null)
     ) {
@@ -1202,10 +1231,7 @@ export async function updateTransaction(
       );
     }
 
-    if (
-      existing.recurrence === 1 &&
-      requestedCount !== existing.installments_count
-    ) {
+    if (existing.recurrence === 1 && requestedCount !== currentCount) {
       throw new DatabaseError(
         "VALIDATION_ERROR",
         "A quantidade de parcelas não pode ser alterada em lançamentos recorrentes."
@@ -1221,7 +1247,7 @@ export async function updateTransaction(
       partialRows.length > 0 &&
       (requestedAmount !== null ||
         requestedDate !== null ||
-        requestedCount !== existing.installments_count)
+        requestedCount !== currentCount)
     ) {
       throw new DatabaseError(
         "CONFLICT",
@@ -1230,7 +1256,7 @@ export async function updateTransaction(
     }
     if (
       existing.recurrence !== 1 &&
-      existing.installments_count === 1 &&
+      currentCount === 1 &&
       paidRows.length > 0 &&
       (requestedAmount !== null || requestedDate !== null)
     ) {
@@ -1317,7 +1343,7 @@ export async function updateTransaction(
         nextCycle === null ? null : (requestedDate ?? existing.purchase_date);
     }
     let nextTotalCents = requestedAmount ?? existing.amount;
-    let nextInstallmentsCount = existing.installments_count;
+    let nextInstallmentsCount = currentCount;
     let txName = nextName;
     let txCategoryId = nextCategoryId;
     let txOwnerId = nextOwnerId;
@@ -1402,7 +1428,18 @@ export async function updateTransaction(
         input.installmentsCount !== undefined)
     ) {
       const paidCents = paidRows.reduce((sum, row) => sum + row.amount, 0);
-      const remainingCents = nextTotalCents - paidCents;
+      const openRows = installmentRows.filter(
+        (row) => row.status !== "PAID" && row.paid_amount === 0
+      );
+      // Parcelas abertas já excluídas e valor/contagem não alterados: não há
+      // saldo a redistribuir, então nada é recriado (ZIO-74).
+      const keepsDeletedOpenRows =
+        requestedAmount === null &&
+        openRows.length === 0 &&
+        requestedCount === paidRows.length;
+      const remainingCents = keepsDeletedOpenRows
+        ? 0
+        : nextTotalCents - paidCents;
       if (remainingCents < 0)
         throw new DatabaseError(
           "VALIDATION_ERROR",
@@ -1418,9 +1455,6 @@ export async function updateTransaction(
         remainingCents === 0 ? 0 : requestedCount - paidRows.length;
       const openAmounts =
         openCount > 0 ? distributeCents(remainingCents, openCount, "last") : [];
-      const openRows = installmentRows.filter(
-        (row) => row.status !== "PAID" && row.paid_amount === 0
-      );
       const timestamp = nowIsoUtc();
       const cycleDueDates =
         nextCycle !== null && nextPurchaseDate !== null && openCount > 0
@@ -1476,7 +1510,7 @@ export async function updateTransaction(
       nextInstallmentsCount = paidRows.length + openCount;
     }
 
-    if (nextRecurrence && existing.installments_count > 1) {
+    if (nextRecurrence && currentCount > 1) {
       throw new DatabaseError(
         "VALIDATION_ERROR",
         "Lançamentos recorrentes não podem ser parcelados."

@@ -168,6 +168,7 @@ describe("TransactionFormModal", () => {
     });
     mockGetTransactionById.mockResolvedValue({
       amount: 120,
+      installmentsCount: 1,
       installments: [
         { status: "PAID", amount: 30, paidAmount: 30, dueDate: "2026-01-10" },
         { status: "PAID", amount: 30, paidAmount: 30, dueDate: "2026-02-10" },
@@ -343,6 +344,7 @@ describe("TransactionFormModal", () => {
     await act(async () => {
       resolveTransaction({
         amount: 300,
+        installmentsCount: 1,
         installments: [
           {
             status: "PENDING",
@@ -390,6 +392,7 @@ describe("TransactionFormModal", () => {
     await act(async () => {
       resolveTransaction({
         amount: 300,
+        installmentsCount: 1,
         installments: [
           {
             status: "PENDING",
@@ -1120,12 +1123,20 @@ describe("TransactionFormModal", () => {
   });
 
   it("explains the minimum installments and the recurring reason", async () => {
+    mockGetTransactionById.mockResolvedValue({
+      amount: 120,
+      installmentsCount: 4,
+      installments: [],
+    } as never);
     const view = await render(
       <TransactionFormModal
         visible
         onClose={jest.fn()}
         onSuccess={jest.fn()}
-        editingItem={createEditingItem({ recurrence: false })}
+        editingItem={createEditingItem({
+          recurrence: false,
+          installmentsCount: 4,
+        })}
         categories={categories}
         owners={owners}
         invoices={invoices}
@@ -1147,7 +1158,10 @@ describe("TransactionFormModal", () => {
         visible
         onClose={jest.fn()}
         onSuccess={jest.fn()}
-        editingItem={createEditingItem({ recurrence: false })}
+        editingItem={createEditingItem({
+          recurrence: false,
+          installmentsCount: 4,
+        })}
         categories={categories}
         owners={owners}
         invoices={invoices}
@@ -1195,6 +1209,7 @@ describe("TransactionFormModal", () => {
 
     mockGetTransactionById.mockResolvedValueOnce({
       amount: 60,
+      installmentsCount: 1,
       installments: [
         { status: "PAID", amount: 60, paidAmount: 60, dueDate: "2026-01-10" },
       ],
@@ -1917,11 +1932,140 @@ describe("TransactionFormModal", () => {
           invoices={invoices}
         />
       );
-      rendered.unmount();
+      await rendered.unmount();
       await act(async () => {
         rejectLoad(new Error("unmounted"));
         await Promise.resolve();
       });
+    });
+  });
+
+  describe("contagem real de parcelas após excluir as abertas (ZIO-74)", () => {
+    const paidInstallments = [
+      { status: "PAID", amount: 60, paidAmount: 60, dueDate: "2026-01-10" },
+      { status: "PAID", amount: 60, paidAmount: 60, dueDate: "2026-02-10" },
+    ];
+    const staleItem = (overrides: Partial<TransactionListItem> = {}) =>
+      createEditingItem({
+        recurrence: false,
+        installmentsCount: 4,
+        amount: 240,
+        remainingAmount: 0,
+        status: "PAID",
+        paidAmount: 60,
+        ...overrides,
+      });
+    const renderEditing = async (item: TransactionListItem) =>
+      render(
+        <TransactionFormModal
+          visible
+          onClose={jest.fn()}
+          onSuccess={jest.fn()}
+          editingItem={item}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+
+    it("sugere a contagem de parcelas ativas e não reenvia as parcelas ao salvar", async () => {
+      mockGetTransactionById.mockResolvedValue({
+        amount: 240,
+        installmentsCount: 2,
+        installments: paidInstallments,
+      } as never);
+      const close = jest.fn();
+      const alertSpy = jest
+        .spyOn(Alert, "alert")
+        .mockImplementation(() => undefined);
+      await render(
+        <TransactionFormModal
+          visible
+          onClose={close}
+          onSuccess={jest.fn()}
+          editingItem={staleItem({ status: "PENDING", paidAmount: 0 })}
+          categories={categories}
+          owners={owners}
+          invoices={invoices}
+        />
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("tx-form-installments-input")
+        ).toHaveDisplayValue("2")
+      );
+
+      expect(
+        await screen.findByText(
+          "Todas as parcelas restantes já foram pagas: para alterar o valor, use no mínimo 3 parcelas."
+        )
+      ).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+      close.mockClear();
+
+      await fireEvent.press(screen.getByTestId("tx-form-due-date"));
+      await fireEvent(
+        screen.getByTestId("native-date-time-picker"),
+        "onChange",
+        { type: "set", nativeEvent: {} },
+        new Date(2026, 11, 25)
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+      const input = mockUpdateTransaction.mock.calls[0][2];
+      expect(input.dueDate).toBe("2026-12-25");
+      expect(input.installmentsCount).toBeUndefined();
+      alertSpy.mockRestore();
+    });
+
+    it("mantém a contagem digitada antes da carga e a envia como alterada", async () => {
+      let resolveTransaction!: (value: never) => void;
+      mockGetTransactionById.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveTransaction = resolve as never;
+        })
+      );
+      await renderEditing(staleItem({ status: "PENDING", paidAmount: 0 }));
+
+      await fireEvent.changeText(
+        screen.getByTestId("tx-form-installments-input"),
+        "3"
+      );
+      await act(async () => {
+        resolveTransaction({
+          amount: 240,
+          installmentsCount: 2,
+          installments: paidInstallments,
+        } as never);
+      });
+      expect(
+        screen.getByTestId("tx-form-installments-input")
+      ).toHaveDisplayValue("3");
+
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await waitFor(() => expect(mockUpdateTransaction).toHaveBeenCalled());
+      expect(mockUpdateTransaction.mock.calls[0][2].installmentsCount).toBe(3);
+    });
+
+    it("trata como parcela única paga quando só resta uma parcela paga", async () => {
+      mockGetTransactionById.mockResolvedValue({
+        amount: 120,
+        installmentsCount: 1,
+        installments: paidInstallments.slice(0, 1),
+      } as never);
+      await renderEditing(staleItem({ installmentsCount: 2 }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("tx-form-amount-input").props.editable).toBe(
+          false
+        )
+      );
+      expect(
+        screen.getByTestId("tx-form-installments-input")
+      ).toHaveDisplayValue("1");
     });
   });
 });

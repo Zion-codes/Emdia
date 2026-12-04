@@ -219,6 +219,9 @@ describe("SettingsScreen", () => {
     );
     expect(togglePrivacy).toHaveBeenCalledTimes(1);
 
+    expect(
+      screen.getByTestId("biometric-lock-toggle").props.accessibilityLabel
+    ).toBe("Proteção ao abrir o aplicativo");
     await fireEvent(
       screen.getByTestId("biometric-lock-toggle"),
       "valueChange",
@@ -232,6 +235,9 @@ describe("SettingsScreen", () => {
 
     await fireEvent.press(screen.getByTestId("edit-profile-button"));
     expect(screen.getByTestId("edit-profile-modal")).toBeTruthy();
+    expect(
+      screen.getByTestId("profile-name-input").props.accessibilityLabel
+    ).toBe("Nome do perfil");
     expect(screen.getByTestId("profile-name-input")).toHaveStyle({
       borderColor: "#7A8499",
       minHeight: 50,

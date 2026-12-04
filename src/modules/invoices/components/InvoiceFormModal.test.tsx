@@ -108,6 +108,15 @@ describe("InvoiceFormModal", () => {
     expect(screen.getByTestId("invoice-name-input")).toHaveStyle({
       borderColor: "#7A8499",
     });
+    expect(
+      screen.getByTestId("invoice-name-input").props.accessibilityLabel
+    ).toBe("Nome do cartão");
+    expect(
+      screen.getByTestId("invoice-due-day-input").props.accessibilityLabel
+    ).toBe("Vencimento (dia)");
+    expect(
+      screen.getByTestId("invoice-closing-day-input").props.accessibilityLabel
+    ).toBe("Fechamento (dia, opcional)");
     await fireEvent.changeText(
       screen.getByTestId("invoice-name-input"),
       "Inter"

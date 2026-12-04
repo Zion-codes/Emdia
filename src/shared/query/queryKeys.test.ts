@@ -4,6 +4,7 @@ import { queryKeys } from "./queryKeys";
 
 describe("queryKeys", () => {
   it("preserves query tuples and separates category catalog from monthly data", () => {
+    expect(queryKeys.transactions.all()).toEqual(["transactions"]);
     expect(
       queryKeys.transactions.list(
         "2026-11",
@@ -45,10 +46,13 @@ describe("queryKeys", () => {
     expect(
       queryKeys.monthlySummary.dashboard("2026-11", null, "owner-1")
     ).toEqual(["monthly-summary", "dashboard", "2026-11", null, "owner-1"]);
+    expect(queryKeys.monthlySummary.all()).toEqual(["monthly-summary"]);
+    expect(queryKeys.invoices.all()).toEqual(["invoices"]);
     expect(queryKeys.invoices.byMonth("2026-11")).toEqual([
       "invoices",
       "2026-11",
     ]);
+    expect(queryKeys.invoiceSummary.all()).toEqual(["invoice-summary"]);
     expect(queryKeys.invoiceSummary.detail(null, "2026-11")).toEqual([
       "invoice-summary",
       null,
@@ -59,6 +63,7 @@ describe("queryKeys", () => {
       "categories",
       "2026-11",
     ]);
+    expect(queryKeys.owners.all()).toEqual(["owners"]);
   });
 });
 
@@ -90,6 +95,7 @@ describe("invalidateFinance", () => {
       ),
       queryKeys.transactions.ownerStatement("owner", 2),
       queryKeys.transactions.purchaseDetail("disabled"),
+      queryKeys.transactions.recurringExpenses("2026-11-04"),
       queryKeys.monthlySummary.dashboard("2026-11", null, null),
       queryKeys.invoices.byMonth("2026-11"),
       queryKeys.invoices.byMonth("2026-12"),

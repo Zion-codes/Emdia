@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
+import { queryKeys } from "../shared/query/queryKeys";
 import { SnackbarProvider, useSnackbar } from "./snackbar";
+const mockInvalidateQueries = jest.fn().mockResolvedValue(undefined);
 
 jest.mock("./appLock", () => ({
   useAppLock: () => ({ isLocked: false, isObscured: false }),
@@ -9,7 +11,7 @@ jest.mock("./appLock", () => ({
 jest.mock("@tanstack/react-query", () => ({
   ...jest.requireActual("@tanstack/react-query"),
   useQueryClient: () => ({
-    invalidateQueries: jest.fn().mockResolvedValue(undefined),
+    invalidateQueries: mockInvalidateQueries,
   }),
 }));
 jest.mock("react-native-safe-area-context", () => ({
@@ -39,7 +41,10 @@ function SnackbarHarness(): React.JSX.Element {
 
 describe("SnackbarProvider", () => {
   beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    mockInvalidateQueries.mockClear();
+  });
 
   it("shows messages FIFO and expires each after ten seconds while visible", async () => {
     await render(
@@ -93,9 +98,21 @@ describe("SnackbarProvider", () => {
     await fireEvent.press(screen.getByTestId("undo-enqueue"));
     await fireEvent.press(screen.getByTestId("snackbar-undo"));
     expect(await screen.findByText("Não foi possível desfazer")).toBeTruthy();
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId("snackbar-undo"));
     expect(await screen.findByText("Exclusão desfeita")).toBeTruthy();
     expect(run).toHaveBeenCalledTimes(2);
+    expect(mockInvalidateQueries).toHaveBeenCalledTimes(6);
+    for (const queryKey of [
+      queryKeys.transactions.all(),
+      queryKeys.monthlySummary.all(),
+      queryKeys.invoices.all(),
+      queryKeys.invoiceSummary.all(),
+      queryKeys.categories.all(),
+      queryKeys.owners.all(),
+    ]) {
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey });
+    }
   });
 
   it("clears queued messages when requested and when unmounted", async () => {

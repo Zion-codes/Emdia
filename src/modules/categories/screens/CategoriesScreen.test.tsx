@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import {
   getCategoryBudgetForMonth,
   listCategories,
@@ -316,6 +317,7 @@ it("confirms budget removal from the explicit button, invalidates queries, and p
     );
     await press("Salvar");
     expect(await screen.findByText("Férias")).toBeTruthy();
+    await waitFor(() => expectFinanceInvalidated(invalidateSpy));
     expect(await getCategoryBudgetForMonth(db, futureOnly.id, "2026-12")).toBe(
       900
     );
@@ -352,10 +354,7 @@ it("confirms budget removal from the explicit button, invalidates queries, and p
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Remover" })).toBeNull()
     );
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["categories"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["monthly-summary"],
-    });
+    expectFinanceInvalidated(invalidateSpy);
     expect(await getCategoryBudgetForMonth(db, created.id, "2026-10")).toBe(
       400
     );

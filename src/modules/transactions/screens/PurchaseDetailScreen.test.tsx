@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import {
   createInvoice,
   createOwner,
@@ -204,10 +205,7 @@ describe("PurchaseDetailScreen", () => {
       await screen.findByText(/Pago:.*50,00.*Restante:.*150,00/)
     ).toBeTruthy();
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["invoice-summary"],
-    });
+    expectFinanceInvalidated(invalidateSpy);
     for (const key of [
       queryKeys.invoices.byMonth("2026-12"),
       queryKeys.invoices.byMonth("2027-01"),
@@ -244,10 +242,7 @@ describe("PurchaseDetailScreen", () => {
       await screen.findByText(/Pendente · Vence em 10\/02\/2027/)
     ).toBeTruthy();
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["invoice-summary"],
-    });
+    expectFinanceInvalidated(invalidateSpy);
     for (const key of [
       queryKeys.invoices.byMonth("2026-12"),
       queryKeys.invoices.byMonth("2027-01"),

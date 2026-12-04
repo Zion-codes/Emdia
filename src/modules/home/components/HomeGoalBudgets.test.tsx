@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import { getMonthlySummary, type MonthlySummary } from "../../../database";
 import * as database from "../../../database/repositories/goals";
 import { useDatabase } from "../../../state/database";
@@ -39,6 +40,7 @@ it("sets and edits the local goal, retaining the prior month and recovering from
   const db = await createTestDatabase();
   jest.mocked(useDatabase).mockReturnValue(db);
   const initial = await getMonthlySummary(db, { month });
+  const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
   const app = await render(cards(initial));
   try {
     await fireEvent.press(screen.getByLabelText("Definir meta de gastos"));
@@ -61,6 +63,7 @@ it("sets and edits the local goal, retaining the prior month and recovering from
     await waitFor(() =>
       expect(screen.queryByLabelText(/^Valor da meta/)).toBeNull()
     );
+    expectFinanceInvalidated(invalidateSpy);
     expect(
       (await getMonthlySummary(db, { month: "2026-10" })).goalAmount
     ).toBeNull();
@@ -200,9 +203,7 @@ it("confirms before removing the goal, cancels without removing, handles errors,
       await waitFor(() =>
         expect(screen.queryByTestId("home-goal-remove-confirm-box")).toBeNull()
       );
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ["monthly-summary"],
-      });
+      expectFinanceInvalidated(invalidateSpy);
       expect(
         (await getMonthlySummary(db, { month: "2026-10" })).goalAmount
       ).toBe(800);

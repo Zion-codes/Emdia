@@ -22,6 +22,7 @@ import {
   revertInstallmentPaymentWithUndo,
   type TransactionListItem,
 } from "../../../database";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import { queryKeys } from "../../../shared/query/queryKeys";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
@@ -432,20 +433,7 @@ describe("TransactionsScreen", () => {
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
 
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ["transactions"],
-      });
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ["monthly-summary"],
-      });
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ["invoices"],
-      });
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ["invoice-summary"],
-      });
-    });
+    await waitFor(() => expectFinanceInvalidated(invalidateSpy));
 
     invalidateSpy.mockClear();
     await fireEvent.press(screen.getByTestId("transaction-item-inst-pending"));
@@ -455,10 +443,7 @@ describe("TransactionsScreen", () => {
     await waitFor(() => {
       expect(mockRegisterPayment).toHaveBeenCalledTimes(1);
     });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["invoice-summary"],
-    });
+    expectFinanceInvalidated(invalidateSpy);
     for (const key of [
       queryKeys.invoices.byMonth("2026-11"),
       queryKeys.invoices.byMonth("2026-12"),
@@ -487,10 +472,7 @@ describe("TransactionsScreen", () => {
     await waitFor(() => {
       expect(mockRevertPaymentWithUndo).toHaveBeenCalledTimes(1);
     });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["invoice-summary"],
-    });
+    expectFinanceInvalidated(invalidateSpy);
     for (const key of [
       queryKeys.invoices.byMonth("2026-11"),
       queryKeys.invoices.byMonth("2026-12"),

@@ -511,6 +511,7 @@ describe("TransactionsScreen", () => {
     );
 
     expect(await screen.findByTestId("transactions-empty")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Transações" })).toBeTruthy();
     expect(screen.queryByTestId("add-transaction-button")).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
     expect(onBack).toHaveBeenCalledTimes(1);

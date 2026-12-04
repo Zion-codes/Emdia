@@ -44,6 +44,10 @@ appId: app.zioncodes.emdia
 - hideKeyboard
 - tapOn:
     id: "tx-form-next-button"
+- scrollUntilVisible:
+    element:
+      id: "tx-form-due-date"
+    direction: DOWN
 - assertVisible:
     id: "tx-form-due-date"
 - tapOn:

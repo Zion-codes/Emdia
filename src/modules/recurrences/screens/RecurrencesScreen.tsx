@@ -35,9 +35,11 @@ export function RecurrencesScreen({
   const money = useMoney();
   const wide = useIsWide();
   const today = new Date();
+  // A data é lida na hora da consulta: um refetch após a virada do dia usa o
+  // dia novo mesmo que a tela ainda não tenha sido renderizada de novo.
   const query = useQuery({
     queryKey: queryKeys.transactions.recurringExpenses(toLocalDateKey(today)),
-    queryFn: () => getRecurringExpensesOverview(db, today),
+    queryFn: () => getRecurringExpensesOverview(db, new Date()),
   });
   const overview = query.data;
 

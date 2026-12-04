@@ -236,4 +236,159 @@ describe("RecurrenceSync", () => {
 
     expect(invalidateSpy).not.toHaveBeenCalled();
   });
+
+  describe("day rollover", () => {
+    const NOTHING_CHANGED = {
+      createdInstallmentsCount: 0,
+      deactivatedTransactionsCount: 0,
+    };
+    const HOUR = 60 * 60 * 1000;
+
+    async function renderAtNight(): Promise<ReturnType<typeof render>> {
+      jest.setSystemTime(new Date(2026, 10, 15, 22, 0, 0));
+      mockEnsureRecurringInstallments.mockResolvedValue(NOTHING_CHANGED);
+      const rendered = await renderRecurrenceSync();
+      await waitFor(() => {
+        expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(1);
+      });
+      return rendered;
+    }
+
+    it("syncs and invalidates the finance queries at local midnight, then schedules the next day", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      await renderAtNight();
+      expect(invalidateSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(2 * HOUR - 1);
+      });
+      expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(1);
+      expect(invalidateSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      await waitFor(() => {
+        expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(2);
+        expect(invalidateSpy).toHaveBeenCalledTimes(6);
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(24 * HOUR);
+      });
+      await waitFor(() => {
+        expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(3);
+        expect(invalidateSpy).toHaveBeenCalledTimes(12);
+      });
+    });
+
+    it("waits for a sync already in flight before syncing the new day", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      let resolveFirst!: (value: typeof NOTHING_CHANGED) => void;
+      const firstPromise = new Promise<typeof NOTHING_CHANGED>((resolve) => {
+        resolveFirst = resolve;
+      });
+      jest.setSystemTime(new Date(2026, 10, 15, 23, 59, 0));
+      mockEnsureRecurringInstallments.mockReturnValueOnce(firstPromise);
+      mockEnsureRecurringInstallments.mockResolvedValue(NOTHING_CHANGED);
+      await renderRecurrenceSync();
+
+      await act(async () => {
+        jest.advanceTimersByTime(60 * 1000);
+      });
+      expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(1);
+      expect(invalidateSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveFirst(NOTHING_CHANGED);
+        await firstPromise;
+      });
+      await waitFor(() => {
+        expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(2);
+        expect(invalidateSpy).toHaveBeenCalledTimes(6);
+      });
+    });
+
+    it("checks the day when the app returns to the foreground after a suspended timer", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      await renderAtNight();
+
+      // Timers were suspended in the background: the clock moved on its own.
+      jest.setSystemTime(new Date(2026, 10, 16, 8, 0, 0));
+      await act(async () => {
+        appStateListener?.("background");
+        appStateListener?.("active");
+      });
+
+      await waitFor(() => {
+        expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(2);
+        expect(invalidateSpy).toHaveBeenCalledTimes(6);
+      });
+    });
+
+    it("only runs the regular sync when the app returns on the same day", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      await renderAtNight();
+
+      await act(async () => {
+        appStateListener?.("background");
+        appStateListener?.("active");
+      });
+
+      await waitFor(() => {
+        expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(2);
+      });
+      expect(invalidateSpy).not.toHaveBeenCalled();
+    });
+
+    it("clears the midnight timer on unmount", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      const rendered = await renderAtNight();
+      const clearTimeoutSpy = jest.spyOn(globalThis, "clearTimeout");
+
+      await rendered.unmount();
+      expect(clearTimeoutSpy).toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(48 * HOUR);
+      });
+      expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(1);
+      expect(invalidateSpy).not.toHaveBeenCalled();
+    });
+
+    it("does not invalidate when the rollover sync finishes after unmount", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      const rendered = await renderAtNight();
+
+      let resolveSync!: (value: typeof NOTHING_CHANGED) => void;
+      const syncPromise = new Promise<typeof NOTHING_CHANGED>((resolve) => {
+        resolveSync = resolve;
+      });
+      mockEnsureRecurringInstallments.mockReturnValueOnce(syncPromise);
+
+      await act(async () => {
+        jest.advanceTimersByTime(2 * HOUR);
+      });
+      expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(2);
+
+      await rendered.unmount();
+      await act(async () => {
+        resolveSync(NOTHING_CHANGED);
+        await syncPromise;
+      });
+      expect(invalidateSpy).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -36,6 +36,7 @@ describe("ResponsiblesScreen", () => {
   let db: Awaited<ReturnType<typeof createTestDatabase>>;
 
   beforeEach(async () => {
+    jest.setSystemTime(new Date(2026, 10, 15, 12, 0, 0));
     db = await createTestDatabase();
     jest.mocked(useDatabase).mockReturnValue(db);
   });
@@ -69,13 +70,19 @@ describe("ResponsiblesScreen", () => {
     await press("Tentar novamente");
     await press("Abrir extrato de Você");
     await press("Tentar novamente");
+    expect(
+      await screen.findByText(
+        "Nenhum lançamento para este responsável neste período."
+      )
+    ).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("radio", { name: "Tudo" }));
     expect(await screen.findByText("Página 1 de 2")).toBeTruthy();
-    expect(screen.getByText(/ · Pendente$/)).toBeTruthy();
+    expect(screen.getByText(/ · A receber$/)).toBeTruthy();
     expect(screen.getByText(/Parcela .* de 2/)).toBeTruthy();
-    expect(screen.getByText("Receita · R$ ••••")).toBeTruthy();
+    expect(screen.getByText("Entrada · R$ ••••")).toBeTruthy();
     await press("Próxima");
     expect(await screen.findByText("Página 2 de 2")).toBeTruthy();
-    expect(screen.getByText(/ · Quitado$/)).toBeTruthy();
+    expect(screen.getByText(/ · Recebido$/)).toBeTruthy();
     await press("Anterior");
     expect(await screen.findByText("Página 1 de 2")).toBeTruthy();
   });
@@ -122,7 +129,9 @@ describe("ResponsiblesScreen", () => {
     expect(screen.queryByRole("button", { name: "Excluir Você" })).toBeNull();
     await press("Abrir extrato de Você");
     expect(
-      await screen.findByText("Nenhum lançamento para este responsável.")
+      await screen.findByText(
+        "Nenhum lançamento para este responsável neste período."
+      )
     ).toBeTruthy();
     await press("Fechar");
     await press("Novo responsável");
@@ -179,7 +188,7 @@ describe("ResponsiblesScreen", () => {
     await fireEvent.press(statementButton);
     expect(await screen.findByText("Livro")).toBeTruthy();
     expect(screen.queryByText("Café")).toBeNull();
-    expect(screen.getByText("Despesa · R$ ••••")).toBeTruthy();
+    expect(screen.getByText("Saída · R$ ••••")).toBeTruthy();
     await press("Fechar");
     let failDelete!: (reason: Error) => void;
     const pendingDelete = new Promise<void>((_, reject) => {

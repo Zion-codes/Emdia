@@ -32,12 +32,26 @@ describe("queryKeys", () => {
       "purchase-detail",
       "tx-1",
     ]);
-    expect(queryKeys.transactions.ownerStatement("owner-1", 2)).toEqual([
+    expect(
+      queryKeys.transactions.ownerStatement("owner-1", "all", undefined, 2)
+    ).toEqual([
       "transactions",
       "owner-statement",
       "owner-1",
+      "all",
+      undefined,
       2,
     ]);
+    expect(
+      queryKeys.transactions.ownerStatement(
+        "owner-1",
+        "current_month",
+        "EXPENSE",
+        1
+      )
+    ).not.toEqual(
+      queryKeys.transactions.ownerStatement("owner-1", "all", "EXPENSE", 1)
+    );
     expect(queryKeys.transactions.recurringExpenses("2026-11-04")).toEqual([
       "transactions",
       "recurring-expenses",
@@ -93,7 +107,7 @@ describe("invalidateFinance", () => {
         true,
         "name"
       ),
-      queryKeys.transactions.ownerStatement("owner", 2),
+      queryKeys.transactions.ownerStatement("owner", "all", "INCOME", 2),
       queryKeys.transactions.purchaseDetail("disabled"),
       queryKeys.transactions.recurringExpenses("2026-11-04"),
       queryKeys.monthlySummary.dashboard("2026-11", null, null),

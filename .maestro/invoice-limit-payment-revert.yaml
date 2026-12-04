@@ -143,6 +143,9 @@ appId: app.zioncodes.emdia
 - tapOn:
     id: "invoice-payment-submit-button"
 - assertVisible:
+    id: "snackbar-message"
+    text: "Fatura paga"
+- assertVisible:
     id: "invoice-month-pending"
     text: "R\\$.*0,00"
 - assertVisible:
@@ -164,7 +167,7 @@ appId: app.zioncodes.emdia
 - assertNotVisible:
     id: "invoice-over-limit"
 
-# Estorna o pagamento em Transações e confirma que o limite volta a 120% / excesso de R$ 100,00
+# Estorna e desfaz em Transações, preservando o limite quitado
 - tapOn:
     id: "tab-home"
 - tapOn:
@@ -177,6 +180,14 @@ appId: app.zioncodes.emdia
     id: "payment-modal"
 - tapOn:
     id: "payment-confirm-revert-button"
+- assertVisible:
+    id: "snackbar-message"
+    text: "Pagamento estornado"
+- tapOn:
+    id: "snackbar-undo"
+- assertVisible:
+    id: "snackbar-message"
+    text: "Estorno desfeito"
 - assertVisible: "Quitar Notebook E2E"
 - tapOn:
     id: "tab-home"
@@ -186,17 +197,16 @@ appId: app.zioncodes.emdia
     id: "invoices-screen"
 - scrollUntilVisible:
     element:
-      id: "invoice-over-limit"
+      id: "invoice-limit-progressbar"
     direction: DOWN
 - assertVisible:
     id: "invoice-limit-percent"
-    text: "120% do limite utilizado"
+    text: "80% do limite utilizado"
 - assertVisible:
     id: "invoice-used-limit"
-    text: "R\\$.*600,00"
-- assertVisible:
+    text: "R\\$.*400,00"
+- assertNotVisible:
     id: "invoice-over-limit"
-    text: "Limite excedido em R\\$.*100,00"
 
 # Persistência após reiniciar o app
 - stopApp
@@ -206,17 +216,16 @@ appId: app.zioncodes.emdia
 - assertVisible: "Cartão E2E"
 - assertVisible:
     id: "invoice-month-pending"
-    text: "R\\$.*200,00"
+    text: "R\\$.*0,00"
 - scrollUntilVisible:
     element:
-      id: "invoice-over-limit"
+      id: "invoice-limit-progressbar"
     direction: DOWN
 - assertVisible:
     id: "invoice-limit-percent"
-    text: "120% do limite utilizado"
+    text: "80% do limite utilizado"
 - assertVisible:
     id: "invoice-used-limit"
-    text: "R\\$.*600,00"
-- assertVisible:
+    text: "R\\$.*400,00"
+- assertNotVisible:
     id: "invoice-over-limit"
-    text: "Limite excedido em R\\$.*100,00"

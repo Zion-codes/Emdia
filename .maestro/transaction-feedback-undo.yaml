@@ -1,0 +1,80 @@
+# Valida feedback de criação/edição/exclusão, undo da exclusão e expiração antes de reiniciar.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+
+- tapOn:
+    id: "action-create-transaction"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Feedback E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-type-expense"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "2500"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-save-button"
+- assertVisible:
+    id: "snackbar-message"
+    text: "Lançamento criado"
+- assertVisible: "Feedback E2E"
+
+- tapOn: "Feedback E2E"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-edit-button"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- eraseText: 30
+- inputText: "Feedback editado E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-save-button"
+- assertVisible:
+    id: "snackbar-message"
+    text: "Lançamento atualizado"
+- assertVisible: "Feedback editado E2E"
+
+- tapOn: "Feedback editado E2E"
+- assertVisible:
+    id: "transaction-actions-modal"
+- tapOn:
+    id: "action-delete-button"
+- assertVisible: "Excluir"
+- tapOn:
+    id: "actions-confirm-execute-button"
+- assertVisible:
+    id: "snackbar-message"
+    text: "Lançamento excluído"
+- tapOn:
+    id: "snackbar-undo"
+- assertVisible:
+    id: "snackbar-message"
+    text: "Exclusão desfeita"
+- assertVisible: "Feedback editado E2E"
+
+# Aguarda a janela do snackbar terminar antes de reiniciar o app.
+- extendedWaitUntil:
+    notVisible:
+      id: "snackbar"
+    timeout: 15000
+- stopApp
+- launchApp
+- assertNotVisible:
+    id: "snackbar"
+- tapOn:
+    id: "home-shortcut-transactions"
+- assertVisible: "Feedback editado E2E"

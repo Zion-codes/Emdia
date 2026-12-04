@@ -76,6 +76,7 @@ const categories: Category[] = [
     color: "#3B82F6",
     budget: null,
     transactionsCount: 0,
+    budgetsEndingCount: 0,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   },

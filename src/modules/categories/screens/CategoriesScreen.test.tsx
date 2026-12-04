@@ -386,7 +386,12 @@ it("tells how many transactions keep the category and what happens to the budget
       budget: 400,
       month: "2026-10",
     });
-    const one = await categories.createCategory(db, { name: "Lazer" });
+    await categories.setCategoryBudget(db, many.id, "2026-12", 500);
+    const one = await categories.createCategory(db, {
+      name: "Lazer",
+      budget: 200,
+      month: "2027-01",
+    });
     await categories.createCategory(db, { name: "Viagem" });
     const add = (name: string, categoryId: string, dueDate: string) =>
       createTransaction(db, {
@@ -412,7 +417,7 @@ it("tells how many transactions keep the category and what happens to the budget
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "O orçamento deixa de valer a partir de novembro de 2026; os meses anteriores continuam nos relatórios."
+        "2 orçamentos serão encerrados a partir de novembro de 2026. Os meses anteriores continuam nos relatórios."
       )
     ).toBeTruthy();
     expect(screen.queryByText(/ficarão sem categoria/)).toBeNull();
@@ -422,13 +427,18 @@ it("tells how many transactions keep the category and what happens to the budget
     expect(
       screen.getByText("1 lançamento mantém a categoria no histórico.")
     ).toBeTruthy();
-    expect(screen.queryByText(/O orçamento deixa de valer/)).toBeNull();
+    expect(
+      screen.getByText(
+        "1 orçamento será encerrado a partir de novembro de 2026. Os meses anteriores continuam nos relatórios."
+      )
+    ).toBeTruthy();
     await press("Cancelar");
 
     await press("Excluir Viagem");
     expect(
       screen.getByText("Nenhum lançamento usa esta categoria.")
     ).toBeTruthy();
+    expect(screen.getByText("Nenhum orçamento será encerrado.")).toBeTruthy();
     await press("Confirmar exclusão");
     await waitFor(() => expect(screen.queryByText("Viagem")).toBeNull());
 

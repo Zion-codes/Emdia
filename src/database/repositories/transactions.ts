@@ -494,8 +494,7 @@ async function assertForeignKeysExist(
   txn: SQLite.SQLiteDatabase,
   ownerId: string,
   categoryId: string | null,
-  invoiceId: string | null,
-  keptCategoryIds: readonly (string | null)[] = []
+  invoiceId: string | null
 ): Promise<void> {
   const owner = await txn.getFirstAsync<{ id: string }>(
     `SELECT id FROM owners WHERE id = ? AND deleted_at IS NULL`,
@@ -505,9 +504,7 @@ async function assertForeignKeysExist(
     throw new DatabaseError("NOT_FOUND", "Responsável não encontrado.");
   }
 
-  // Categoria excluída segue válida para quem já a tinha (histórico); só
-  // vínculos novos exigem categoria ativa.
-  if (categoryId !== null && !keptCategoryIds.includes(categoryId)) {
+  if (categoryId !== null) {
     const category = await txn.getFirstAsync<{ id: string }>(
       `SELECT id FROM categories WHERE id = ? AND deleted_at IS NULL`,
       categoryId
@@ -1520,12 +1517,16 @@ export async function updateTransaction(
       );
     }
 
+    // Uma alteração em série pode propagar a categoria da ocorrência
+    // selecionada para outras. Só vínculos efetivamente preservados podem
+    // continuar usando uma categoria excluída.
+    const writesCategory =
+      applyRecurringCategory || txCategoryId !== existing.category_id;
     await assertForeignKeysExist(
       txn,
       nextOwnerId,
-      nextCategoryId,
-      nextInvoiceId,
-      [existing.category_id, currentEffectiveCategoryId]
+      writesCategory ? nextCategoryId : null,
+      nextInvoiceId
     );
 
     const timestamp = nowIsoUtc();

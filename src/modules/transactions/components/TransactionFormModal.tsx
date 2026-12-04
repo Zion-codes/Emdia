@@ -1280,7 +1280,7 @@ function TransactionFormContent({
               fallbackLabel={
                 editingItem?.categoryName &&
                 categoryId === editingItem.categoryId
-                  ? `${editingItem.categoryName} (excluída)`
+                  ? editingItem.categoryName
                   : undefined
               }
               onChange={(id) => setCategoryId(id || null)}

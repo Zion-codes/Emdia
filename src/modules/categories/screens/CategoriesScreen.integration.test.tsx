@@ -42,7 +42,7 @@ describe("exclusão de categoria preserva o histórico, com SQLite real em memó
         ownerId: owner!.id,
         categoryId,
       });
-      if (name === "Matrícula") installmentId = created.installments[0].id;
+      if (name === "Curso") installmentId = created.installments[0].id;
     }
   });
 
@@ -60,7 +60,7 @@ describe("exclusão de categoria preserva o histórico, com SQLite real em memó
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "O orçamento deixa de valer a partir de novembro de 2026; os meses anteriores continuam nos relatórios."
+        "1 orçamento será encerrado a partir de novembro de 2026. Os meses anteriores continuam nos relatórios."
       )
     ).toBeTruthy();
     await fireEvent.press(
@@ -79,19 +79,22 @@ describe("exclusão de categoria preserva o histórico, com SQLite real em memó
     ]);
 
     await env.renderScreens(<TransactionsScreen />);
+    await fireEvent.press(await screen.findByTestId("prev-month-button"));
+    await fireEvent.press(await screen.findByTestId("prev-month-button"));
     await fireEvent.press(
       await screen.findByTestId(`transaction-item-${installmentId}`)
     );
+    expect(await screen.findByText("Educação")).toBeTruthy();
     await fireEvent.press(await screen.findByTestId("action-edit-button"));
     expect(
       await screen.findByRole("button", {
-        name: "Categoria, Educação (excluída)",
+        name: "Categoria, Educação",
       })
     ).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByTestId("tx-form-name-input"),
-      "Matrícula 2027"
+      "Curso atualizado"
     );
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     await waitFor(() =>
@@ -101,11 +104,11 @@ describe("exclusão de categoria preserva o histórico, com SQLite real em memó
       expect(
         within(
           screen.getByTestId(`transaction-item-${installmentId}`)
-        ).getByText("Matrícula 2027")
+        ).getByText("Curso atualizado")
       ).toBeTruthy()
     );
     const edited = await env.db.getFirstAsync<{ category_id: string }>(
-      "SELECT category_id FROM transactions WHERE name = 'Matrícula 2027'"
+      "SELECT category_id FROM transactions WHERE name = 'Curso atualizado'"
     );
     expect(edited?.category_id).toBe(categoryId);
   });

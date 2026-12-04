@@ -12,6 +12,7 @@ export interface Category {
   icon: string | null;
   budget: number | null;
   transactionsCount: number;
+  budgetsEndingCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -52,6 +53,7 @@ interface CategoryRow {
   icon: string | null;
   budget_cents: number | null;
   transactions_count: number;
+  future_budgets_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -78,6 +80,7 @@ function mapCategoryRow(row: CategoryRow): Category {
     icon: row.icon,
     budget,
     transactionsCount: row.transactions_count,
+    budgetsEndingCount: row.future_budgets_count + Number(budget !== null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -100,19 +103,28 @@ function mapCategoryBudgetRow(row: CategoryBudgetRow): CategoryBudget {
  */
 const CATEGORY_TRANSACTIONS_COUNT_SQL = `(
          SELECT COUNT(*)
-         FROM transactions t
-         WHERE t.deleted_at IS NULL
-           AND (
-             t.category_id = c.id
-             OR EXISTS (
-               SELECT 1
-               FROM installments i
-               WHERE i.transaction_id = t.id
-                 AND i.deleted_at IS NULL
-                 AND i.override_category_set = 1
-                 AND i.override_category_id = c.id
-             )
-           )
+         FROM (
+           SELECT t.id
+           FROM transactions t
+           WHERE t.category_id = c.id AND t.deleted_at IS NULL
+           UNION
+           SELECT t.id
+           FROM installments i
+           INNER JOIN transactions t ON t.id = i.transaction_id
+           WHERE i.override_category_id = c.id
+             AND i.override_category_set = 1
+             AND i.deleted_at IS NULL
+             AND t.deleted_at IS NULL
+         )
+       )`;
+
+const FUTURE_BUDGETS_COUNT_SQL = `(
+         SELECT COUNT(*)
+         FROM category_budgets cb
+         WHERE cb.category_id = c.id
+           AND cb.month > ?
+           AND cb.amount > 0
+           AND cb.deleted_at IS NULL
        )`;
 
 function resolveTargetMonth(options?: CategoryQueryOptions): string {
@@ -181,6 +193,7 @@ export async function listCategories(
        c.created_at,
        c.updated_at,
        ${CATEGORY_TRANSACTIONS_COUNT_SQL} AS transactions_count,
+       ${FUTURE_BUDGETS_COUNT_SQL} AS future_budgets_count,
        (
          SELECT cb.amount
          FROM category_budgets cb
@@ -193,6 +206,7 @@ export async function listCategories(
      FROM categories c
      WHERE c.deleted_at IS NULL
      ORDER BY c.name COLLATE NOCASE ASC`,
+    month,
     month
   );
 
@@ -214,6 +228,7 @@ export async function getCategoryById(
        c.created_at,
        c.updated_at,
        ${CATEGORY_TRANSACTIONS_COUNT_SQL} AS transactions_count,
+       ${FUTURE_BUDGETS_COUNT_SQL} AS future_budgets_count,
        (
          SELECT cb.amount
          FROM category_budgets cb
@@ -225,6 +240,7 @@ export async function getCategoryById(
        ) AS budget_cents
      FROM categories c
      WHERE c.id = ? AND c.deleted_at IS NULL`,
+    month,
     month,
     id
   );
@@ -282,6 +298,7 @@ export async function createCategory(
     budget:
       budgetCents !== null && budgetCents > 0 ? fromCents(budgetCents) : null,
     transactionsCount: 0,
+    budgetsEndingCount: Number(budgetCents !== null && budgetCents > 0),
     createdAt: timestamp,
     updatedAt: timestamp,
   };

@@ -294,6 +294,7 @@ function TransactionActionsContent({
           ["Valor da parcela", formatMoney(item.amount)],
           ["Vencimento", formatDueDateLabel(item.dueDate)],
           ["Situação", badge.label],
+          ["Categoria", item.categoryName ?? "Sem categoria"],
         ].map(([label, value]) => (
           <View key={label} style={styles.summaryItem}>
             <Text style={styles.summaryLabel}>{label}</Text>

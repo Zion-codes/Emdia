@@ -362,6 +362,14 @@ describe("categories repository", () => {
       );
       await deleteCategory(db, category.id);
 
+      await expect(
+        updateTransaction(db, recurring.id, {
+          categoryId: category.id,
+          recurrenceScope: "all",
+          occurrenceNumber: 2,
+        })
+      ).rejects.toThrow("Categoria não encontrada.");
+
       await updateTransaction(db, recurring.id, {
         name: "Streaming HD",
         recurrenceScope: "this",

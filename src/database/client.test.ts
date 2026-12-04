@@ -277,6 +277,18 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
+  it("preserva arquivos auxiliares órfãos de uma troca interrompida", async () => {
+    seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20-wal`, "dados no WAL");
+    await expect(openDatabase()).rejects.toThrow("backup de migração");
+    expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
+    expect(
+      await new File(
+        TEST_DB_DIR_URI,
+        `${DATABASE_NAME}.plain-bak-20-wal`
+      ).text()
+    ).toBe("dados no WAL");
+  });
+
   it("não coloca em quarentena um banco ilegível que tem backup recuperável", async () => {
     seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
     seedDiskDatabase(DATABASE_NAME, "dados cifrados");

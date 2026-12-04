@@ -113,13 +113,22 @@ function copyDatabaseFiles(
   }
 }
 
-function findPlaintextBackup(dirUri: string): string | null {
+function findBackupArtifacts(dirUri: string): {
+  backup: string | null;
+  hasArtifacts: boolean;
+} {
   const directory = new Directory(dirUri);
-  if (!directory.exists) return null;
-  return newestPlaintextBackup(
-    DATABASE_NAME,
-    directory.list().map((entry) => entry.name)
-  );
+  if (!directory.exists) return { backup: null, hasArtifacts: false };
+  const names = directory.list().map((entry) => entry.name);
+  const prefix = `${DATABASE_NAME}.plain-bak-`;
+  return {
+    backup: newestPlaintextBackup(DATABASE_NAME, names),
+    hasArtifacts: names.some(
+      (name) =>
+        name.startsWith(prefix) &&
+        /^\d+(?:-wal|-shm|-journal)?$/.test(name.slice(prefix.length))
+    ),
+  };
 }
 
 function quarantineUnreadableDatabase(dirUri: string): void {
@@ -317,8 +326,9 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     const dbFileExists =
       paths !== null && new File(paths.dirUri, DATABASE_NAME).exists;
 
-    const backup = paths !== null ? findPlaintextBackup(paths.dirUri) : null;
-    if (backup !== null && (validStoredKey === null || !dbFileExists)) {
+    const hasBackupArtifacts =
+      paths !== null && findBackupArtifacts(paths.dirUri).hasArtifacts;
+    if (hasBackupArtifacts && (validStoredKey === null || !dbFileExists)) {
       throw new Error("Há um backup de migração aguardando recuperação.");
     }
 
@@ -330,7 +340,7 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
         if (paths === null || !dbFileExists) {
           throw error;
         }
-        if (backup !== null) throw error;
+        if (hasBackupArtifacts) throw error;
         quarantineUnreadableDatabase(paths.dirUri);
         await setStored(DB_ENCRYPTION_STATE_KEY, "done");
         db = await openEncryptedConnection(activeKeyHex);

@@ -26,7 +26,10 @@ class MockDirectory {
   }
 
   get exists(): boolean {
-    return mockCreatedDirectories.has(this.uri);
+    return (
+      mockCreatedDirectories.has(this.uri) ||
+      [...mockFileContents.keys()].some((uri) => uri.startsWith(`${this.uri}/`))
+    );
   }
 
   create = jest.fn((): void => {

@@ -259,6 +259,42 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
+  it("preserva backups quando falta o banco principal ou sua chave", async () => {
+    seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
+    seedDiskDatabase(`${DATABASE_NAME}.plain-bak-10`, "dados antigos");
+    await expect(openDatabase()).rejects.toThrow("backup de migração");
+    expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
+    expect(
+      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).text()
+    ).toBe("dados anteriores");
+    seedDiskDatabase(DATABASE_NAME, "banco existente");
+    await expect(openDatabase()).rejects.toThrow("backup de migração");
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "banco existente"
+    );
+    expect(consumeUnreadableDatabaseNotice()).toBe(false);
+  });
+
+  it("não coloca em quarentena um banco ilegível que tem backup recuperável", async () => {
+    seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
+    seedDiskDatabase(DATABASE_NAME, "dados cifrados");
+    await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, VALID_TEST_KEY);
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(
+        createMockDb({
+          getFirstAsync: jest
+            .fn()
+            .mockRejectedValueOnce(new Error("abertura falhou")),
+        })
+      );
+    await expect(openDatabase()).rejects.toThrow("abertura falhou");
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "dados cifrados"
+    );
+    expect(consumeUnreadableDatabaseNotice()).toBe(false);
+  });
+
   it("handles plaintext migration when PRAGMA user_version returns null", async () => {
     seedDiskDatabase(DATABASE_NAME, "plaintext-v0");
     jest

@@ -1,9 +1,10 @@
 import * as Crypto from "expo-crypto";
-import { File } from "expo-file-system";
+import { Directory, File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import * as SQLite from "expo-sqlite";
 import { getStored, setStored } from "../shared/storage";
 import { runMigrations } from "./migrations";
+import { newestPlaintextBackup } from "./migrationRecovery";
 import { seedDatabase } from "./seed";
 
 export const DATABASE_NAME = "emdia.db";
@@ -94,6 +95,15 @@ function moveDatabaseFiles(
       });
     }
   }
+}
+
+function findPlaintextBackup(dirUri: string): string | null {
+  const directory = new Directory(dirUri);
+  if (!directory.exists) return null;
+  return newestPlaintextBackup(
+    DATABASE_NAME,
+    directory.list().map((entry) => entry.name)
+  );
 }
 
 function quarantineUnreadableDatabase(dirUri: string): void {
@@ -282,6 +292,11 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     const dbFileExists =
       paths !== null && new File(paths.dirUri, DATABASE_NAME).exists;
 
+    const backup = paths !== null ? findPlaintextBackup(paths.dirUri) : null;
+    if (backup !== null && (validStoredKey === null || !dbFileExists)) {
+      throw new Error("Há um backup de migração aguardando recuperação.");
+    }
+
     if (validStoredKey !== null) {
       activeKeyHex = validStoredKey;
       try {
@@ -290,6 +305,7 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
         if (paths === null || !dbFileExists) {
           throw error;
         }
+        if (backup !== null) throw error;
         quarantineUnreadableDatabase(paths.dirUri);
         await setStored(DB_ENCRYPTION_STATE_KEY, "done");
         db = await openEncryptedConnection(activeKeyHex);

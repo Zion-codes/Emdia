@@ -11,6 +11,8 @@ export const DATABASE_NAME = "emdia.db";
 export const DB_KEY_STORAGE_KEY = "emdia_sqlite_key_v1";
 export const DB_ENCRYPTION_STATE_KEY = "emdia_sqlite_encrypted_v1";
 
+const DB_RECOVERY_MARKER = "emdia_sqlite_recovery_v1";
+
 const HEX_KEY_REGEX = /^[0-9a-f]{64}$/i;
 const SQLITE_SIDECAR_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
 
@@ -223,7 +225,8 @@ async function createFreshEncryptedDatabase(
 }
 
 async function migrateOrQuarantineExistingDatabase(
-  paths: DatabasePaths
+  paths: DatabasePaths,
+  protectUnreadable = false
 ): Promise<{ db: SQLite.SQLiteDatabase; keyHex: string }> {
   let plainDb: SQLite.SQLiteDatabase | null =
     await SQLite.openDatabaseAsync(DATABASE_NAME);
@@ -240,6 +243,9 @@ async function migrateOrQuarantineExistingDatabase(
 
   if (!isReadablePlaintext) {
     await ignoreFailure(plainDb.closeAsync());
+    if (protectUnreadable) {
+      throw new Error("O backup de migração não pôde ser aberto.");
+    }
     quarantineUnreadableDatabase(paths.dirUri);
     return createFreshEncryptedDatabase(paths);
   }
@@ -311,6 +317,73 @@ async function migrateOrQuarantineExistingDatabase(
   }
 }
 
+/**
+ * Retoma a restauração quando o banco principal e seus auxiliares estão
+ * ausentes. O marcador fica no SecureStore até a migração terminar, para
+ * que uma interrupção durante qualquer cópia seja repetida na próxima abertura.
+ */
+async function recoverMissingDatabase(
+  paths: DatabasePaths,
+  backup: string | null,
+  storedKey: string | null
+): Promise<{ db: SQLite.SQLiteDatabase; keyHex: string } | null> {
+  let marker = await SecureStore.getItemAsync(
+    DB_RECOVERY_MARKER,
+    SECURE_STORE_OPTIONS
+  );
+  if (marker === null) {
+    const hasActiveFile = SQLITE_SIDECAR_SUFFIXES.some(
+      (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
+    );
+    const hasTemporaryFile = SQLITE_SIDECAR_SUFFIXES.some(
+      (suffix) =>
+        new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
+    );
+    if (backup === null || hasActiveFile || hasTemporaryFile) return null;
+    if (storedKey !== null) {
+      const timestamp = backup.slice(`${DATABASE_NAME}.plain-bak-`.length);
+      const previousKeyName = `emdia_sqlite_previous_key_${timestamp}`;
+      const previousKey = await SecureStore.getItemAsync(
+        previousKeyName,
+        SECURE_STORE_OPTIONS
+      );
+      if (previousKey !== null && previousKey !== storedKey) {
+        throw new Error("Já existe uma chave de recuperação diferente.");
+      }
+      if (previousKey === null) {
+        await SecureStore.setItemAsync(
+          previousKeyName,
+          storedKey,
+          SECURE_STORE_OPTIONS
+        );
+      }
+    }
+    marker = backup;
+    await SecureStore.setItemAsync(
+      DB_RECOVERY_MARKER,
+      marker,
+      SECURE_STORE_OPTIONS
+    );
+  }
+
+  if (
+    newestPlaintextBackup(DATABASE_NAME, [marker]) !== marker ||
+    !new File(paths.dirUri, marker).exists
+  ) {
+    throw new Error("Backup de recuperação indisponível.");
+  }
+  deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
+  copyDatabaseFiles(paths.dirUri, marker, DATABASE_NAME, true);
+  const recovered = await migrateOrQuarantineExistingDatabase(paths, true);
+  try {
+    await SecureStore.deleteItemAsync(DB_RECOVERY_MARKER, SECURE_STORE_OPTIONS);
+  } catch (error) {
+    await ignoreFailure(recovered.db.closeAsync());
+    throw error;
+  }
+  return recovered;
+}
+
 async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
   let db: SQLite.SQLiteDatabase | null = null;
   let activeKeyHex = "";
@@ -326,13 +399,31 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     const dbFileExists =
       paths !== null && new File(paths.dirUri, DATABASE_NAME).exists;
 
-    const hasBackupArtifacts =
-      paths !== null && findBackupArtifacts(paths.dirUri).hasArtifacts;
-    if (hasBackupArtifacts && (validStoredKey === null || !dbFileExists)) {
+    const artifacts = paths !== null ? findBackupArtifacts(paths.dirUri) : null;
+    const recovered =
+      paths !== null
+        ? await recoverMissingDatabase(
+            paths,
+            artifacts?.backup ?? null,
+            validStoredKey
+          )
+        : null;
+    const hasBackupArtifacts = artifacts?.hasArtifacts ?? false;
+    const hasTemporaryFiles =
+      paths !== null &&
+      SQLITE_SIDECAR_SUFFIXES.some(
+        (suffix) =>
+          new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
+      );
+    if (recovered !== null) {
+      db = recovered.db;
+      activeKeyHex = recovered.keyHex;
+    } else if (
+      (hasBackupArtifacts || hasTemporaryFiles) &&
+      (validStoredKey === null || !dbFileExists)
+    ) {
       throw new Error("Há um backup de migração aguardando recuperação.");
-    }
-
-    if (validStoredKey !== null) {
+    } else if (validStoredKey !== null) {
       activeKeyHex = validStoredKey;
       try {
         db = await openEncryptedConnection(activeKeyHex);
@@ -340,7 +431,7 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
         if (paths === null || !dbFileExists) {
           throw error;
         }
-        if (hasBackupArtifacts) throw error;
+        if (hasBackupArtifacts || hasTemporaryFiles) throw error;
         quarantineUnreadableDatabase(paths.dirUri);
         await setStored(DB_ENCRYPTION_STATE_KEY, "done");
         db = await openEncryptedConnection(activeKeyHex);

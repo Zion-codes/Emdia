@@ -141,6 +141,36 @@ describe("database backup", () => {
     expect(validated).toEqual(payload);
   });
 
+  it("accepts installment count boundaries and rejects invalid backups before restoration", async () => {
+    await seedFullSample(db);
+    const original = await exportDatabaseBackup(db);
+    const withCount = (count: unknown): string =>
+      JSON.stringify({
+        ...original,
+        data: {
+          ...original.data,
+          transactions: original.data.transactions.map((row, index) =>
+            index === 0 ? { ...row, installments_count: count } : row
+          ),
+        },
+      });
+
+    for (const count of [1, 360]) {
+      const parsed = parseAndValidateBackup(withCount(count));
+      expect(parsed.data.transactions[0].installments_count).toBe(count);
+    }
+
+    const restoreSpy = jest.spyOn(db, "withExclusiveTransactionAsync");
+    for (const count of [361, 0, -1, 1.5, null, "2"]) {
+      expect(() => parseAndValidateBackup(withCount(count))).toThrow(
+        /transactions\[0\]\.installments_count/
+      );
+    }
+    expect(restoreSpy).not.toHaveBeenCalled();
+    expect((await exportDatabaseBackup(db)).data).toEqual(original.data);
+    restoreSpy.mockRestore();
+  });
+
   it("rejects malformed headers, invalid row types, broken FKs and invalid self owners", async () => {
     await seedFullSample(db);
     const base = await exportDatabaseBackup(db);

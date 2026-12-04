@@ -11,6 +11,7 @@ import {
   type EnsureRecurringInstallmentsResult,
 } from "./recurrence";
 import { DEFAULT_SELF_OWNER_NAME, LEGACY_SELF_OWNER_NAME } from "./seed";
+import { MAX_INSTALLMENTS_COUNT } from "./transactionLimits";
 import { generateUuid, nowIsoUtc } from "./utils";
 
 export const BACKUP_APP = "emdia" as const;
@@ -623,7 +624,8 @@ function validateTransactionRow(
     installments_count: assertInteger(
       row.installments_count,
       `${prefix}.installments_count`,
-      1
+      1,
+      MAX_INSTALLMENTS_COUNT
     ),
     recurrence: assertBinaryFlag(row.recurrence, `${prefix}.recurrence`),
     active: assertBinaryFlag(row.active, `${prefix}.active`),

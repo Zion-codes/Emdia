@@ -1,0 +1,1 @@
+export const MAX_INSTALLMENTS_COUNT = 360;

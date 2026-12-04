@@ -17,6 +17,7 @@ import {
   effectiveOccurrenceSql,
 } from "../effectiveOccurrence";
 import { distributeCents, fromCents, toPositiveCents } from "../money";
+import { MAX_INSTALLMENTS_COUNT } from "../transactionLimits";
 import { generateUuid, nowIsoUtc } from "../utils";
 import type { Installment, InstallmentStatus } from "./installments";
 import { makeUndoReceipt, type UndoReceipt, type UndoSnapshot } from "./undo";
@@ -26,8 +27,6 @@ export type AmountMode = "total" | "per_installment";
 export type RemainderDistribution = "last" | "first";
 export type TransactionSortBy = "overdue_first" | "due_date" | "name";
 export type TransactionSortOrder = "asc" | "desc";
-
-const MAX_INSTALLMENTS_COUNT = 360;
 
 export interface Transaction {
   id: string;

@@ -5,6 +5,7 @@ import {
   type AppStateStatus,
   View,
 } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   type JSX,
@@ -57,6 +58,7 @@ export function SnackbarProvider({
   const appState = useRef<AppStateStatus>(AppState.currentState);
   const insets = useSafeAreaInsets();
   const { isLocked, isObscured } = useAppLock();
+  const queryClient = useQueryClient();
   const active = queue[0];
 
   const clear = useCallback(() => {
@@ -69,7 +71,9 @@ export function SnackbarProvider({
     clearCurrentQueue = clear;
     return () => {
       clearCurrentQueue = null;
-      clear();
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      remainingRef.current = LIFETIME_MS;
     };
   }, [clear]);
 
@@ -103,6 +107,15 @@ export function SnackbarProvider({
       );
       try {
         await item.undo.run();
+        await Promise.all(
+          [
+            "transactions",
+            "monthly-summary",
+            "invoices",
+            "invoice-summary",
+            "categories",
+          ].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))
+        );
         setQueue((current) => [
           ...current.filter((entry) => entry.id !== item.id),
           {
@@ -130,7 +143,7 @@ export function SnackbarProvider({
         resume();
       }
     },
-    [pause, resume]
+    [pause, queryClient, resume]
   );
 
   useEffect(() => {

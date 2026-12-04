@@ -27,6 +27,9 @@ jest.mock("../../../state/privacy", () => ({
   useMoney: jest.fn(),
   usePrivacy: jest.fn(),
 }));
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+}));
 
 const mockPayInvoice = jest.mocked(payInvoice);
 const mockUseDatabase = jest.mocked(useDatabase);

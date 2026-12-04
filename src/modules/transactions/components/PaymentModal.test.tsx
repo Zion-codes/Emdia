@@ -7,7 +7,7 @@ import {
 import * as SQLite from "expo-sqlite";
 import {
   registerInstallmentPayment,
-  revertInstallmentPayment,
+  revertInstallmentPaymentWithUndo,
   settleInstallment,
   type TransactionListItem,
 } from "../../../database";
@@ -22,7 +22,7 @@ jest.mock("../../../database", () => {
     ...actual,
     registerInstallmentPayment: jest.fn(),
     settleInstallment: jest.fn(),
-    revertInstallmentPayment: jest.fn(),
+    revertInstallmentPaymentWithUndo: jest.fn(),
   };
 });
 jest.mock("../../../state/database", () => ({
@@ -32,10 +32,13 @@ jest.mock("../../../state/privacy", () => ({
   useMoney: jest.fn(),
   usePrivacy: jest.fn(),
 }));
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+}));
 
 const mockRegisterPayment = jest.mocked(registerInstallmentPayment);
 const mockSettleInstallment = jest.mocked(settleInstallment);
-const mockRevertPayment = jest.mocked(revertInstallmentPayment);
+const mockRevertPayment = jest.mocked(revertInstallmentPaymentWithUndo);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
 const mockUsePrivacy = jest.mocked(usePrivacy);
@@ -298,25 +301,25 @@ describe("PaymentModal", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
-});
-
-it("starts partial payments empty and opens direct settlement at confirmation", async () => {
-  mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });
-  mockUseMoney.mockReturnValue((value) => String(value));
-  mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
-  const onClose = jest.fn();
-  const props = {
-    visible: true,
-    item: createItem(),
-    onClose,
-    onSuccess: jest.fn(),
-  };
-  const view = await render(<PaymentModal {...props} mode="partial" />);
-  expect(screen.getByTestId("payment-amount-input").props.value).toBe("");
-  expect(screen.queryByTestId("payment-settle-button")).toBeNull();
-  await view.rerender(<PaymentModal {...props} mode="settle" />);
-  expect(screen.queryByTestId("payment-amount-input")).toBeNull();
-  expect(screen.getByTestId("payment-confirm-settle-button")).toBeTruthy();
-  await fireEvent.press(screen.getByTestId("payment-cancel-settle-button"));
-  expect(onClose).toHaveBeenCalled();
+  it("starts partial payments empty and opens direct settlement at confirmation", async () => {
+    mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });
+    mockUseMoney.mockReturnValue((value) => String(value));
+    mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
+    const onClose = jest.fn();
+    const props = {
+      visible: true,
+      item: createItem(),
+      onClose,
+      onSuccess: jest.fn(),
+    };
+    const view = await render(<PaymentModal {...props} mode="partial" />);
+    expect(view.getByTestId("payment-modal")).toBeTruthy();
+    expect(screen.getByTestId("payment-amount-input").props.value).toBe("");
+    expect(screen.queryByTestId("payment-settle-button")).toBeNull();
+    await view.rerender(<PaymentModal {...props} mode="settle" />);
+    expect(screen.queryByTestId("payment-amount-input")).toBeNull();
+    expect(screen.getByTestId("payment-confirm-settle-button")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("payment-cancel-settle-button"));
+    expect(onClose).toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,4 @@
-import { type JSX, useState } from "react";
+import { type JSX, useRef, useState } from "react";
 import { ScrollView, TouchableOpacity, View } from "react-native";
 import {
   type Invoice,
@@ -18,6 +18,7 @@ import {
 } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
+import { useSnackbar } from "../../../state/snackbar";
 import {
   controlHeight,
   opacity,
@@ -51,10 +52,18 @@ export function InvoicePaymentModal({
   onSuccess,
   onConflict,
 }: InvoicePaymentModalProps): JSX.Element {
+  const pendingSuccess = useRef(false);
+  const { showSuccess } = useSnackbar();
   return (
     <ModalSheet
       visible={visible}
       onClose={onClose}
+      onDismiss={() => {
+        if (pendingSuccess.current) {
+          showSuccess({ message: "Fatura paga" });
+          pendingSuccess.current = false;
+        }
+      }}
       title="Pagar fatura"
       testID="invoice-payment-modal"
     >
@@ -65,6 +74,9 @@ export function InvoicePaymentModal({
           pendingAmount={pendingAmount}
           onClose={onClose}
           onSuccess={onSuccess}
+          onCommitted={() => {
+            pendingSuccess.current = true;
+          }}
           onConflict={onConflict}
         />
       ) : null}
@@ -78,6 +90,7 @@ type InvoicePaymentContentProps = {
   pendingAmount: number;
   onClose: () => void;
   onSuccess: () => void;
+  onCommitted: () => void;
   onConflict?: () => void;
 };
 
@@ -87,6 +100,7 @@ function InvoicePaymentContent({
   pendingAmount,
   onClose,
   onSuccess,
+  onCommitted,
   onConflict,
 }: InvoicePaymentContentProps): JSX.Element {
   const styles = useThemedStyles(themedStyles);
@@ -147,6 +161,7 @@ function InvoicePaymentContent({
           mode === "full" ? displayedPendingAmount : undefined,
         paidAt: toLocalDateKey(paidAt),
       });
+      onCommitted();
       onSuccess();
       onClose();
     } catch (error) {

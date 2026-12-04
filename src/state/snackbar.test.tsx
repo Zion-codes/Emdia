@@ -6,6 +6,12 @@ import { SnackbarProvider, useSnackbar } from "./snackbar";
 jest.mock("./appLock", () => ({
   useAppLock: () => ({ isLocked: false, isObscured: false }),
 }));
+jest.mock("@tanstack/react-query", () => ({
+  ...jest.requireActual("@tanstack/react-query"),
+  useQueryClient: () => ({
+    invalidateQueries: jest.fn().mockResolvedValue(undefined),
+  }),
+}));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));

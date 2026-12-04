@@ -12,6 +12,11 @@ export interface UndoSnapshot {
 export interface UndoReceipt {
   readonly kind: "deletion" | "payment-reversal";
   readonly id: string;
+}
+
+interface UndoPayload {
+  readonly kind: UndoReceipt["kind"];
+  readonly id: string;
   readonly timestamp: string;
   readonly transaction: UndoSnapshot;
   readonly installments: readonly UndoSnapshot[];
@@ -19,10 +24,14 @@ export interface UndoReceipt {
   consumed: boolean;
 }
 
+const payloads = new WeakMap<UndoReceipt, UndoPayload>();
+
 export function makeUndoReceipt(
-  input: Omit<UndoReceipt, "consumed">
+  input: Omit<UndoPayload, "consumed">
 ): UndoReceipt {
-  return { ...input, consumed: false };
+  const receipt = Object.freeze({ kind: input.kind, id: input.id });
+  payloads.set(receipt, { ...input, consumed: false });
+  return receipt;
 }
 
 function conflict(): never {
@@ -50,27 +59,32 @@ function sameState(current: SqlRow | null, expected: SqlRow): boolean {
   );
 }
 
-function assertUnused(receipt: UndoReceipt, kind: UndoReceipt["kind"]): void {
-  if (receipt.kind !== kind || receipt.consumed) conflict();
+function getPayload(
+  receipt: UndoReceipt,
+  kind: UndoReceipt["kind"]
+): UndoPayload {
+  const payload = payloads.get(receipt);
+  if (!payload || payload.kind !== kind || payload.consumed) conflict();
+  return payload;
 }
 
 export async function undoDeletion(
   db: SQLite.SQLiteDatabase,
   receipt: UndoReceipt
 ): Promise<void> {
-  assertUnused(receipt, "deletion");
+  const payload = getPayload(receipt, "deletion");
   await db.withExclusiveTransactionAsync(async (txn) => {
     const currentTransaction = await selectById(
       txn,
       "transactions",
-      receipt.transaction.before
+      payload.transaction.before
     );
     const transactionWasDeleted =
-      receipt.transaction.before.deleted_at === null &&
-      receipt.transaction.after.deleted_at === receipt.timestamp;
-    if (!sameState(currentTransaction, receipt.transaction.after)) conflict();
+      payload.transaction.before.deleted_at === null &&
+      payload.transaction.after.deleted_at === payload.timestamp;
+    if (!sameState(currentTransaction, payload.transaction.after)) conflict();
     const currentInstallments: SqlRow[] = [];
-    for (const snapshot of receipt.installments) {
+    for (const snapshot of payload.installments) {
       const current = await selectById(txn, "installments", snapshot.before);
       if (!sameState(current, snapshot.after)) conflict();
       currentInstallments.push(current!);
@@ -88,44 +102,44 @@ export async function undoDeletion(
     if (transactionWasDeleted) {
       const result = await txn.runAsync(
         `UPDATE transactions SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at = ? AND updated_at = ?`,
-        receipt.transaction.before.updated_at as string,
-        receipt.transaction.before.id as string,
-        receipt.timestamp,
-        receipt.timestamp
+        payload.transaction.before.updated_at as string,
+        payload.transaction.before.id as string,
+        payload.timestamp,
+        payload.timestamp
       );
       if (result.changes !== 1) conflict();
     }
-    for (const { before } of receipt.installments) {
+    for (const { before } of payload.installments) {
       const result = await txn.runAsync(
         `UPDATE installments SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at = ? AND updated_at = ?`,
         before.updated_at as string,
         before.id as string,
-        receipt.timestamp,
-        receipt.timestamp
+        payload.timestamp,
+        payload.timestamp
       );
       if (result.changes !== 1) conflict();
     }
   });
-  receipt.consumed = true;
+  payload.consumed = true;
 }
 
 export async function undoPaymentReversal(
   db: SQLite.SQLiteDatabase,
   receipt: UndoReceipt
 ): Promise<void> {
-  assertUnused(receipt, "payment-reversal");
+  const payload = getPayload(receipt, "payment-reversal");
   await db.withExclusiveTransactionAsync(async (txn) => {
     const transaction = await selectById(
       txn,
       "transactions",
-      receipt.transaction.before
+      payload.transaction.before
     );
     if (
-      !sameState(transaction, receipt.transaction.after) ||
+      !sameState(transaction, payload.transaction.after) ||
       transaction?.deleted_at !== null
     )
       conflict();
-    const installmentSnapshot = receipt.installments[0];
+    const installmentSnapshot = payload.installments[0];
     const installmentBefore = installmentSnapshot.before;
     const installment = await selectById(
       txn,
@@ -141,7 +155,7 @@ export async function undoPaymentReversal(
       `SELECT COALESCE(SUM(amount), 0) AS total FROM installment_payments WHERE installment_id = ? AND deleted_at IS NULL`,
       installmentBefore.id as string
     );
-    const restoreTotal = receipt.payments.reduce(
+    const restoreTotal = payload.payments.reduce(
       (sum, payment) => sum + (payment.before.amount as number),
       0
     );
@@ -150,25 +164,25 @@ export async function undoPaymentReversal(
       (installmentBefore.amount as number)
     )
       conflict();
-    for (const { before, after } of receipt.payments) {
+    for (const { before, after } of payload.payments) {
       const current = await selectById(txn, "installment_payments", before);
       if (!sameState(current, after)) conflict();
     }
-    for (const { before } of receipt.payments) {
+    for (const { before } of payload.payments) {
       const result = await txn.runAsync(
         `UPDATE installment_payments SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at = ? AND updated_at = ?`,
         before.updated_at as string,
         before.id as string,
-        receipt.timestamp,
-        receipt.timestamp
+        payload.timestamp,
+        payload.timestamp
       );
       if (result.changes !== 1) conflict();
     }
     await syncInstallmentPaymentCacheInTxn(
       txn,
       installmentBefore.id as string,
-      receipt.timestamp
+      payload.timestamp
     );
   });
-  receipt.consumed = true;
+  payload.consumed = true;
 }

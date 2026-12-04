@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import {
   settlePurchaseBalance,
@@ -12,6 +12,7 @@ import { createThemedStyles, useThemedStyles } from "../../../shared/theme";
 import { formatMonthYear } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
+import { useSnackbar } from "../../../state/snackbar";
 import {
   controlHeight,
   radii,
@@ -54,6 +55,8 @@ export function PurchasePaymentActions({
   const [target, setTarget] = useState<Settlement | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const pendingSuccess = useRef<string | null>(null);
+  const { showSuccess } = useSnackbar();
   const verb = type === "INCOME" ? "Receber" : "Pagar";
   const purchaseTitle = groupId ? verb + " toda esta parte" : verb + " tudo";
   const confirm = async (selection: Settlement) => {
@@ -69,6 +72,10 @@ export function PurchasePaymentActions({
       } else {
         await settlePurchaseBalance(db, transactionId, selection.amount);
       }
+      pendingSuccess.current =
+        selection.scope === "group"
+          ? "Pagamentos do grupo registrados"
+          : "Saldo da compra quitado";
       onSuccess();
     } catch (cause) {
       setError(
@@ -121,6 +128,12 @@ export function PurchasePaymentActions({
         visible={target !== null}
         title="Confirmar operação"
         onClose={() => setTarget(null)}
+        onDismiss={() => {
+          if (pendingSuccess.current) {
+            showSuccess({ message: pendingSuccess.current });
+            pendingSuccess.current = null;
+          }
+        }}
       >
         {target && (
           <>

@@ -9,7 +9,7 @@ import * as sheets from "../../../shared/components/ModalSheet";
 import * as SQLite from "expo-sqlite";
 import {
   advanceRecurringInstallment,
-  deleteTransaction,
+  deleteTransactionWithUndo,
   getTransactionDeletionSummary,
   type InstallmentPayment,
   listInstallmentPayments,
@@ -21,6 +21,10 @@ import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import { TransactionActionsModal } from "./TransactionActionsModal";
 
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+}));
+
 jest.mock("../../../database", () => {
   const actual =
     jest.requireActual<typeof import("../../../database")>("../../../database");
@@ -30,7 +34,7 @@ jest.mock("../../../database", () => {
     listInstallmentPayments: jest.fn(),
     reactivateRecurrence: jest.fn(),
     stopRecurrence: jest.fn(),
-    deleteTransaction: jest.fn(),
+    deleteTransactionWithUndo: jest.fn(),
     getTransactionDeletionSummary: jest.fn(),
   };
 });
@@ -45,7 +49,7 @@ const mockAdvance = jest.mocked(advanceRecurringInstallment);
 const mockListPayments = jest.mocked(listInstallmentPayments);
 const mockReactivateRecurrence = jest.mocked(reactivateRecurrence);
 const mockStopRecurrence = jest.mocked(stopRecurrence);
-const mockDeleteTransaction = jest.mocked(deleteTransaction);
+const mockDeleteTransaction = jest.mocked(deleteTransactionWithUndo);
 const mockGetDeletionSummary = jest.mocked(getTransactionDeletionSummary);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
@@ -340,7 +344,7 @@ describe("TransactionActionsModal", () => {
 
     mockDeleteTransaction
       .mockRejectedValueOnce(new Error("Erro ao excluir"))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce({} as never);
 
     await render(
       <TransactionActionsModal

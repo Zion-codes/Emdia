@@ -9,4 +9,4 @@ export * from "./purchasePayments";
 export * from "./recurringExpenses";
 export * from "./summary";
 export * from "./transactions";
-export * from "./undo";
+export { undoDeletion, undoPaymentReversal, type UndoReceipt } from "./undo";

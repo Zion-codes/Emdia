@@ -1,11 +1,12 @@
-import { type JSX, useState } from "react";
+import { type JSX, useRef, useState } from "react";
 import { ScrollView, TouchableOpacity, View } from "react-native";
 import {
   registerInstallmentPayment,
-  revertInstallmentPayment,
+  revertInstallmentPaymentWithUndo,
   settleInstallment,
   toLocalDateKey,
   type TransactionListItem,
+  undoPaymentReversal,
 } from "../../../database";
 import { DateField } from "../../../shared/components/DateField";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
@@ -19,6 +20,7 @@ import {
 } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
+import { useSnackbar, type SnackbarUndo } from "../../../state/snackbar";
 import {
   controlHeight,
   opacity,
@@ -50,6 +52,11 @@ export function PaymentModal({
   onClose,
   onSuccess,
 }: PaymentModalProps): JSX.Element {
+  const pendingSuccess = useRef<{
+    message: string;
+    undo?: SnackbarUndo;
+  } | null>(null);
+  const { showSuccess } = useSnackbar();
   const isIncome = item?.type === "INCOME";
   const title =
     mode === "revert"
@@ -62,6 +69,12 @@ export function PaymentModal({
     <ModalSheet
       visible={visible}
       onClose={onClose}
+      onDismiss={() => {
+        if (pendingSuccess.current) {
+          showSuccess(pendingSuccess.current);
+          pendingSuccess.current = null;
+        }
+      }}
       title={title}
       testID="payment-modal"
     >
@@ -71,6 +84,9 @@ export function PaymentModal({
           mode={mode}
           onClose={onClose}
           onSuccess={onSuccess}
+          onCommitted={(message, undo) => {
+            pendingSuccess.current = { message, undo };
+          }}
         />
       ) : null}
     </ModalSheet>
@@ -82,6 +98,7 @@ type PaymentModalContentProps = {
   mode: PaymentModalMode;
   onClose: () => void;
   onSuccess: () => void;
+  onCommitted: (message: string, undo?: SnackbarUndo) => void;
 };
 
 function PaymentModalContent({
@@ -89,6 +106,7 @@ function PaymentModalContent({
   mode,
   onClose,
   onSuccess,
+  onCommitted,
 }: PaymentModalContentProps): JSX.Element {
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
@@ -137,6 +155,7 @@ function PaymentModalContent({
         amount: parsedAmount,
         paidAt: toLocalDateKey(paidAt),
       });
+      onCommitted(isIncome ? "Recebimento registrado" : "Pagamento registrado");
       onSuccess();
       onClose();
     } catch (error) {
@@ -157,6 +176,7 @@ function PaymentModalContent({
         confirmed: true,
         paidAt: toLocalDateKey(paidAt),
       });
+      onCommitted(isIncome ? "Recebimento registrado" : "Pagamento registrado");
       onSuccess();
       onClose();
     } catch (error) {
@@ -173,8 +193,16 @@ function PaymentModalContent({
     setIsSubmitting(true);
 
     try {
-      await revertInstallmentPayment(db, item.installmentId, {
-        confirmed: true,
+      const { receipt } = await revertInstallmentPaymentWithUndo(
+        db,
+        item.installmentId,
+        {
+          confirmed: true,
+        }
+      );
+      onCommitted(isIncome ? "Recebimento estornado" : "Pagamento estornado", {
+        kind: "payment-reversal",
+        run: () => undoPaymentReversal(db, receipt),
       });
       onSuccess();
       onClose();

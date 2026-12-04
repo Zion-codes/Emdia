@@ -46,6 +46,7 @@ import {
 import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
+import { useSnackbar } from "../../../state/snackbar";
 import {
   controlHeight,
   opacity,
@@ -101,11 +102,19 @@ export function TransactionFormModal({
   invoices,
 }: TransactionFormModalProps): JSX.Element {
   const requestCloseRef = useRef(onClose);
+  const pendingSuccess = useRef<string | null>(null);
+  const { showSuccess } = useSnackbar();
   return (
     <ModalSheet
       visible={visible}
       onClose={onClose}
       requestClose={() => requestCloseRef.current()}
+      onDismiss={() => {
+        if (pendingSuccess.current) {
+          showSuccess({ message: pendingSuccess.current });
+          pendingSuccess.current = null;
+        }
+      }}
       title={editingItem ? "Editar lançamento" : undefined}
       testID="transaction-form-modal"
     >
@@ -113,6 +122,9 @@ export function TransactionFormModal({
         <TransactionFormContent
           onClose={onClose}
           onSuccess={onSuccess}
+          onCommitted={(message) => {
+            pendingSuccess.current = message;
+          }}
           editingItem={editingItem}
           categories={categories}
           owners={owners}
@@ -129,6 +141,7 @@ export function TransactionFormModal({
 function TransactionFormContent({
   onClose,
   onSuccess,
+  onCommitted,
   editingItem,
   categories,
   owners,
@@ -136,6 +149,7 @@ function TransactionFormContent({
   registerRequestClose,
 }: Omit<TransactionFormModalProps, "visible"> & {
   registerRequestClose: (handler: () => void) => void;
+  onCommitted: (message: string) => void;
 }): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
@@ -667,6 +681,7 @@ function TransactionFormContent({
         });
       }
 
+      onCommitted(isEditing ? "Lançamento atualizado" : "Lançamento criado");
       onSuccess();
       onClose();
     } catch (error) {

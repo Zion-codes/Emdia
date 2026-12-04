@@ -53,9 +53,9 @@ Todas as credenciais de assinatura devem ser gerenciadas remotamente pelo EAS. *
 
 ## 4. Geração dos Builds de Produção
 
-Abra os PRs de tarefa para `develop`. Para uma release, abra um PR da `develop` do próprio repositório para `main`. O merge desse PR dispara o workflow `Expo production build` no GitHub Actions. Ele executa primeiro o job `verify` (`typecheck`, `lint`, `format:check` e testes com cobertura) no commit integrado e, somente se todas as verificações passarem, inicia e aguarda o build Android no perfil `production`. A submissão às lojas é uma etapa posterior.
+Abra os PRs de tarefa para `develop`. Para uma release, abra um PR da `develop` do próprio repositório para `main`. O repositório não tem workflows de CI: depois do merge, rode as verificações abaixo e dispare o build manualmente com `npx eas-cli build --platform android --profile production`. A submissão às lojas é uma etapa posterior.
 
-O projeto configurado em `app.json` é `@ze_fernando/emdia`. Cadastre um token Expo com acesso de build ao projeto como segredo de Actions chamado `EXPO_TOKEN` no repositório `Zion-codes/Emdia`. O modo não interativo exige que a keystore de upload do Android já esteja configurada no EAS.
+O projeto configurado em `app.json` é `@ze_fernando/emdia`. O build exige que a keystore de upload do Android já esteja configurada no EAS.
 
 Antes de disparar os builds, valide a qualidade local:
 

@@ -1,4 +1,4 @@
-import { type JSX, useState } from "react";
+import { type JSX, type ReactNode, useState } from "react";
 import {
   ActivityIndicator,
   Switch,
@@ -57,7 +57,11 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function SettingsScreen(): JSX.Element {
+export function SettingsScreen({
+  desktopAction,
+}: {
+  desktopAction?: ReactNode;
+}): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const { profile, updateProfile } = useProfile();
@@ -215,7 +219,12 @@ export function SettingsScreen(): JSX.Element {
   return (
     <ScreenContainer scrollable testID="settings-screen">
       <View style={styles.container}>
-        <Text style={styles.headerTitle}>Configurações</Text>
+        <View style={styles.headerRow}>
+          <Text accessibilityRole="header" style={styles.headerTitle}>
+            Configurações
+          </Text>
+          {desktopAction}
+        </View>
 
         <View style={styles.card}>
           <View style={styles.profileRow}>
@@ -842,6 +851,13 @@ const themedStyles = createThemedStyles((colors) => ({
   headerTitle: {
     ...typography.headline,
     color: colors.text,
+    flex: 1,
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.s12,
   },
   section: {
     gap: spacing.s10,

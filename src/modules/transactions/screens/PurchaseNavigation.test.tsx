@@ -34,8 +34,7 @@ it("opens an installment purchase from Transactions and navigates between its sh
   const app = await render(<App />);
   try {
     await screen.findByTestId("home-summary");
-    await fireEvent.press(screen.getByLabelText("Abrir menu de ações"));
-    await fireEvent.press(screen.getByRole("button", { name: "Transações" }));
+    await fireEvent.press(screen.getByTestId("home-shortcut-transactions"));
     await fireEvent.press(
       await screen.findByTestId("transaction-item-" + mine.installments[0].id)
     );
@@ -44,7 +43,7 @@ it("opens an installment purchase from Transactions and navigates between its sh
     await fireEvent.press(
       await screen.findByRole("button", { name: "Voltar" })
     );
-    await screen.findByText("Beatriz");
+    await screen.findByText("Despesa · Você");
     await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
     expect(
       await screen.findByTestId("transactions-screen", {}, { timeout: 5000 })

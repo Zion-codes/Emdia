@@ -1,10 +1,8 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { type NavigationHelpers } from "@react-navigation/native";
 import { type JSX } from "react";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CategoriesScreen } from "../modules/categories/screens/CategoriesScreen";
 import { HomeScreen } from "../modules/home/screens/HomeScreen";
 import { InvoicesScreen } from "../modules/invoices/screens/InvoicesScreen";
@@ -20,7 +18,7 @@ import {
 } from "../shared/theme";
 import { useIsWide } from "../theme/breakpoints";
 import { layout } from "../theme/layout";
-import { spacing, typography } from "../theme/tokens";
+import { typography } from "../theme/tokens";
 import { ActionMenuButton } from "./ActionMenuButton";
 import { type RootStackScreenProps, type TabParamList } from "./types";
 
@@ -28,6 +26,9 @@ const Tab = createBottomTabNavigator<TabParamList>();
 
 const tabIcons: Partial<Record<keyof TabParamList, [IconName, IconName]>> = {
   Home: ["home-outline", "home"],
+  Transactions: ["receipt-outline", "receipt"],
+  Invoices: ["card-outline", "card"],
+  Recurrences: ["repeat", "repeat"],
   Categories: ["grid-outline", "grid"],
   Responsibles: ["people-outline", "people"],
   Settings: ["options-outline", "options-outline"],
@@ -41,22 +42,25 @@ export default function MainTabs({
   const insets = useSafeAreaInsets();
   const wide = useIsWide();
 
-  const renderActionMenu = (
+  const openCreate = (
     navigation: Pick<NavigationHelpers<TabParamList>, "navigate">
-  ) => (
-    <ActionMenuButton
-      wide={wide}
-      onSelect={(action) => {
-        if (action === "invoices") navigation.navigate("Invoices");
-        else if (action === "recurrences") navigation.navigate("Recurrences");
-        else
-          navigation.navigate("Transactions", {
-            create: action === "create",
-            dashboard: undefined,
-          });
-      }}
-    />
-  );
+  ) => {
+    navigation.navigate("Transactions", {
+      create: true,
+      dashboard: undefined,
+    });
+  };
+
+  const renderDesktopAction = (
+    navigation: Pick<NavigationHelpers<TabParamList>, "navigate">
+  ) => <ActionMenuButton wide onPress={() => openCreate(navigation)} />;
+
+  const hiddenOnMobile = wide
+    ? undefined
+    : {
+        tabBarItemStyle: { display: "none" as const },
+        tabBarButton: () => null,
+      };
 
   return (
     <Tab.Navigator
@@ -64,15 +68,7 @@ export default function MainTabs({
       screenOptions={({ route }) => {
         const icons = tabIcons[route.name];
         return {
-          headerShown: wide && route.name !== "Home",
-          header: ({ navigation }) => (
-            <SafeAreaView
-              edges={["top", "right"]}
-              style={styles.desktopActions}
-            >
-              {renderActionMenu(navigation)}
-            </SafeAreaView>
-          ),
+          headerShown: false,
           tabBarButtonTestID: `tab-${route.name.toLowerCase()}`,
           tabBarPosition: wide ? "left" : "bottom",
           tabBarHideOnKeyboard: !wide,
@@ -107,7 +103,48 @@ export default function MainTabs({
       <Tab.Screen name="Home" options={{ title: "Início" }}>
         {({ navigation }) => (
           <HomeScreen
-            desktopAction={wide ? renderActionMenu(navigation) : undefined}
+            desktopAction={wide ? renderDesktopAction(navigation) : undefined}
+          />
+        )}
+      </Tab.Screen>
+      <Tab.Screen
+        name="Transactions"
+        options={{ title: "Transações", ...hiddenOnMobile }}
+      >
+        {({ route, navigation }) => (
+          <TransactionsScreen
+            key={route.params?.dashboard?.request ?? "menu"}
+            onOpenPurchase={(transactionId) =>
+              stack.push("PurchaseDetail", { transactionId })
+            }
+            dashboard={route.params?.dashboard}
+            creatingFromMenu={route.params?.create}
+            onCloseCreate={() => navigation.setParams({ create: false })}
+            onBack={!wide ? () => navigation.goBack() : undefined}
+            showCreateButton={wide}
+          />
+        )}
+      </Tab.Screen>
+      <Tab.Screen
+        name="Invoices"
+        options={{ title: "Faturas", ...hiddenOnMobile }}
+      >
+        {({ route, navigation }) => (
+          <InvoicesScreen
+            creating={route.params?.create}
+            onCreateHandled={() => navigation.setParams({ create: false })}
+            onBack={!wide ? () => navigation.goBack() : undefined}
+          />
+        )}
+      </Tab.Screen>
+      <Tab.Screen
+        name="Recurrences"
+        options={{ title: "Recorrências", ...hiddenOnMobile }}
+      >
+        {({ navigation }) => (
+          <RecurrencesScreen
+            desktopAction={wide ? renderDesktopAction(navigation) : undefined}
+            onBack={!wide ? () => navigation.goBack() : undefined}
           />
         )}
       </Tab.Screen>
@@ -120,72 +157,43 @@ export default function MainTabs({
         )}
       </Tab.Screen>
       <Tab.Screen
-        name="Transactions"
-        options={({ navigation }) => ({
-          title: "Transações",
+        name="Create"
+        component={View}
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault();
+            openCreate(navigation);
+          },
+        })}
+        options={{
+          title: "Novo lançamento",
           tabBarItemStyle: wide
             ? { display: "none" }
             : { flexBasis: 56, minWidth: 56, maxWidth: 56 },
-          tabBarButton: () => (wide ? null : renderActionMenu(navigation)),
-        })}
-      >
-        {({ route, navigation }) => (
-          <TransactionsScreen
-            key={route.params?.dashboard?.request ?? "menu"}
-            onOpenPurchase={(transactionId) =>
-              stack.push("PurchaseDetail", { transactionId })
-            }
-            dashboard={route.params?.dashboard}
-            creatingFromMenu={route.params?.create}
-            onCloseCreate={() => navigation.setParams({ create: false })}
-          />
-        )}
-      </Tab.Screen>
+          tabBarButton: wide
+            ? () => null
+            : (props) => (
+                <ActionMenuButton wide={false} onPress={props.onPress!} />
+              ),
+        }}
+      />
       <Tab.Screen
         name="Responsibles"
         component={ResponsiblesScreen}
         options={{ title: "Responsáveis" }}
       />
-      <Tab.Screen
-        name="Settings"
-        component={SettingsScreen}
-        options={{ title: "Configurações" }}
-      />
-      <Tab.Screen
-        name="Invoices"
-        options={{
-          title: "Faturas",
-          tabBarItemStyle: { display: "none" },
-          tabBarButton: () => null,
-        }}
-      >
-        {({ route, navigation }) => (
-          <InvoicesScreen
-            creating={route.params?.create}
-            onCreateHandled={() => navigation.setParams({ create: false })}
+      <Tab.Screen name="Settings" options={{ title: "Configurações" }}>
+        {({ navigation }) => (
+          <SettingsScreen
+            desktopAction={wide ? renderDesktopAction(navigation) : undefined}
           />
         )}
       </Tab.Screen>
-      <Tab.Screen
-        name="Recurrences"
-        component={RecurrencesScreen}
-        options={{
-          title: "Recorrências",
-          tabBarItemStyle: { display: "none" },
-          tabBarButton: () => null,
-        }}
-      />
     </Tab.Navigator>
   );
 }
 
 const themedStyles = createThemedStyles((colors) => ({
-  desktopActions: {
-    alignItems: "flex-end",
-    backgroundColor: colors.background,
-    paddingHorizontal: layout.screenPadding,
-    paddingVertical: spacing.s6,
-  },
   mobileLabel: {
     ...typography.tabLabel,
     fontSize: 11,

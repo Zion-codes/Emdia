@@ -17,9 +17,7 @@ appId: app.zioncodes.emdia
 
 # Despesa na categoria
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-create"
+    id: "action-create-transaction"
 - assertVisible:
     id: "transaction-form-modal"
 - tapOn:

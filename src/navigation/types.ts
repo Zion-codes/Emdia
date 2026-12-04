@@ -15,12 +15,13 @@ export type DashboardTransactions = {
 
 export type TabParamList = {
   Home: undefined;
-  Categories: { create?: boolean } | undefined;
-  Responsibles: undefined;
   Transactions:
     { create?: boolean; dashboard?: DashboardTransactions } | undefined;
   Invoices: { create?: boolean } | undefined;
   Recurrences: undefined;
+  Categories: { create?: boolean } | undefined;
+  Create: undefined;
+  Responsibles: undefined;
   Settings: undefined;
 };
 

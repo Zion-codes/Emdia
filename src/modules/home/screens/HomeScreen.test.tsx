@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  userEvent,
   waitFor,
 } from "@testing-library/react-native";
 import { type SQLiteDatabase } from "expo-sqlite";
@@ -88,8 +89,21 @@ describe("HomeScreen", () => {
     expect(screen.getByTestId("home-status")).toHaveTextContent(
       "Nenhuma conta atrasada, você está em dia"
     );
+    expect(
+      screen.queryByRole("button", { name: "Novo lançamento" })
+    ).toBeNull();
+    const user = userEvent.setup();
+    await user.press(screen.getByTestId("home-shortcut-transactions"));
+    expect(mockNavigate).toHaveBeenCalledWith("Transactions", {
+      create: false,
+      dashboard: undefined,
+    });
+    await fireEvent.press(screen.getByTestId("home-shortcut-invoices"));
+    expect(mockNavigate).toHaveBeenCalledWith("Invoices");
+    await fireEvent.press(screen.getByTestId("home-shortcut-recurrences"));
+    expect(mockNavigate).toHaveBeenCalledWith("Recurrences");
     await fireEvent.press(
-      screen.getByRole("button", { name: "Novo lançamento" })
+      screen.getByRole("button", { name: "Cadastrar conta" })
     );
     expect(mockNavigate).toHaveBeenCalledWith("Transactions", { create: true });
   });
@@ -125,6 +139,7 @@ describe("HomeScreen", () => {
     expect(
       screen.queryByRole("button", { name: "Novo lançamento" })
     ).toBeNull();
+    expect(screen.queryByTestId("home-shortcuts")).toBeNull();
     await fireEvent.press(
       screen.getByRole("button", { name: "Contas de novembro, trocar mês" })
     );

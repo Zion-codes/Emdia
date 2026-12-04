@@ -8,6 +8,12 @@ appId: app.zioncodes.emdia
 - assertVisible:
     id: "home-first-use"
 - assertVisible: "Comece por aqui"
+- assertVisible:
+    id: "home-shortcut-transactions"
+- assertVisible:
+    id: "home-shortcut-invoices"
+- assertVisible:
+    id: "home-shortcut-recurrences"
 - tapOn:
     id: "tab-categories"
 - assertVisible:
@@ -18,41 +24,54 @@ appId: app.zioncodes.emdia
 - tapOn: "Cancelar"
 - assertVisible: "Nova categoria"
 - tapOn:
-    id: "action-menu-button"
-- assertVisible:
+    id: "action-create-transaction"
+- assertNotVisible:
     id: "action-menu"
-- assertVisible:
-    id: "action-menu-create"
-- assertVisible:
-    id: "action-menu-transactions"
-- assertVisible:
-    id: "action-menu-invoices"
-- assertVisible:
-    id: "action-menu-recurrences"
-- tapOn:
-    id: "action-menu-create"
 - assertVisible:
     id: "transaction-form-modal"
 - assertVisible: "Passo 1 de 3"
 - tapOn: "Fechar"
-- tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-transactions"
 - assertVisible:
     id: "transactions-screen"
+- assertNotVisible:
+    id: "add-transaction-button"
 - tapOn:
-    id: "action-menu-button"
+    id: "transactions-back-button"
+- assertVisible:
+    id: "categories-screen"
 - tapOn:
-    id: "action-menu-invoices"
+    id: "tab-home"
+- assertVisible:
+    id: "home-screen"
+- tapOn:
+    id: "home-shortcut-transactions"
+- assertVisible:
+    id: "transactions-screen"
+- assertVisible: "Transações"
+- assertNotVisible:
+    id: "add-transaction-button"
+- tapOn:
+    id: "transactions-back-button"
+- assertVisible:
+    id: "home-screen"
+- tapOn:
+    id: "home-shortcut-invoices"
 - assertVisible:
     id: "invoices-screen"
+- assertVisible: "Faturas"
 - tapOn:
-    id: "action-menu-button"
+    id: "invoices-back-button"
+- assertVisible:
+    id: "home-screen"
 - tapOn:
-    id: "action-menu-recurrences"
+    id: "home-shortcut-recurrences"
 - assertVisible:
     id: "recurrences-screen"
+- assertVisible: "Recorrências"
+- tapOn:
+    id: "recurrences-back-button"
+- assertVisible:
+    id: "home-screen"
 - tapOn:
     id: "tab-responsibles"
 - assertVisible: "Novo responsável"

@@ -1,4 +1,4 @@
-import { type JSX, type Ref } from "react";
+import { type JSX, type Ref, useId } from "react";
 import { TextInput, View } from "react-native";
 import { createThemedStyles, useColors, useThemedStyles } from "../theme";
 import {
@@ -58,9 +58,12 @@ export function MoneyInput({
 }: MoneyInputProps): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
+  const generatedID = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const cents = toCents(value);
   const amount = cents / 100;
-  const errorNativeID = errorID ?? `${testID}-error`;
+  const errorNativeID =
+    errorID ??
+    (testID ? `${testID}-error` : `money-input-${generatedID}-error`);
   const displayText =
     value.trim() === "" ? "" : formatCurrency(amount).replace(/^R\$\s*/, "");
 

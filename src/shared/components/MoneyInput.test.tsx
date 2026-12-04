@@ -166,4 +166,21 @@ describe("MoneyInput", () => {
     expect(error.props.nativeID).toBe("amount-error");
     expect(error.props.accessibilityLiveRegion).toBe("polite");
   });
+
+  it("generates an accessible error ID when no testID is provided", async () => {
+    await render(
+      <MoneyInput
+        value=""
+        onChangeValue={jest.fn()}
+        accessibilityLabel="Valor"
+        errorMessage="Informe um valor válido maior que zero."
+      />
+    );
+
+    const error = screen.getByText("Informe um valor válido maior que zero.");
+    expect(error.props.nativeID).toMatch(/^money-input-.+-error$/);
+    expect(screen.getByLabelText(/^Valor/).props.accessibilityHint).toBe(
+      "Informe um valor válido maior que zero."
+    );
+  });
 });

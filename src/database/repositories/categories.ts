@@ -303,8 +303,17 @@ export async function updateCategory(
     );
 
     if (input.budget !== undefined) {
-      const cents = input.budget === null ? 0 : toPositiveCents(input.budget);
-      await writeBudget(txn, id, month, cents);
+      if (input.budget === null) {
+        await removeCategoryBudgetInTxn(txn, id, month, timestamp);
+      } else {
+        await writeBudget(
+          txn,
+          id,
+          month,
+          toPositiveCents(input.budget),
+          timestamp
+        );
+      }
     }
     updated = (await getCategoryById(txn, id, { month })) as Category;
   });
@@ -382,10 +391,9 @@ async function writeBudget(
   txn: SQLite.SQLiteDatabase,
   categoryId: string,
   month: string,
-  newAmountCents: number
+  newAmountCents: number,
+  timestamp: string
 ): Promise<void> {
-  const timestamp = nowIsoUtc();
-
   const previousRow = await txn.getFirstAsync<{ amount: number }>(
     `SELECT amount
      FROM category_budgets
@@ -442,6 +450,24 @@ async function writeBudget(
   }
 }
 
+async function removeCategoryBudgetInTxn(
+  txn: SQLite.SQLiteDatabase,
+  categoryId: string,
+  month: string,
+  timestamp: string
+): Promise<void> {
+  await writeBudget(txn, categoryId, month, 0, timestamp);
+  await txn.runAsync(
+    `UPDATE category_budgets
+     SET deleted_at = ?, updated_at = ?
+     WHERE category_id = ? AND month > ? AND deleted_at IS NULL`,
+    timestamp,
+    timestamp,
+    categoryId,
+    month
+  );
+}
+
 export async function setCategoryBudget(
   db: SQLite.SQLiteDatabase,
   categoryId: string,
@@ -453,7 +479,7 @@ export async function setCategoryBudget(
 
   await db.withExclusiveTransactionAsync(async (txn) => {
     await assertCategoryExists(txn, categoryId);
-    await writeBudget(txn, categoryId, validMonth, newAmountCents);
+    await writeBudget(txn, categoryId, validMonth, newAmountCents, nowIsoUtc());
   });
 
   return fromCents(newAmountCents);
@@ -468,7 +494,7 @@ export async function removeCategoryBudget(
 
   await db.withExclusiveTransactionAsync(async (txn) => {
     await assertCategoryExists(txn, categoryId);
-    await writeBudget(txn, categoryId, validMonth, 0);
+    await removeCategoryBudgetInTxn(txn, categoryId, validMonth, nowIsoUtc());
   });
 }
 

@@ -74,5 +74,9 @@ describe("goals repository", () => {
     await removeGoalFromMonth(db, "2026-01");
     expect(await getGoalForMonth(db, "2026-01")).toBeNull();
     expect(await listGoalHistory(db)).toHaveLength(0);
+
+    await setGoalForMonth(db, "2026-05", 7000);
+    expect(await getGoalForMonth(db, "2026-04")).toBeNull();
+    expect(await getGoalForMonth(db, "2026-05")).toBe(7000);
   });
 });

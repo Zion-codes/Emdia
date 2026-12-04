@@ -204,13 +204,28 @@ describe("categories repository", () => {
     ]);
   });
 
-  it("removes category budget from a month while preserving prior months", async () => {
+  it("removes category budget from a month, preserves prior months, and soft-deletes future records", async () => {
     const category = await createCategory(db, { name: "Assinaturas" });
+    const otherCategory = await createCategory(db, {
+      name: "Transporte",
+      budget: 500,
+      month: "2026-05",
+    });
 
     await removeCategoryBudget(db, category.id, "2026-01");
     expect(await listCategoryBudgetHistory(db, category.id)).toHaveLength(0);
 
+    await setCategoryBudget(db, category.id, "2026-03", 300);
+    await setCategoryBudget(db, category.id, "2026-05", 500);
+    await removeCategoryBudget(db, category.id, "2026-03");
+    expect(await listCategoryBudgetHistory(db, category.id)).toHaveLength(0);
+    expect(
+      await getCategoryBudgetForMonth(db, category.id, "2026-05")
+    ).toBeNull();
+
     await setCategoryBudget(db, category.id, "2026-01", 200);
+    await setCategoryBudget(db, category.id, "2026-03", 300);
+    await setCategoryBudget(db, category.id, "2026-05", 400);
     await removeCategoryBudget(db, category.id, "2026-03");
 
     expect(await getCategoryBudgetForMonth(db, category.id, "2026-02")).toBe(
@@ -219,16 +234,56 @@ describe("categories repository", () => {
     expect(
       await getCategoryBudgetForMonth(db, category.id, "2026-03")
     ).toBeNull();
-
-    await setCategoryBudget(db, category.id, "2026-03", 300);
-    await removeCategoryBudget(db, category.id, "2026-03");
     expect(
-      await getCategoryBudgetForMonth(db, category.id, "2026-03")
+      await getCategoryBudgetForMonth(db, category.id, "2026-05")
+    ).toBeNull();
+
+    let history = await listCategoryBudgetHistory(db, category.id);
+    expect(history.map((item) => [item.month, item.amount])).toEqual([
+      ["2026-03", 0],
+      ["2026-01", 200],
+    ]);
+
+    await setCategoryBudget(db, category.id, "2026-05", 450);
+    expect(
+      await getCategoryBudgetForMonth(db, category.id, "2026-04")
+    ).toBeNull();
+    expect(await getCategoryBudgetForMonth(db, category.id, "2026-05")).toBe(
+      450
+    );
+
+    await removeCategoryBudget(db, category.id, "2026-02");
+    expect(await getCategoryBudgetForMonth(db, category.id, "2026-01")).toBe(
+      200
+    );
+    expect(
+      await getCategoryBudgetForMonth(db, category.id, "2026-02")
+    ).toBeNull();
+    expect(
+      await getCategoryBudgetForMonth(db, category.id, "2026-05")
+    ).toBeNull();
+    history = await listCategoryBudgetHistory(db, category.id);
+    expect(history.map((item) => [item.month, item.amount])).toEqual([
+      ["2026-02", 0],
+      ["2026-01", 200],
+    ]);
+
+    await setCategoryBudget(db, category.id, "2026-05", 600);
+    await updateCategory(db, category.id, {
+      budget: null,
+      month: "2026-02",
+    });
+    expect(
+      await getCategoryBudgetForMonth(db, category.id, "2026-05")
     ).toBeNull();
 
     await removeCategoryBudget(db, category.id, "2026-01");
     expect(
       await getCategoryBudgetForMonth(db, category.id, "2026-01")
     ).toBeNull();
+    expect(await listCategoryBudgetHistory(db, category.id)).toHaveLength(0);
+    expect(
+      await getCategoryBudgetForMonth(db, otherCategory.id, "2026-05")
+    ).toBe(500);
   });
 });

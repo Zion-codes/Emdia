@@ -8,9 +8,7 @@ appId: app.zioncodes.emdia
 
 # Cria despesa recorrente de R$ 100,00 no mês atual
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-create"
+    id: "action-create-transaction"
 - assertVisible:
     id: "transaction-form-modal"
 - tapOn:

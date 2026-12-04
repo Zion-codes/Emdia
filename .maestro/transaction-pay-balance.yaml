@@ -17,9 +17,7 @@ appId: app.zioncodes.emdia
 
 # Lançamento de despesa de R$ 50,00 (vencimento padrão: hoje)
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-create"
+    id: "action-create-transaction"
 - assertVisible:
     id: "transaction-form-modal"
 - tapOn:
@@ -65,9 +63,7 @@ appId: app.zioncodes.emdia
 
 # Pagamento
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-transactions"
+    id: "home-shortcut-transactions"
 - assertVisible: "Quitar Conta E2E"
 - tapOn: "Quitar Conta E2E"
 - assertVisible:
@@ -100,9 +96,7 @@ appId: app.zioncodes.emdia
     id: "home-expense-total"
     text: "R\\$.*50,00"
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-transactions"
+    id: "home-shortcut-transactions"
 - assertVisible: "Conta E2E"
 - assertVisible: "Estornar Conta E2E"
 - assertVisible: "Pago"

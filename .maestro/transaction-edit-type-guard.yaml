@@ -8,9 +8,7 @@ appId: app.zioncodes.emdia
 
 # Cria despesa de R$ 100,00 sem cartão
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-create"
+    id: "action-create-transaction"
 - assertVisible:
     id: "transaction-form-modal"
 - tapOn:
@@ -78,9 +76,7 @@ appId: app.zioncodes.emdia
 - stopApp
 - launchApp
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-transactions"
+    id: "home-shortcut-transactions"
 - assertVisible: "Conta Parcial E2E"
 - assertVisible: "Parcial"
 - assertVisible: "− R\\$.*100,00"
@@ -88,9 +84,9 @@ appId: app.zioncodes.emdia
 
 # Cria cartão e despesa não paga ligada a ele
 - tapOn:
-    id: "action-menu-button"
+    id: "tab-home"
 - tapOn:
-    id: "action-menu-invoices"
+    id: "home-shortcut-invoices"
 - assertVisible:
     id: "invoices-screen"
 - tapOn:
@@ -118,9 +114,7 @@ appId: app.zioncodes.emdia
 - assertVisible: "Cartão E2E"
 
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-create"
+    id: "action-create-transaction"
 - assertVisible:
     id: "transaction-form-modal"
 - tapOn:

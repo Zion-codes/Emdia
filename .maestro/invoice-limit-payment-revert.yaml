@@ -8,9 +8,7 @@ appId: app.zioncodes.emdia
 
 # Cadastra cartão com limite de R$ 500,00
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-invoices"
+    id: "home-shortcut-invoices"
 - assertVisible:
     id: "invoices-screen"
 - tapOn:
@@ -39,9 +37,7 @@ appId: app.zioncodes.emdia
 
 # Cria compra parcelada de R$ 600,00 em 3x no cartão
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-create"
+    id: "action-create-transaction"
 - assertVisible:
     id: "transaction-form-modal"
 - tapOn:
@@ -82,9 +78,9 @@ appId: app.zioncodes.emdia
 
 # Verifica excesso de limite (120%, R$ 600,00 usado, excesso de R$ 100,00) e fatura do mês (R$ 200,00)
 - tapOn:
-    id: "action-menu-button"
+    id: "tab-home"
 - tapOn:
-    id: "action-menu-invoices"
+    id: "home-shortcut-invoices"
 - assertVisible:
     id: "invoices-screen"
 - assertVisible:
@@ -166,9 +162,9 @@ appId: app.zioncodes.emdia
 
 # Estorna o pagamento em Transações e confirma que o limite volta a 120% / excesso de R$ 100,00
 - tapOn:
-    id: "action-menu-button"
+    id: "tab-home"
 - tapOn:
-    id: "action-menu-transactions"
+    id: "home-shortcut-transactions"
 - assertVisible:
     id: "transactions-screen"
 - assertVisible: "Estornar Notebook E2E"
@@ -179,9 +175,9 @@ appId: app.zioncodes.emdia
     id: "payment-confirm-revert-button"
 - assertVisible: "Quitar Notebook E2E"
 - tapOn:
-    id: "action-menu-button"
+    id: "tab-home"
 - tapOn:
-    id: "action-menu-invoices"
+    id: "home-shortcut-invoices"
 - assertVisible:
     id: "invoices-screen"
 - scrollUntilVisible:
@@ -202,9 +198,7 @@ appId: app.zioncodes.emdia
 - stopApp
 - launchApp
 - tapOn:
-    id: "action-menu-button"
-- tapOn:
-    id: "action-menu-invoices"
+    id: "home-shortcut-invoices"
 - assertVisible: "Cartão E2E"
 - assertVisible:
     id: "invoice-month-pending"

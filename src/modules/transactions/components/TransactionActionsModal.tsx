@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useRef, useState } from "react";
-import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
+import { ScrollView, TouchableOpacity, View } from "react-native";
 import {
   advanceRecurringInstallment,
   deleteTransactionWithUndo,
@@ -58,15 +58,11 @@ export function TransactionActionsModal({
   onOpenPurchase,
   onMutated,
 }: TransactionActionsModalProps): JSX.Element {
-  const pendingAction = useRef<(() => void) | null>(null);
   const pendingSuccess = useRef<{ message: string; undo: SnackbarUndo } | null>(
     null
   );
   const { showSuccess } = useSnackbar();
   const afterDismiss = (): void => {
-    const action = pendingAction.current;
-    pendingAction.current = null;
-    action?.();
     if (pendingSuccess.current) {
       showSuccess(pendingSuccess.current);
       pendingSuccess.current = null;
@@ -76,12 +72,7 @@ export function TransactionActionsModal({
     action: (next: TransactionListItem) => void,
     next: TransactionListItem
   ): void => {
-    if (Platform.OS === "ios") {
-      pendingAction.current = () => action(next);
-      onClose();
-    } else {
-      action(next);
-    }
+    action(next);
   };
   return (
     <ModalSheet

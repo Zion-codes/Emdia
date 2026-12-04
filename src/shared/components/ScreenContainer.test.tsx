@@ -36,10 +36,10 @@ describe("ScreenContainer", () => {
     expect(screen.getByTestId("screen-container-kav")).toBeTruthy();
   });
 
-  it("renders scrollable content on iOS without tab bar space", async () => {
+  it("renders scrollable content without tab bar space", async () => {
     Object.defineProperty(Platform, "OS", {
       configurable: true,
-      value: "ios",
+      value: "android",
     });
 
     await render(

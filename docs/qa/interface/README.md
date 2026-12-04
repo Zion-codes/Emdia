@@ -35,5 +35,3 @@ O APK contém e registra a família Manrope. Os arquivos correspondentes aos pes
 No APK, o perfil QA foi gravado e persistiu após reinstalar a build. O cadastro da categoria Mercado e do cartão, a criação da compra de R$ 85 pelo menu, o pagamento parcial e a quitação foram percorridos pela interface nativa. O texto acessível da fatura confirmou R$ 50 pendentes e, ao final, R$ 0 e “Fatura paga”. [Pagamento parcial](native-android/mobile-dark-partial-invoices.png) · [Fatura quitada](native-android/mobile-dark-settled-invoices.png)
 
 As capturas nativas foram feitas a 390 × 844 e 1024 × 1366, densidade de 160 dpi. O aplicativo declara orientação retrato. Em um display 1024 × 768, o Android 15 enquadrou a atividade em uma área mais estreita. A validação da lateral nativa usou uma tela de 1024 px de largura em retrato. As barras do sistema e as áreas seguras afetam as coordenadas nativas.
-
-O ambiente Linux permitiu exportar o bundle iOS e verificar os recursos de fonte gerados para Xcode. A renderização em simulador iOS ou iPhone e os testes em aparelho físico permanecem pendentes.

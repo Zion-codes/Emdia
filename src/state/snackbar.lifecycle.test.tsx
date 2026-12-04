@@ -87,8 +87,7 @@ describe("Snackbar lifecycle", () => {
     subscribe.mockRestore();
   });
 
-  it("announces each native message once, reports conflicts, and dismisses", async () => {
-    const platform = jest.replaceProperty(Platform, "OS", "ios");
+  it("does not announce natively, reports conflicts, and dismisses", async () => {
     const announce = jest
       .spyOn(AccessibilityInfo, "announceForAccessibility")
       .mockImplementation(() => undefined);
@@ -120,20 +119,18 @@ describe("Snackbar lifecycle", () => {
         </SnackbarProvider>
       );
       await fireEvent.press(screen.getByTestId("native-enqueue"));
-      expect(announce).toHaveBeenCalledTimes(1);
-      expect(announce).toHaveBeenCalledWith("Lançamento excluído");
+      expect(announce).not.toHaveBeenCalled();
       await fireEvent.press(screen.getByTestId("snackbar-undo"));
       expect(
         await screen.findByText(
           "Não foi possível desfazer esta ação porque os dados foram alterados"
         )
       ).toBeTruthy();
-      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).not.toHaveBeenCalled();
       await fireEvent.press(screen.getByTestId("snackbar-dismiss"));
       expect(screen.queryByTestId("snackbar")).toBeNull();
     } finally {
       announce.mockRestore();
-      platform.restore();
     }
   });
 

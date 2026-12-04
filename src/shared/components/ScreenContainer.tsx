@@ -1,7 +1,6 @@
 import { type JSX, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   type StyleProp,
   View,
@@ -57,7 +56,7 @@ export function ScreenContainer({
     >
       <KeyboardAvoidingView
         style={styles.keyboardAvoiding}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior="height"
         keyboardVerticalOffset={keyboardVerticalOffset}
         testID="screen-container-kav"
       >

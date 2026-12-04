@@ -66,10 +66,10 @@ describe("useAndroidBackHandler", () => {
     addSpy.mockRestore();
   });
 
-  it("does not register listener on non-Android platforms", async () => {
+  it("does not register listener on web", async () => {
     Object.defineProperty(Platform, "OS", {
       configurable: true,
-      value: "ios",
+      value: "web",
     });
 
     const addSpy = jest.spyOn(BackHandler, "addEventListener");

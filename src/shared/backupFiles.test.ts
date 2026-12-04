@@ -2,7 +2,6 @@ import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import * as SQLite from "expo-sqlite";
-import { Platform } from "react-native";
 import { createTestDatabase } from "../../tests/helpers/inMemorySqlite";
 import {
   ENCRYPTED_BACKUP_FORMAT,
@@ -273,25 +272,7 @@ describe("backupFiles", () => {
     unknownSizeSpy.mockRestore();
   });
 
-  it("creates safety backups in cache on iOS and documents on non-iOS with retention of 3 latest files and propagates errors", async () => {
-    const originalOs = Platform.OS;
-
-    Object.defineProperty(Platform, "OS", {
-      value: "ios",
-      configurable: true,
-    });
-    const iosSafety = await createSafetyBackupFile(
-      db,
-      new Date(2026, 4, 1, 8, 15, 10)
-    );
-    expect(iosSafety.fileUri).toBe(
-      "file:///cache/safety-backups/emdia-safety-20260501-081510.json"
-    );
-
-    Object.defineProperty(Platform, "OS", {
-      value: "android",
-      configurable: true,
-    });
+  it("creates safety backups in documents with retention of 3 latest files and propagates errors", async () => {
     await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 10));
     await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 20));
     await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 30));
@@ -324,10 +305,5 @@ describe("backupFiles", () => {
 
     await expect(createSafetyBackupFile(db)).rejects.toThrow("disk full");
     dbSpy.mockRestore();
-
-    Object.defineProperty(Platform, "OS", {
-      value: originalOs,
-      configurable: true,
-    });
   });
 });

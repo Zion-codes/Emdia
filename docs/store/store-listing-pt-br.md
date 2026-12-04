@@ -1,7 +1,7 @@
-# Metadados das Lojas (pt-BR) — Em Dia v2.0.0
+# Metadados da Google Play (pt-BR) — Em Dia v2.0.0
 
 - **Nome do aplicativo:** `Em Dia`
-- **Identificador (Android / iOS):** `app.zioncodes.emdia`
+- **Identificador (Android):** `app.zioncodes.emdia`
 - **Versão:** `2.0.0`
 - **Política de Privacidade (arquivo fonte):** [docs/privacy-policy.md](../privacy-policy.md)
 - **Política de Privacidade (página estática):** [docs/privacy-policy/index.html](../privacy-policy/index.html)
@@ -58,24 +58,3 @@ Lançamento do Em Dia 2.0:
 - **Questionário Data Safety (Play Console):**
   - O app coleta ou compartilha algum dos tipos de dados de usuário obrigatórios? **Não**.
   - Todos os dados financeiros são processados e armazenados apenas localmente no dispositivo do usuário.
-
----
-
-## Apple App Store Connect
-
-- **Nome (máx. 30 caracteres):** `Em Dia`
-- **Subtítulo (máx. 30 caracteres):** `Finanças pessoais offline`
-- **Categoria principal:** `Finanças`
-- **Texto promocional (máx. 170 caracteres):**
-  `Controle gastos, cartões, faturas, orçamentos e metas com privacidade total: 100% local no seu iPhone, sem conta e sem anúncios.`
-- **Palavras-chave (máx. 100 caracteres):**
-  `finanças,gastos,orçamento,cartão,fatura,controle financeiro,offline,metas,despesas,parcelas`
-- **Descrição:** usar a mesma descrição completa em `pt-BR` da seção Google Play Console acima.
-- **Notas da versão (`2.0.0`):** usar as mesmas notas da versão `2.0.0` acima.
-- **URL de Política de Privacidade:** `https://emdia-privacidade.netlify.app`
-- **URL de Suporte:** `<PREENCHER_COM_URL_SUPORTE_ZION_CODES>`
-- **Conformidade de Criptografia (`app.json`):** `ITSAppUsesNonExemptEncryption: false` já configurado em `expo.ios.infoPlist`.
-- **Declaração App Privacy:** selecionar **No, we do not collect data from this app** (*Data Not Collected*).
-- **Checklist de Screenshots (App Store):**
-  - iPhone 6.9" (`1320 × 2868` ou `1290 × 2796`): mínimo 3 telas (recomendado 5–6).
-  - iPhone 6.5" (`1284 × 2778` ou `1242 × 2688`): opcional se 6.9" estiver preenchido, recomendado validar no App Store Connect.

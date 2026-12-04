@@ -10,7 +10,6 @@ import {
   Easing,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -59,7 +58,6 @@ export function ModalSheet({
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
 
-  const android = Platform.OS === "android";
   const frame = useSafeAreaFrame();
 
   const reduceMotion = useReducedMotion();
@@ -89,7 +87,7 @@ export function ModalSheet({
   useEffect(() => {
     const dismissed = previousVisible.current && !visible;
     previousVisible.current = visible;
-    if (dismissed && Platform.OS !== "ios") onDismiss?.();
+    if (dismissed) onDismiss?.();
   }, [onDismiss, visible]);
 
   useAndroidBackHandler((): boolean => {
@@ -101,24 +99,19 @@ export function ModalSheet({
     <Modal
       visible={visible}
       transparent
-      statusBarTranslucent={android}
-      navigationBarTranslucent={android}
-      animationType={Platform.OS === "ios" && !reduceMotion ? "fade" : "none"}
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="none"
       onRequestClose={closeRequest}
-      onDismiss={onDismiss}
       testID={testID}
     >
       <SafeAreaView
-        style={
-          android
-            ? { height: frame.height, width: frame.width }
-            : styles.safeArea
-        }
-        edges={android ? [] : ["bottom", "left", "right"]}
+        style={{ height: frame.height, width: frame.width }}
+        edges={[]}
       >
         <KeyboardAvoidingView
           style={styles.keyboardAvoiding}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior="height"
           testID="modal-sheet-kav"
         >
           <View style={styles.stage}>
@@ -170,9 +163,6 @@ export function ModalSheet({
 }
 
 const themedStyles = createThemedStyles((colors) => ({
-  safeArea: {
-    flex: 1,
-  },
   keyboardAvoiding: {
     flex: 1,
   },

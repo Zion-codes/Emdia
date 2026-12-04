@@ -29,16 +29,15 @@ As suítes de Categorias, Responsáveis, Configurações, menu de Transações e
 
 ## Manrope nos projetos nativos
 
-A exportação local de produção pelo Metro concluiu os bundles Hermes de Android (1.125 módulos) e iOS (1.122 módulos) com `expo export --platform android --platform ios --max-workers 2 --dump-assetmap`. O plugin `expo-font` incorpora a fonte pelo projeto nativo. O mapa de imagens do Metro não contém os TTFs.
+A exportação local de produção pelo Metro concluiu o bundle Hermes de Android (1.125 módulos) com `expo export --platform android --max-workers 2 --dump-assetmap`. O plugin `expo-font` incorpora a fonte pelo projeto nativo. O mapa de imagens do Metro não contém os TTFs.
 
-Um prebuild local, em uma cópia isolada da configuração e dos assets com o template da versão instalada do Expo, gerou ambos os projetos com `expo prebuild --platform all --no-install --template ./node_modules/expo/template.tgz`.
+Um prebuild local, em uma cópia isolada da configuração e dos assets com o template da versão instalada do Expo, gerou o projeto Android com `expo prebuild --platform android --no-install --template ./node_modules/expo/template.tgz`.
 
 | Plataforma | Evidência |
 | --- | --- |
 | Android | Os três TTFs em `android/app/src/main/res/font` têm SHA-256 idêntico ao respectivo TTF do pacote Manrope. O XML da família associa os pesos 400, 600 e 700, e a classe `MainApplication` registra `Manrope` no `ReactFontManager`. |
-| iOS | O `Info.plist` contém as três entradas em `UIAppFonts`. O projeto Xcode inclui os mesmos três arquivos na etapa de cópia de recursos do app. |
 
-O prebuild informou que a personalização `edgeToEdgeEnabled` já não se aplica ao Android 16 e que a configuração nativa de `userInterfaceStyle` no Android e `backgroundColor` no iOS depende de `expo-system-ui`. O efeito da preferência automática de aparência deve ser conferido ao mudar o tema do sistema com o aplicativo instalado.
+O prebuild informou que a personalização `edgeToEdgeEnabled` já não se aplica ao Android 16 e que a configuração nativa de `userInterfaceStyle` no Android depende de `expo-system-ui`. O efeito da preferência automática de aparência deve ser conferido ao mudar o tema do sistema com o aplicativo instalado.
 
 Esta etapa comprova a geração de bundles e a configuração nativa das fontes. A aparência efetiva de cada peso na tela requer o aplicativo nativo em execução.
 
@@ -52,4 +51,4 @@ Os testes da Início verificaram a alternância entre rosca e barras, seleção 
 
 Após os ajustes, a suíte completa passou com **250 testes em 65 suítes**. A cobertura atingiu 100% nas quatro métricas (2.844 statements, 1.975 branches, 679 funções e 2.763 linhas). Também passaram `npm run typecheck`, `npm run lint` e `git diff --check`. TypeScript, lint e Jest rodaram em uma cópia isolada do código para excluir os projetos temporários de captura. A comparação de `src/` e `App.test.tsx` com o worktree não apontou diferenças.
 
-O Metro também exportou o código atualizado nos dois bundles Hermes, com 1.131 módulos Android e 1.128 módulos iOS.
+O Metro também exportou o código atualizado no bundle Hermes, com 1.131 módulos Android.

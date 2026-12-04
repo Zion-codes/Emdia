@@ -9,27 +9,18 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      },
-      "ios": {
-        "simulator": false
       }
     },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      },
-      "ios": {
-        "distribution": "internal"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "apk"
-      },
-      "ios": {
-        "distribution": "store"
       }
     }
   },
@@ -38,8 +29,7 @@
       "android": {
         "track": "internal",
         "releaseStatus": "draft"
-      },
-      "ios": {}
+      }
     }
   }
 }

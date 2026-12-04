@@ -47,9 +47,9 @@ Ou individualmente: `maestro test .maestro/smoke-navigation.yaml`.
 - `settings-profile-theme-privacy.yaml`: edição do nome do perfil, tema e modo privacidade, com persistência após `stopApp`/`launchApp`.
 - `transaction-pay-balance.yaml`: cria categoria e despesa de R$ 50,00, confere pendente e "Falta pagar", paga, confere "Tudo pago" e a persistência após reiniciar o app.
 
-### No CI
+### Sem CI
 
-O workflow `.github/workflows/e2e-android.yml` roda os flows em um emulador Android (API 34, x86_64) nos pull requests para `main` (ou seja, `develop` → `main`) e manualmente (`workflow_dispatch`). Ele gera o APK release com a assinatura debug do template do Expo (sem keystore de produção nem segredos), grava o resultado em JUnit e publica screenshots e logs do Maestro como artefato `maestro-resultados`.
+O repositório não tem mais workflows de CI. Os flows rodam só localmente, com `maestro test .maestro/` num emulador ou aparelho com o build instalado.
 
 ## 3. Checklist Manual — Android (Emulador / Aparelho)
 

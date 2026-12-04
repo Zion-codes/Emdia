@@ -29,6 +29,7 @@ import { AppearanceProvider } from "../../../state/appearance";
 import { AppLockProvider } from "../../../state/appLock";
 import { DatabaseProvider } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
+import { SnackbarProvider } from "../../../state/snackbar";
 import { ProfileProvider } from "../../../state/profile";
 import { avatarPalette } from "../../../theme/colors";
 import { HomeScreen } from "../../home/screens/HomeScreen";
@@ -60,18 +61,20 @@ async function renderSettingsWithRealProviders(showFinances = false): Promise<{
           <DatabaseProvider>
             <QueryClientProvider client={queryClient}>
               <PrivacyProvider>
-                <ProfileProvider>
-                  <SettingsScreen />
-                  {showFinances && (
-                    <>
-                      <NavigationContainer>
-                        <HomeScreen />
-                      </NavigationContainer>
-                      <TransactionsScreen />
-                      <InvoicesScreen />
-                    </>
-                  )}
-                </ProfileProvider>
+                <SnackbarProvider>
+                  <ProfileProvider>
+                    <SettingsScreen />
+                    {showFinances && (
+                      <>
+                        <NavigationContainer>
+                          <HomeScreen />
+                        </NavigationContainer>
+                        <TransactionsScreen />
+                        <InvoicesScreen />
+                      </>
+                    )}
+                  </ProfileProvider>
+                </SnackbarProvider>
               </PrivacyProvider>
             </QueryClientProvider>
           </DatabaseProvider>

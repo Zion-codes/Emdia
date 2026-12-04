@@ -1,4 +1,10 @@
-import { type JSX, type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+  type JSX,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import {
   Animated,
   Easing,
@@ -78,6 +84,13 @@ export function ModalSheet({
     entrance.start();
     return () => entrance.stop();
   }, [offset, reduceMotion, visible]);
+
+  const previousVisible = useRef(visible);
+  useEffect(() => {
+    const dismissed = previousVisible.current && !visible;
+    previousVisible.current = visible;
+    if (dismissed && Platform.OS !== "ios") onDismiss?.();
+  }, [onDismiss, visible]);
 
   useAndroidBackHandler((): boolean => {
     closeRequest();

@@ -4,6 +4,7 @@ import { undoDeletion, undoPaymentReversal } from "./undo";
 import {
   registerInstallmentPayment,
   revertInstallmentPaymentWithUndo,
+  settleInstallment,
 } from "./installments";
 import { getSelfOwner } from "./owners";
 import { createTransaction, deleteTransactionWithUndo } from "./transactions";
@@ -87,6 +88,53 @@ describe("undo repository", () => {
     ).not.toBeNull();
   });
 
+  it("restores only rows changed by deletion and keeps partial, paid and older tombstones", async () => {
+    const owner = await getSelfOwner(db);
+    const tx = await createTransaction(db, {
+      name: "Histórico",
+      type: "EXPENSE",
+      amount: 400,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+      installmentsCount: 4,
+    });
+    await registerInstallmentPayment(db, {
+      installmentId: tx.installments[0].id,
+      amount: 25,
+      paidAt: "2026-01-11",
+    });
+    await settleInstallment(db, tx.installments[1].id, {
+      confirmed: true,
+      paidAt: "2026-01-12",
+    });
+    await db.runAsync(
+      "UPDATE installments SET deleted_at = ?, updated_at = ? WHERE id = ?",
+      "2026-01-13T00:00:00.000Z",
+      "2026-01-13T00:00:00.000Z",
+      tx.installments[2].id
+    );
+
+    const receipt = await deleteTransactionWithUndo(db, tx.id);
+    await undoDeletion(db, receipt);
+
+    const rows = await db.getAllAsync<{
+      id: string;
+      paid_amount: number;
+      deleted_at: string | null;
+    }>(
+      "SELECT id, paid_amount, deleted_at FROM installments WHERE transaction_id = ? ORDER BY number",
+      tx.id
+    );
+    expect(rows.map((row) => row.deleted_at)).toEqual([
+      null,
+      null,
+      "2026-01-13T00:00:00.000Z",
+      null,
+    ]);
+    expect(rows[0].paid_amount).toBe(2500);
+    expect(rows[1].paid_amount).toBe(10000);
+  });
+
   it("restores original partial-payment ledger IDs and dates after reversal", async () => {
     const owner = await getSelfOwner(db);
     const tx = await createTransaction(db, {
@@ -138,5 +186,42 @@ describe("undo repository", () => {
         )
       )?.paid_amount
     ).toBe(5000);
+  });
+
+  it("rejects payment undo after a later payment and preserves that later payment", async () => {
+    const owner = await getSelfOwner(db);
+    const tx = await createTransaction(db, {
+      name: "Conflito",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+    });
+    const installmentId = tx.installments[0].id;
+    await registerInstallmentPayment(db, {
+      installmentId,
+      amount: 30,
+      paidAt: "2026-01-11",
+    });
+    const { receipt } = await revertInstallmentPaymentWithUndo(
+      db,
+      installmentId,
+      {
+        confirmed: true,
+      }
+    );
+    await registerInstallmentPayment(db, {
+      installmentId,
+      amount: 20,
+      paidAt: "2026-02-11",
+    });
+    await expect(undoPaymentReversal(db, receipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+    const activePayments = await db.getAllAsync<{ amount: number }>(
+      "SELECT amount FROM installment_payments WHERE installment_id = ? AND deleted_at IS NULL",
+      installmentId
+    );
+    expect(activePayments).toEqual([{ amount: 2000 }]);
   });
 });

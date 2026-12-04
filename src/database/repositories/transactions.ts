@@ -1758,7 +1758,10 @@ async function deleteTransactionInternal(
         kind: "deletion",
         id: validId,
         timestamp,
-        transaction: { before: existing, after: afterTransaction! },
+        transaction:
+          afterTransaction?.deleted_at === timestamp
+            ? { before: existing, after: afterTransaction }
+            : null,
         installments: changedInstallments,
         payments: [],
       });

@@ -18,7 +18,7 @@ interface UndoPayload {
   readonly kind: UndoReceipt["kind"];
   readonly id: string;
   readonly timestamp: string;
-  readonly transaction: UndoSnapshot;
+  readonly transaction: UndoSnapshot | null;
   readonly installments: readonly UndoSnapshot[];
   readonly payments: readonly UndoSnapshot[];
   consumed: boolean;
@@ -74,15 +74,21 @@ export async function undoDeletion(
 ): Promise<void> {
   const payload = getPayload(receipt, "deletion");
   await db.withExclusiveTransactionAsync(async (txn) => {
-    const currentTransaction = await selectById(
-      txn,
-      "transactions",
-      payload.transaction.before
-    );
-    const transactionWasDeleted =
-      payload.transaction.before.deleted_at === null &&
-      payload.transaction.after.deleted_at === payload.timestamp;
-    if (!sameState(currentTransaction, payload.transaction.after)) conflict();
+    const transactionWasDeleted = payload.transaction !== null;
+    if (payload.transaction) {
+      const currentTransaction = await selectById(
+        txn,
+        "transactions",
+        payload.transaction.before
+      );
+      if (!sameState(currentTransaction, payload.transaction.after)) conflict();
+    } else {
+      const activeParent = await txn.getFirstAsync<{ id: string }>(
+        `SELECT id FROM transactions WHERE id = ? AND deleted_at IS NULL`,
+        receipt.id
+      );
+      if (!activeParent) conflict();
+    }
     const currentInstallments: SqlRow[] = [];
     for (const snapshot of payload.installments) {
       const current = await selectById(txn, "installments", snapshot.before);
@@ -99,7 +105,7 @@ export async function undoDeletion(
       );
       if (collision) conflict();
     }
-    if (transactionWasDeleted) {
+    if (transactionWasDeleted && payload.transaction) {
       const result = await txn.runAsync(
         `UPDATE transactions SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at = ? AND updated_at = ?`,
         payload.transaction.before.updated_at as string,
@@ -128,14 +134,16 @@ export async function undoPaymentReversal(
   receipt: UndoReceipt
 ): Promise<void> {
   const payload = getPayload(receipt, "payment-reversal");
+  const transactionSnapshot = payload.transaction;
+  if (!transactionSnapshot) conflict();
   await db.withExclusiveTransactionAsync(async (txn) => {
     const transaction = await selectById(
       txn,
       "transactions",
-      payload.transaction.before
+      transactionSnapshot.before
     );
     if (
-      !sameState(transaction, payload.transaction.after) ||
+      !sameState(transaction, transactionSnapshot.after) ||
       transaction?.deleted_at !== null
     )
       conflict();

@@ -3,7 +3,6 @@ import {
   AppState,
   Platform,
   type AppStateStatus,
-  View,
 } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -60,6 +59,7 @@ export function SnackbarProvider({
   const { isLocked, isObscured } = useAppLock();
   const queryClient = useQueryClient();
   const active = queue[0];
+  const activeId = active?.id;
 
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -173,17 +173,17 @@ export function SnackbarProvider({
   }, [clear]);
 
   useEffect(() => {
-    if (isLocked || isObscured) clear();
+    if (isLocked || isObscured) queueMicrotask(clear);
   }, [clear, isLocked, isObscured]);
   useEffect(() => {
-    if (!active || isLocked || isObscured || paused || isScreenReaderEnabled)
+    if (!activeId || isLocked || isObscured || paused || isScreenReaderEnabled)
       return;
     const delay = remainingRef.current;
     deadline.current = Date.now() + delay;
     timer.current = setTimeout(() => {
       timer.current = null;
       remainingRef.current = LIFETIME_MS;
-      dismiss(active.id);
+      dismiss(activeId);
     }, delay);
     return () => {
       if (timer.current) {
@@ -192,14 +192,7 @@ export function SnackbarProvider({
         remainingRef.current = Math.max(0, deadline.current - Date.now());
       }
     };
-  }, [
-    active?.id,
-    dismiss,
-    isLocked,
-    isObscured,
-    isScreenReaderEnabled,
-    paused,
-  ]);
+  }, [activeId, dismiss, isLocked, isObscured, isScreenReaderEnabled, paused]);
 
   useEffect(() => {
     if (

@@ -56,6 +56,11 @@ describe("database client", () => {
       configurable: true,
     });
     consumeUnreadableDatabaseNotice();
+    // tests/setup.ts rejects implicit SQLite use; these unit tests drive the
+    // client against an explicit fake connection instead.
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockImplementation(async () => createMockDb());
   });
 
   afterEach(async () => {

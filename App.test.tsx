@@ -15,7 +15,33 @@ import { palettes } from "./src/theme/colors";
 import { Icon } from "./src/shared/components/Icon";
 import { Text } from "./src/shared/components/Text";
 
+/** Explicit empty connection: these navigation tests need no stored data. */
+function createEmptySqliteDb(): SQLite.SQLiteDatabase {
+  const db = {
+    execAsync: jest.fn().mockResolvedValue(undefined),
+    getFirstAsync: jest.fn().mockResolvedValue(null),
+    getAllAsync: jest.fn().mockResolvedValue([]),
+    runAsync: jest.fn().mockResolvedValue({ changes: 0, lastInsertRowId: 0 }),
+    withTransactionAsync: jest.fn(async (task: () => Promise<void>) => {
+      await task();
+    }),
+    withExclusiveTransactionAsync: jest.fn(
+      async (task: (txn: unknown) => Promise<void>) => {
+        await task(db);
+      }
+    ),
+    closeAsync: jest.fn().mockResolvedValue(undefined),
+  };
+  return db as unknown as SQLite.SQLiteDatabase;
+}
+
 describe("App", () => {
+  beforeEach(() => {
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockImplementation(async () => createEmptySqliteDb());
+  });
+
   it("navigates via home shortcuts, back buttons, single create button, categories and responsibles in dark mode", async () => {
     const spy = jest
       .spyOn(ReactNative, "useColorScheme")

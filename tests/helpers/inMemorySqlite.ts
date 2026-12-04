@@ -124,20 +124,27 @@ export function createInMemorySqliteAdapter(
 
     async withTransactionAsync(task: () => Promise<void>): Promise<void> {
       if (transactionDepth > 0) {
-        await task();
-        return;
+        throw new Error("Nested SQLite transactions are not supported");
       }
 
-      transactionDepth += 1;
-      nativeDb.exec("BEGIN");
+      let started = false;
       try {
+        nativeDb.exec("BEGIN");
+        transactionDepth += 1;
+        started = true;
         await task();
         nativeDb.exec("COMMIT");
       } catch (error) {
-        nativeDb.exec("ROLLBACK");
+        if (started) {
+          try {
+            nativeDb.exec("ROLLBACK");
+          } catch {
+            // Keep the transaction error as the useful failure.
+          }
+        }
         throw error;
       } finally {
-        transactionDepth -= 1;
+        if (started) transactionDepth -= 1;
       }
     },
 
@@ -145,20 +152,27 @@ export function createInMemorySqliteAdapter(
       task: (txn: SQLite.SQLiteDatabase) => Promise<void>
     ): Promise<void> {
       if (transactionDepth > 0) {
-        await task(adapter as unknown as SQLite.SQLiteDatabase);
-        return;
+        throw new Error("Nested SQLite transactions are not supported");
       }
 
-      transactionDepth += 1;
-      nativeDb.exec("BEGIN IMMEDIATE");
+      let started = false;
       try {
+        nativeDb.exec("BEGIN IMMEDIATE");
+        transactionDepth += 1;
+        started = true;
         await task(adapter as unknown as SQLite.SQLiteDatabase);
         nativeDb.exec("COMMIT");
       } catch (error) {
-        nativeDb.exec("ROLLBACK");
+        if (started) {
+          try {
+            nativeDb.exec("ROLLBACK");
+          } catch {
+            // Keep the transaction error as the useful failure.
+          }
+        }
         throw error;
       } finally {
-        transactionDepth -= 1;
+        if (started) transactionDepth -= 1;
       }
     },
 

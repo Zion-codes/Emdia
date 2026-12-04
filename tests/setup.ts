@@ -163,22 +163,9 @@ jest.mock(
 jest.mock("expo-sqlite", () => ({
   defaultDatabaseDirectory: "/documents/SQLite",
   openDatabaseAsync: jest.fn(async () => {
-    const db = {
-      execAsync: jest.fn().mockResolvedValue(undefined),
-      getFirstAsync: jest.fn().mockResolvedValue(null),
-      getAllAsync: jest.fn().mockResolvedValue([]),
-      runAsync: jest.fn().mockResolvedValue({ changes: 0, lastInsertRowId: 0 }),
-      withTransactionAsync: jest.fn(async (task: () => Promise<void>) => {
-        await task();
-      }),
-      withExclusiveTransactionAsync: jest.fn(
-        async (task: (txn: unknown) => Promise<void>) => {
-          await task(db);
-        }
-      ),
-      closeAsync: jest.fn().mockResolvedValue(undefined),
-    };
-    return db;
+    throw new Error(
+      "SQLite não configurado no teste: use createTestDatabase() ou configure um mock explícito de openDatabaseAsync"
+    );
   }),
 }));
 

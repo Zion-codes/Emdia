@@ -295,6 +295,31 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
+  it("não substitui um backup que surgiu antes da troca", async () => {
+    seedDiskDatabase(DATABASE_NAME, "original");
+    const backupName = `${DATABASE_NAME}.plain-bak-${Date.now()}`;
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado");
+        seedDiskDatabase(backupName, "backup anterior");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(plainDb);
+
+    await expect(openDatabase()).rejects.toThrow("Destination exists");
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "original"
+    );
+    expect(await new File(TEST_DB_DIR_URI, backupName).text()).toBe(
+      "backup anterior"
+    );
+  });
+
   it("preserva o original quando a integridade do banco cifrado falha", async () => {
     seedDiskDatabase(DATABASE_NAME, "dados originais");
     const plainDb = createMockDb({
@@ -408,30 +433,16 @@ describe("database client", () => {
     );
     expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).toBeNull();
 
-    // Retry succeeds cleanly
-    const plainDb3 = createMockDb({
-      getFirstAsync: jest
-        .fn()
-        .mockResolvedValueOnce({ count: 1 })
-        .mockResolvedValueOnce({ user_version: 4 }),
-      runAsync: jest.fn(async () => {
-        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "good-enc");
-        return { changes: 0, lastInsertRowId: 0 };
-      }),
-    });
-    const goodEncryptedDb = createMockDb();
-    jest
-      .mocked(SQLite.openDatabaseAsync)
-      .mockResolvedValueOnce(plainDb3)
-      .mockResolvedValueOnce(goodEncryptedDb);
-
-    const db = await openDatabase();
-    expect(db).toBe(goodEncryptedDb);
-    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
-      "good-enc"
+    // A cópia continua disponível se a restauração for interrompida.
+    const backup = new Directory(TEST_DB_DIR_URI)
+      .list()
+      .find((entry) => /^emdia\.db\.plain-bak-\d+$/.test(entry.name));
+    expect(backup).toBeDefined();
+    expect(await new File(TEST_DB_DIR_URI, backup!.name).text()).toBe(
+      "original-plaintext-1"
     );
+    await expect(openDatabase()).rejects.toThrow("backup de migração");
   });
-
   it("quarantines unreadable encrypted database when key is missing (with or without migration marker) without deleting it and opens a clean DB without looping", async () => {
     // Case 1: migration marker set (e.g. iCloud restore to new device) and key missing
     await storage.setStored(DB_ENCRYPTION_STATE_KEY, "done");

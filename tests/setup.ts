@@ -90,6 +90,14 @@ class MockFile {
     mockFileContents.delete(this.uri);
   }
 
+  copySync(destination: MockFile, options?: { overwrite?: boolean }): void {
+    const content = mockFileContents.get(this.uri);
+    if (content === undefined) throw new Error("Source not found");
+    if (mockFileContents.has(destination.uri) && !options?.overwrite)
+      throw new Error("Destination exists");
+    mockFileContents.set(destination.uri, content);
+  }
+
   moveSync(
     destination: MockFile | MockDirectory,
     options?: { overwrite?: boolean }

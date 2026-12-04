@@ -97,6 +97,22 @@ function moveDatabaseFiles(
   }
 }
 
+function copyDatabaseFiles(
+  dirUri: string,
+  fromBaseName: string,
+  toBaseName: string,
+  overwrite: boolean
+): void {
+  for (const suffix of [...SQLITE_SIDECAR_SUFFIXES.slice(1), ""]) {
+    const source = new File(dirUri, `${fromBaseName}${suffix}`);
+    if (source.exists) {
+      source.copySync(new File(dirUri, `${toBaseName}${suffix}`), {
+        overwrite,
+      });
+    }
+  }
+}
+
 function findPlaintextBackup(dirUri: string): string | null {
   const directory = new Directory(dirUri);
   if (!directory.exists) return null;
@@ -245,10 +261,11 @@ async function migrateOrQuarantineExistingDatabase(
     await plainDb.closeAsync();
     plainDb = null;
 
-    moveDatabaseFiles(paths.dirUri, DATABASE_NAME, backupName);
+    copyDatabaseFiles(paths.dirUri, DATABASE_NAME, backupName, false);
     let encryptedDb: SQLite.SQLiteDatabase | null = null;
 
     try {
+      deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
       moveDatabaseFiles(paths.dirUri, tempEncName, DATABASE_NAME);
       encryptedDb = await openEncryptedConnection(newKey);
       const integrity = await encryptedDb.getAllAsync<{
@@ -270,7 +287,7 @@ async function migrateOrQuarantineExistingDatabase(
         await ignoreFailure(encryptedDb.closeAsync());
       }
       deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
-      moveDatabaseFiles(paths.dirUri, backupName, DATABASE_NAME);
+      copyDatabaseFiles(paths.dirUri, backupName, DATABASE_NAME, true);
       throw swapError;
     }
 

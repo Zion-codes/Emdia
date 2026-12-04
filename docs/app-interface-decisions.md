@@ -300,3 +300,22 @@ O SQLite era aberto sem criptografia (`src/database/client.ts`) e, no iOS, o arq
 ### Validação visual pendente
 
 A validação visual em 360/390 dp, com fonte a 100%/200%, nos temas claro e escuro precisa ser concluída em um aparelho.
+
+## ZIO-59: Erros por campo e confirmação ao descartar lançamentos
+
+**Data:** 2026-12-04
+
+**Status:** Aprovada e implementada
+
+### Decisão
+
+- A criação e edição de lançamento validam todos os campos relevantes no envio, e apenas os campos do passo atual ao continuar. Erros de nome, parcelas, valor e responsável aparecem junto ao respectivo controle, com estado inválido acessível e foco no primeiro erro na ordem visual (Parcelas antes de Valor).
+- Erros de entrada ficam por campo. Falhas de operação e conflitos de duplicidade continuam no aviso global; a ação de confirmação “Salvar mesmo assim” permanece disponível para duplicidade.
+- X, toque no fundo, voltar do sistema e Cancelar na edição usam a mesma solicitação de fechamento. Quando o rascunho difere do snapshot inicial completo, a pessoa pode continuar editando ou confirmar o descarte. Durante o envio, a solicitação é ignorada. Voltar no wizard muda de passo sem descartar.
+- O snapshot cobre tipo, nome, valor, data local, parcelas, recorrência, categoria, responsável, cartão, notas, modo do valor, distribuição dos centavos e escopo da edição recorrente. Restaurar os valores iniciais elimina o estado alterado.
+- A hidratação assíncrona de valor e vencimento atualiza os campos não tocados e seus valores iniciais; campos já editados preservam o rascunho. Essa regra também evita alertas falsos quando a carga automática termina.
+- Os componentes compartilhados recebem suporte opcional a `requestClose`, refs e mensagens de erro, sem alterar os demais usos.
+
+### Validação em aparelho
+
+TalkBack/VoiceOver, teclado e fonte em 200% precisam ser validados em um aparelho.

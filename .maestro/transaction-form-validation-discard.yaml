@@ -1,0 +1,56 @@
+# Erro por campo, cancelamento da confirmação e descarte explícito do rascunho.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+- tapOn:
+    id: "action-create-transaction"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Rascunho E2E"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-next-button"
+- tapOn:
+    id: "tx-form-amount-input"
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-next-button"
+- assertVisible:
+    id: "tx-form-amount-error"
+- assertVisible: "Informe um valor válido maior que zero."
+
+# Cancelar a confirmação mantém o rascunho e a etapa atual.
+- tapOn:
+    id: "tx-form-close"
+- assertVisible: "Descartar alterações?"
+- tapOn: "Continuar editando"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-cancel-button"
+- assertVisible:
+    id: "tx-form-name-input"
+- assertVisible: "Rascunho E2E"
+- assertNotVisible: "Descartar alterações?"
+
+# Confirmar o descarte fecha; abrir de novo começa sem o nome anterior.
+- tapOn:
+    id: "tx-form-close"
+- tapOn: "Descartar"
+- assertNotVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "action-create-transaction"
+- assertVisible:
+    id: "transaction-form-modal"
+- assertVisible:
+    id: "tx-form-name-input"
+- assertNotVisible: "Rascunho E2E"

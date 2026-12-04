@@ -1,4 +1,4 @@
-import { type JSX } from "react";
+import { type JSX, type Ref, useId } from "react";
 import { TextInput, View } from "react-native";
 import { createThemedStyles, useColors, useThemedStyles } from "../theme";
 import {
@@ -14,6 +14,7 @@ import {
   parseAmount,
 } from "../utils/format";
 import { Text } from "./Text";
+import { describedBy, invalid } from "../a11y";
 
 export const MONEY_INPUT_MAX_CENTS = 99_999_999_999;
 
@@ -25,6 +26,9 @@ type MoneyInputProps = {
   hasError?: boolean;
   placeholder?: string;
   testID?: string;
+  ref?: Ref<TextInput>;
+  errorMessage?: string;
+  errorID?: string;
 };
 
 function toCents(value: string): number {
@@ -48,11 +52,18 @@ export function MoneyInput({
   hasError = false,
   placeholder = "0,00",
   testID,
+  ref,
+  errorMessage,
+  errorID,
 }: MoneyInputProps): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
+  const generatedID = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const cents = toCents(value);
   const amount = cents / 100;
+  const errorNativeID =
+    errorID ??
+    (testID ? `${testID}-error` : `money-input-${generatedID}-error`);
   const displayText =
     value.trim() === "" ? "" : formatCurrency(amount).replace(/^R\$\s*/, "");
 
@@ -77,17 +88,21 @@ export function MoneyInput({
       <View
         style={[
           styles.field,
-          hasError ? styles.fieldError : undefined,
+          hasError || errorMessage ? styles.fieldError : undefined,
           disabled ? styles.disabled : undefined,
         ]}
       >
         <Text style={styles.prefix}>R$</Text>
         <TextInput
+          ref={ref}
           value={displayText}
           onChangeText={handleChangeText}
           editable={!disabled}
           accessibilityState={{ disabled }}
           accessibilityLabel={`${accessibilityLabel}, ${describeCents(cents)}`}
+          accessibilityHint={errorMessage}
+          {...invalid(Boolean(errorMessage))}
+          {...describedBy(errorMessage ? errorNativeID : undefined)}
           keyboardType="number-pad"
           placeholder={placeholder}
           placeholderTextColor={colors.placeholder}
@@ -95,6 +110,16 @@ export function MoneyInput({
           style={styles.input}
         />
       </View>
+      {errorMessage ? (
+        <Text
+          nativeID={errorNativeID}
+          accessibilityLiveRegion="polite"
+          style={styles.errorText}
+          testID={errorNativeID}
+        >
+          {errorMessage}
+        </Text>
+      ) : null}
       <Text
         accessibilityLiveRegion="polite"
         style={styles.preview}
@@ -140,4 +165,5 @@ const themedStyles = createThemedStyles((colors) => ({
     ...typography.meta,
     color: colors.textMuted,
   },
+  errorText: { ...typography.meta, color: colors.danger },
 }));

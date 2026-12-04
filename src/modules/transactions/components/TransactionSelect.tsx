@@ -1,4 +1,4 @@
-import { type JSX, useState } from "react";
+import { type ElementRef, type JSX, type Ref, useState } from "react";
 import { TextInput, TouchableOpacity, View } from "react-native";
 import { Icon } from "../../../shared/components/Icon";
 import { Text } from "../../../shared/components/Text";
@@ -13,6 +13,7 @@ import {
   spacing,
   typography,
 } from "../../../theme/tokens";
+import { describedBy, invalid } from "../../../shared/a11y";
 
 type Option = { id: string; name: string };
 
@@ -22,12 +23,16 @@ export function TransactionSelect({
   value,
   onChange,
   testID,
+  ref,
+  errorMessage,
 }: {
   label: string;
   options: Option[];
   value: string;
   onChange: (id: string) => void;
   testID: string;
+  ref?: Ref<ElementRef<typeof TouchableOpacity>>;
+  errorMessage?: string;
 }): JSX.Element {
   const styles = useThemedStyles(themedStyles);
   const colors = useColors();
@@ -42,15 +47,19 @@ export function TransactionSelect({
     <View style={styles.group}>
       <Text style={styles.label}>{label}</Text>
       <TouchableOpacity
+        ref={ref}
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${selected}`}
         accessibilityState={{ expanded }}
+        accessibilityHint={errorMessage}
+        {...invalid(Boolean(errorMessage))}
+        {...describedBy(errorMessage ? `${testID}-error` : undefined)}
         testID={testID}
         onPress={() => {
           setExpanded(!expanded);
           setSearch("");
         }}
-        style={styles.field}
+        style={[styles.field, errorMessage ? styles.fieldError : undefined]}
       >
         <Text style={styles.name}>{selected}</Text>
         <Icon
@@ -60,6 +69,16 @@ export function TransactionSelect({
           color={colors.textMuted}
         />
       </TouchableOpacity>
+      {errorMessage ? (
+        <Text
+          nativeID={`${testID}-error`}
+          accessibilityLiveRegion="polite"
+          style={styles.errorText}
+          testID={`${testID}-error`}
+        >
+          {errorMessage}
+        </Text>
+      ) : null}
       {expanded && (
         <View style={styles.group}>
           <TextInput
@@ -111,6 +130,8 @@ const themedStyles = createThemedStyles((colors) => ({
     paddingHorizontal: spacing.s12,
   },
   selected: { backgroundColor: colors.accentMuted, borderColor: colors.accent },
+  fieldError: { borderColor: colors.danger },
+  errorText: { ...typography.meta, color: colors.danger },
   name: { flex: 1, ...typography.body, color: colors.text },
   input: { ...typography.body, color: colors.text },
 }));

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { useState } from "react";
+import { createRef, useState } from "react";
+import { TextInput } from "react-native";
 import { MoneyInput, MONEY_INPUT_MAX_CENTS } from "./MoneyInput";
 
 jest.mock("../../state/privacy", () => ({
@@ -141,5 +142,45 @@ describe("MoneyInput", () => {
     );
     expect(screen.getByLabelText(/^Valor/)).toHaveDisplayValue("0,00");
     expect(screen.getByText(/Valor: R\$\s0,00/)).toBeTruthy();
+  });
+
+  it("forwards the input ref and associates an accessible field error", async () => {
+    const ref = createRef<TextInput>();
+    await render(
+      <MoneyInput
+        ref={ref}
+        value="0,00"
+        onChangeValue={jest.fn()}
+        accessibilityLabel="Valor total"
+        errorMessage="Informe um valor válido maior que zero."
+        testID="amount"
+      />
+    );
+
+    const input = screen.getByTestId("amount");
+    const error = screen.getByTestId("amount-error");
+    expect(ref.current).toBeTruthy();
+    expect(input.props.accessibilityHint).toBe(
+      "Informe um valor válido maior que zero."
+    );
+    expect(error.props.nativeID).toBe("amount-error");
+    expect(error.props.accessibilityLiveRegion).toBe("polite");
+  });
+
+  it("generates an accessible error ID when no testID is provided", async () => {
+    await render(
+      <MoneyInput
+        value=""
+        onChangeValue={jest.fn()}
+        accessibilityLabel="Valor"
+        errorMessage="Informe um valor válido maior que zero."
+      />
+    );
+
+    const error = screen.getByText("Informe um valor válido maior que zero.");
+    expect(error.props.nativeID).toMatch(/^money-input-.+-error$/);
+    expect(screen.getByLabelText(/^Valor/).props.accessibilityHint).toBe(
+      "Informe um valor válido maior que zero."
+    );
   });
 });

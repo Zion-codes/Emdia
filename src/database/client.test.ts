@@ -24,7 +24,9 @@ function createMockDb(
   const db = {
     execAsync: jest.fn().mockResolvedValue(undefined),
     getFirstAsync: jest.fn().mockResolvedValue({ count: 0 }),
-    getAllAsync: jest.fn().mockResolvedValue([]),
+    getAllAsync: jest.fn(async (sql: string) =>
+      sql === "PRAGMA integrity_check;" ? [{ integrity_check: "ok" }] : []
+    ),
     runAsync: jest.fn().mockResolvedValue({ changes: 0, lastInsertRowId: 0 }),
     withTransactionAsync: jest.fn(async (task: () => Promise<void>) => {
       await task();
@@ -279,20 +281,49 @@ describe("database client", () => {
     seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
     seedDiskDatabase(DATABASE_NAME, "dados cifrados");
     await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, VALID_TEST_KEY);
-    jest
-      .mocked(SQLite.openDatabaseAsync)
-      .mockResolvedValueOnce(
-        createMockDb({
-          getFirstAsync: jest
-            .fn()
-            .mockRejectedValueOnce(new Error("abertura falhou")),
-        })
-      );
+    jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(
+      createMockDb({
+        getFirstAsync: jest
+          .fn()
+          .mockRejectedValueOnce(new Error("abertura falhou")),
+      })
+    );
     await expect(openDatabase()).rejects.toThrow("abertura falhou");
     expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
       "dados cifrados"
     );
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
+  });
+
+  it("preserva o original quando a integridade do banco cifrado falha", async () => {
+    seedDiskDatabase(DATABASE_NAME, "dados originais");
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        seedDiskDatabase(
+          `${DATABASE_NAME}.enc-tmp`,
+          "dados cifrados corrompidos"
+        );
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    const encryptedDb = createMockDb({
+      getAllAsync: jest.fn().mockResolvedValue([{ integrity_check: "erro" }]),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(encryptedDb);
+
+    await expect(openDatabase()).rejects.toThrow("integridade");
+    expect(encryptedDb.closeAsync).toHaveBeenCalled();
+    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+      "dados originais"
+    );
+    expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).toBeNull();
   });
 
   it("handles plaintext migration when PRAGMA user_version returns null", async () => {

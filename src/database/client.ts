@@ -251,6 +251,14 @@ async function migrateOrQuarantineExistingDatabase(
     try {
       moveDatabaseFiles(paths.dirUri, tempEncName, DATABASE_NAME);
       encryptedDb = await openEncryptedConnection(newKey);
+      const integrity = await encryptedDb.getAllAsync<{
+        integrity_check: string;
+      }>("PRAGMA integrity_check;");
+      if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") {
+        throw new Error(
+          "Falha na verificação de integridade do banco cifrado."
+        );
+      }
       await SecureStore.setItemAsync(
         DB_KEY_STORAGE_KEY,
         newKey,

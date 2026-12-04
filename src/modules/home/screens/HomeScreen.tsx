@@ -285,8 +285,13 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                     pressed && styles.shortcutPressed,
                   ]}
                 >
-                  <Icon name={shortcut.icon} size={20} color={colors.accent} />
-                  <Text numberOfLines={1} style={styles.shortcutLabel}>
+                  <Icon name={shortcut.icon} size={18} color={colors.accent} />
+                  <Text
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                    numberOfLines={1}
+                    style={styles.shortcutLabel}
+                  >
                     {shortcut.label}
                   </Text>
                 </Pressable>
@@ -385,8 +390,8 @@ const themedStyles = createThemedStyles((colors) => ({
   subtitle: { ...typography.body, color: colors.textMuted, marginTop: 4 },
   shortcuts: {
     flexDirection: "row",
-    gap: spacing.s10,
-    marginTop: spacing.s12,
+    gap: spacing.s6,
+    marginTop: spacing.s10,
   },
   shortcut: {
     flex: 1,
@@ -394,8 +399,8 @@ const themedStyles = createThemedStyles((colors) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.s4,
-    paddingVertical: spacing.s10,
-    paddingHorizontal: spacing.s6,
+    paddingVertical: spacing.s6,
+    paddingHorizontal: spacing.s4,
     borderRadius: radii.button,
     borderWidth: 1,
     borderColor: colors.border,
@@ -407,6 +412,7 @@ const themedStyles = createThemedStyles((colors) => ({
   },
   shortcutLabel: {
     ...typography.tabLabel,
+    fontSize: 11,
     color: colors.text,
     textAlign: "center",
   },

@@ -132,6 +132,10 @@ appId: app.zioncodes.emdia
     direction: UP
 - tapOn:
     id: "invoices-prev-month"
+- scrollUntilVisible:
+    element:
+      id: "invoice-limit-section"
+    direction: DOWN
 - tapOn:
     id: "invoice-pay-button"
 - assertVisible:

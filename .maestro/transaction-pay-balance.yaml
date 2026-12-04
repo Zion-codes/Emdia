@@ -57,11 +57,19 @@ appId: app.zioncodes.emdia
 - assertVisible:
     id: "home-to-pay-amount"
     text: "Falta pagar R\\$.*50,00"
+- scrollUntilVisible:
+    element:
+      id: "home-expense-total"
+    direction: DOWN
 - assertVisible:
     id: "home-expense-total"
     text: "R\\$.*50,00"
 
 # Pagamento
+- scrollUntilVisible:
+    element:
+      id: "home-shortcut-transactions"
+    direction: UP
 - tapOn:
     id: "home-shortcut-transactions"
 - assertVisible: "Quitar Conta E2E"
@@ -82,6 +90,10 @@ appId: app.zioncodes.emdia
 - assertVisible:
     id: "home-to-pay-amount"
     text: "Tudo pago"
+- scrollUntilVisible:
+    element:
+      id: "home-expense-total"
+    direction: DOWN
 - assertVisible:
     id: "home-expense-total"
     text: "R\\$.*50,00"
@@ -92,9 +104,17 @@ appId: app.zioncodes.emdia
 - assertVisible:
     id: "home-to-pay-amount"
     text: "Tudo pago"
+- scrollUntilVisible:
+    element:
+      id: "home-expense-total"
+    direction: DOWN
 - assertVisible:
     id: "home-expense-total"
     text: "R\\$.*50,00"
+- scrollUntilVisible:
+    element:
+      id: "home-shortcut-transactions"
+    direction: UP
 - tapOn:
     id: "home-shortcut-transactions"
 - assertVisible: "Conta E2E"

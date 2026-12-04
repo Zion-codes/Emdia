@@ -9,6 +9,7 @@ import { DatabaseError } from "../errors";
 import { effectiveOccurrenceSql } from "../effectiveOccurrence";
 import { fromCents, toPositiveCents } from "../money";
 import { generateUuid, nowIsoUtc } from "../utils";
+import { makeUndoReceipt, type UndoReceipt, type UndoSnapshot } from "./undo";
 
 export type InstallmentStatus = "PENDING" | "PAID";
 
@@ -532,6 +533,31 @@ export async function revertInstallmentPayment(
   id: string,
   options: RevertInstallmentOptions
 ): Promise<Installment> {
+  return revertInstallmentPaymentInternal(
+    db,
+    id,
+    options,
+    false
+  ) as Promise<Installment>;
+}
+
+export async function revertInstallmentPaymentWithUndo(
+  db: SQLite.SQLiteDatabase,
+  id: string,
+  options: RevertInstallmentOptions
+): Promise<{ installment: Installment; receipt: UndoReceipt }> {
+  return revertInstallmentPaymentInternal(db, id, options, true) as Promise<{
+    installment: Installment;
+    receipt: UndoReceipt;
+  }>;
+}
+
+async function revertInstallmentPaymentInternal(
+  db: SQLite.SQLiteDatabase,
+  id: string,
+  options: RevertInstallmentOptions,
+  captureUndo: boolean
+): Promise<Installment | { installment: Installment; receipt: UndoReceipt }> {
   assertConfirmed(
     options.confirmed === true,
     "Confirmação explícita é obrigatória para reverter o pagamento."
@@ -542,9 +568,28 @@ export async function revertInstallmentPayment(
     "O identificador da parcela é obrigatório."
   );
   let updatedRow: InstallmentRow | null = null;
+  let receipt: UndoReceipt | undefined;
 
   await db.withExclusiveTransactionAsync(async (txn) => {
     const existing = await getActiveInstallmentRow(txn, validId);
+    const installmentBefore = captureUndo
+      ? await txn.getFirstAsync<Record<string, string | number | null>>(
+          `SELECT * FROM installments WHERE id = ?`,
+          validId
+        )
+      : null;
+    const transactionBefore = captureUndo
+      ? await txn.getFirstAsync<Record<string, string | number | null>>(
+          `SELECT * FROM transactions WHERE id = ?`,
+          existing.transaction_id
+        )
+      : null;
+    const paymentRows = captureUndo
+      ? await txn.getAllAsync<Record<string, string | number | null>>(
+          `SELECT * FROM installment_payments WHERE installment_id = ? AND deleted_at IS NULL`,
+          validId
+        )
+      : [];
 
     if (existing.status === "PENDING" && existing.paid_amount === 0) {
       throw new DatabaseError(
@@ -567,12 +612,42 @@ export async function revertInstallmentPayment(
       paid_at: cache.paidAt,
       updated_at: timestamp,
     };
+    if (captureUndo) {
+      const installmentAfter = await txn.getFirstAsync<
+        Record<string, string | number | null>
+      >(`SELECT * FROM installments WHERE id = ?`, validId);
+      const transactionAfter = await txn.getFirstAsync<
+        Record<string, string | number | null>
+      >(`SELECT * FROM transactions WHERE id = ?`, existing.transaction_id);
+      const paymentSnapshots: UndoSnapshot[] = [];
+      for (const before of paymentRows) {
+        const after = await txn.getFirstAsync<
+          Record<string, string | number | null>
+        >(
+          `SELECT * FROM installment_payments WHERE id = ?`,
+          before.id as string
+        );
+        if (after?.deleted_at === timestamp)
+          paymentSnapshots.push({ before, after });
+      }
+      receipt = makeUndoReceipt({
+        kind: "payment-reversal",
+        id: validId,
+        timestamp,
+        transaction: { before: transactionBefore!, after: transactionAfter! },
+        installments: [
+          { before: installmentBefore!, after: installmentAfter! },
+        ],
+        payments: paymentSnapshots,
+      });
+    }
   });
 
-  return mapInstallmentRow(
+  const installment = mapInstallmentRow(
     updatedRow as unknown as InstallmentRow,
     toLocalDateKey()
   );
+  return captureUndo ? { installment, receipt: receipt! } : installment;
 }
 
 async function listGroupInstallmentRows(

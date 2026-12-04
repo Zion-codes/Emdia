@@ -19,6 +19,7 @@ import {
 import { distributeCents, fromCents, toPositiveCents } from "../money";
 import { generateUuid, nowIsoUtc } from "../utils";
 import type { Installment, InstallmentStatus } from "./installments";
+import { makeUndoReceipt, type UndoReceipt, type UndoSnapshot } from "./undo";
 
 export type TransactionType = "INCOME" | "EXPENSE";
 export type AmountMode = "total" | "per_installment";
@@ -1663,14 +1664,32 @@ export async function deleteTransaction(
   db: SQLite.SQLiteDatabase,
   id: string
 ): Promise<void> {
+  await deleteTransactionInternal(db, id, false);
+}
+
+export async function deleteTransactionWithUndo(
+  db: SQLite.SQLiteDatabase,
+  id: string
+): Promise<UndoReceipt> {
+  return (await deleteTransactionInternal(db, id, true)) as UndoReceipt;
+}
+
+async function deleteTransactionInternal(
+  db: SQLite.SQLiteDatabase,
+  id: string,
+  captureUndo: boolean
+): Promise<UndoReceipt | void> {
   const validId = validateRequiredId(
     id,
     "O identificador do lançamento é obrigatório."
   );
 
+  let receipt: UndoReceipt | undefined;
   await db.withExclusiveTransactionAsync(async (txn) => {
-    const existing = await txn.getFirstAsync<{ id: string }>(
-      `SELECT id
+    const existing = await txn.getFirstAsync<
+      Record<string, string | number | null>
+    >(
+      `SELECT *
        FROM transactions
        WHERE id = ? AND deleted_at IS NULL`,
       validId
@@ -1692,6 +1711,13 @@ export async function deleteTransaction(
     }
 
     const timestamp = nowIsoUtc();
+
+    const installmentRows = captureUndo
+      ? await txn.getAllAsync<Record<string, string | number | null>>(
+          `SELECT * FROM installments WHERE transaction_id = ? AND deleted_at IS NULL AND paid_amount = 0`,
+          validId
+        )
+      : [];
 
     await txn.runAsync(
       `UPDATE installments
@@ -1715,7 +1741,30 @@ export async function deleteTransaction(
         validId
       );
     }
+
+    if (captureUndo) {
+      const afterTransaction = await txn.getFirstAsync<
+        Record<string, string | number | null>
+      >(`SELECT * FROM transactions WHERE id = ?`, validId);
+      const changedInstallments: UndoSnapshot[] = [];
+      for (const before of installmentRows) {
+        const after = await txn.getFirstAsync<
+          Record<string, string | number | null>
+        >(`SELECT * FROM installments WHERE id = ?`, before.id as string);
+        if (after?.deleted_at === timestamp)
+          changedInstallments.push({ before, after });
+      }
+      receipt = makeUndoReceipt({
+        kind: "deletion",
+        id: validId,
+        timestamp,
+        transaction: { before: existing, after: afterTransaction! },
+        installments: changedInstallments,
+        payments: [],
+      });
+    }
   });
+  return receipt;
 }
 
 export async function getTransactionDeletionSummary(

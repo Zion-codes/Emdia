@@ -396,6 +396,15 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     const validStoredKey =
       storedKey !== null && HEX_KEY_REGEX.test(storedKey) ? storedKey : null;
     const paths = getDatabasePaths();
+    if (
+      paths === null &&
+      (await SecureStore.getItemAsync(
+        DB_RECOVERY_MARKER,
+        SECURE_STORE_OPTIONS
+      )) !== null
+    ) {
+      throw new Error("Diretório do banco indisponível durante a recuperação.");
+    }
     const dbFileExists =
       paths !== null && new File(paths.dirUri, DATABASE_NAME).exists;
 

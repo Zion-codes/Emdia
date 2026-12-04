@@ -484,6 +484,21 @@ describe("database client", () => {
     expect(await new File(TEST_DB_DIR_URI, backupName).text()).toBe("original");
   });
 
+  it("não abre outro banco quando há recuperação pendente sem diretório", async () => {
+    await SecureStore.setItemAsync(
+      "emdia_sqlite_recovery_v1",
+      `${DATABASE_NAME}.plain-bak-20`
+    );
+    Object.defineProperty(SQLite, "defaultDatabaseDirectory", {
+      value: undefined,
+      configurable: true,
+    });
+    await expect(openDatabase()).rejects.toThrow(
+      "Diretório do banco indisponível"
+    );
+    expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
+  });
+
   it("não descarta banco temporário de migração anterior", async () => {
     seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
     seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "dados temporários");

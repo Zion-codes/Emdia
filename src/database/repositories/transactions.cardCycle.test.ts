@@ -160,6 +160,7 @@ describe("transactions repository: card closing day", () => {
 
       const duplicates = await findDuplicateTransactions(db, {
         name: "Compra",
+        type: "EXPENSE",
         amount: 300,
         dueDate: "2026-11-28",
         ownerId,
@@ -169,6 +170,7 @@ describe("transactions repository: card closing day", () => {
 
       const withoutCard = await findDuplicateTransactions(db, {
         name: "Compra",
+        type: "EXPENSE",
         amount: 300,
         dueDate: "2026-11-28",
         ownerId,

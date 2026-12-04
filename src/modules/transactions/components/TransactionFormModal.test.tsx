@@ -796,6 +796,51 @@ describe("TransactionFormModal", () => {
     sheet.mockRestore();
   });
 
+  it("repassa o tipo Entrada selecionado na criação e na confirmação de duplicata", async () => {
+    mockCreateTransaction
+      .mockRejectedValueOnce(
+        new DatabaseError("CONFLICT", "Lançamento duplicado detectado.")
+      )
+      .mockResolvedValueOnce({} as never);
+
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={null}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("tx-form-type-income"));
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-name-input"),
+      "Reembolso"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "80"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-owner"));
+    await fireEvent.press(screen.getByTestId("tx-form-owner-owner-2"));
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+
+    await fireEvent.press(
+      await screen.findByTestId("tx-form-confirm-duplicate-button")
+    );
+
+    await waitFor(() => expect(mockCreateTransaction).toHaveBeenCalledTimes(2));
+    expect(mockCreateTransaction.mock.calls.map(([, input]) => input)).toEqual([
+      expect.objectContaining({ type: "INCOME", allowDuplicate: false }),
+      expect.objectContaining({ type: "INCOME", allowDuplicate: true }),
+    ]);
+  });
+
   it("edits transaction metadata and displays generic error on failure", async () => {
     const onClose = jest.fn();
     const onSuccess = jest.fn();

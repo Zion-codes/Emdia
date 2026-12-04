@@ -296,6 +296,7 @@ describe("transactions repository", () => {
 
     const foundDuplicates = await findDuplicateTransactions(db, {
       name: "  café da manhã ",
+      type: "EXPENSE",
       amount: 35,
       dueDate: "2026-05-10",
       ownerId: selfOwner!.id,
@@ -1455,6 +1456,118 @@ describe("transactions repository", () => {
       status: "PAID",
     });
     expect(marPaidOnly).toHaveLength(0);
+  });
+
+  describe("duplicata considera o tipo do lançamento (ZIO-48)", () => {
+    const base = {
+      name: "Reembolso",
+      amount: 80,
+      dueDate: "2026-06-10",
+    };
+
+    it("não trata entrada e saída iguais como duplicatas", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const expense = await createTransaction(db, {
+        ...base,
+        type: "EXPENSE",
+        ownerId: owner.id,
+      });
+
+      const income = await createTransaction(db, {
+        ...base,
+        type: "INCOME",
+        ownerId: owner.id,
+      });
+
+      expect(income.id).not.toBe(expense.id);
+      expect(
+        await findDuplicateTransactions(db, {
+          ...base,
+          type: "INCOME",
+          ownerId: owner.id,
+        })
+      ).toEqual([expect.objectContaining({ id: income.id })]);
+      expect(
+        await findDuplicateTransactions(db, {
+          ...base,
+          type: "EXPENSE",
+          ownerId: owner.id,
+        })
+      ).toEqual([expect.objectContaining({ id: expense.id })]);
+    });
+
+    it("continua bloqueando duas saídas ou duas entradas iguais e respeita allowDuplicate", async () => {
+      const owner = (await getSelfOwner(db))!;
+
+      for (const type of ["EXPENSE", "INCOME"] as const) {
+        await createTransaction(db, { ...base, type, ownerId: owner.id });
+
+        await expect(
+          createTransaction(db, { ...base, type, ownerId: owner.id })
+        ).rejects.toMatchObject({ code: "CONFLICT" });
+
+        await expect(
+          createTransaction(db, {
+            ...base,
+            type,
+            ownerId: owner.id,
+            allowDuplicate: true,
+          })
+        ).resolves.toBeDefined();
+
+        expect(
+          await findDuplicateTransactions(db, {
+            ...base,
+            type,
+            ownerId: owner.id,
+          })
+        ).toHaveLength(2);
+      }
+    });
+
+    it("valida o tipo informado na busca de duplicatas", async () => {
+      const owner = (await getSelfOwner(db))!;
+
+      await expect(
+        findDuplicateTransactions(db, {
+          ...base,
+          type: "OTHER" as never,
+          ownerId: owner.id,
+        })
+      ).rejects.toThrow("O tipo do lançamento deve ser INCOME ou EXPENSE.");
+    });
+
+    it("aplica o tipo também na divisão entre responsáveis", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const friend = await createOwner(db, { name: "Bia" });
+      const split = (
+        type: "INCOME" | "EXPENSE",
+        extra: { allowDuplicate?: boolean } = {}
+      ): ReturnType<typeof createSplitTransaction> =>
+        createSplitTransaction(db, {
+          name: "Rateio",
+          type,
+          totalAmount: 100,
+          dueDate: "2026-06-10",
+          parts: [
+            { ownerId: owner.id, amount: 50 },
+            { ownerId: friend.id, amount: 50 },
+          ],
+          ...extra,
+        });
+
+      await split("EXPENSE");
+      await expect(split("INCOME")).resolves.toHaveLength(2);
+      await expect(split("EXPENSE")).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      await expect(split("INCOME")).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      await expect(
+        split("EXPENSE", { allowDuplicate: true })
+      ).resolves.toHaveLength(2);
+    });
   });
 
   describe("guarda de troca de tipo na edição (ZIO-43)", () => {

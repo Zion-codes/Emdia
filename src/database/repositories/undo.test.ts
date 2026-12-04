@@ -275,11 +275,16 @@ describe("undo repository", () => {
       secondInstallment,
       { confirmed: true }
     );
-    await registerInstallmentPayment(db, {
-      installmentId: secondInstallment,
-      amount: 80,
-      paidAt: "2026-02-11",
-    });
+    await db.runAsync(
+      `INSERT INTO installment_payments (id, installment_id, amount, paid_at, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+      "payment-over-cap",
+      secondInstallment,
+      8000,
+      "2026-02-11",
+      "2026-02-11T00:00:00.000Z",
+      "2026-02-11T00:00:00.000Z"
+    );
     await expect(undoPaymentReversal(db, secondReceipt)).rejects.toThrow(
       "Não foi possível desfazer esta ação porque os dados foram alterados"
     );

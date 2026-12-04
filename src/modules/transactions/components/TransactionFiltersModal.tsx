@@ -189,7 +189,7 @@ function TransactionFiltersContent({
                 includeOverdue: nextValue,
               }))
             }
-            trackColor={{ false: colors.border, true: colors.accent }}
+            trackColor={{ false: colors.borderStrong, true: colors.accent }}
             thumbColor={colors.surface}
             testID="filter-include-overdue-switch"
           />

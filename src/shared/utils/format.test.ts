@@ -8,6 +8,7 @@ import {
   formatMonth,
   formatMonthYear,
   HIDDEN_MONEY,
+  normalizeSpokenMoney,
   parseAmount,
   toMonthKey,
 } from "./format";
@@ -16,6 +17,18 @@ describe("format utilities", () => {
   it("formats currency and hidden money constant", () => {
     expect(HIDDEN_MONEY).toBe("R$ ••••");
     expect(formatCurrency(1234.56)).toContain("1.234,56");
+  });
+
+  it("normalizes masked amounts in spoken text only", () => {
+    expect(normalizeSpokenMoney(`Falta pagar: ${HIDDEN_MONEY}`)).toBe(
+      "Falta pagar: valor oculto"
+    );
+    expect(normalizeSpokenMoney(`${HIDDEN_MONEY} e ${HIDDEN_MONEY}`)).toBe(
+      "valor oculto e valor oculto"
+    );
+    expect(normalizeSpokenMoney("Pago R$ 0,00 e saldo -R$ 2,00")).toBe(
+      "Pago R$ 0,00 e saldo -R$ 2,00"
+    );
   });
 
   it("formats dates in pt-BR", () => {

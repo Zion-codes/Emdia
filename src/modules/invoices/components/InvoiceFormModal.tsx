@@ -182,6 +182,7 @@ function InvoiceFormContent({
           value={name}
           onChangeText={setName}
           placeholder="Ex.: Nubank, Itaú Black"
+          accessibilityLabel="Nome do cartão"
           placeholderTextColor={colors.placeholder}
           testID="invoice-name-input"
           style={styles.input}
@@ -210,6 +211,7 @@ function InvoiceFormContent({
             keyboardType="number-pad"
             maxLength={2}
             placeholder="Ex.: 10"
+            accessibilityLabel="Vencimento (dia)"
             placeholderTextColor={colors.placeholder}
             testID="invoice-due-day-input"
             style={styles.input}
@@ -217,13 +219,14 @@ function InvoiceFormContent({
         </View>
 
         <View style={styles.halfField}>
-          <Text style={styles.label}>Fechamento (opcional)</Text>
+          <Text style={styles.label}>Fechamento (dia, opcional)</Text>
           <TextInput
             value={closingDayInput}
             onChangeText={setClosingDayInput}
             keyboardType="number-pad"
             maxLength={2}
             placeholder="Ex.: 3"
+            accessibilityLabel="Fechamento (dia, opcional)"
             placeholderTextColor={colors.placeholder}
             testID="invoice-closing-day-input"
             style={styles.input}
@@ -380,7 +383,7 @@ const themedStyles = createThemedStyles((colors) => ({
     minHeight: controlHeight.input,
     borderRadius: radii.control,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.background,
     paddingHorizontal: spacing.s12,
     color: colors.text,

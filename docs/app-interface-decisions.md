@@ -336,3 +336,12 @@ TalkBack/VoiceOver, teclado e fonte em 200% precisam ser validados em um aparelh
 ### Validação em aparelho
 
 TalkBack/VoiceOver, fonte ampliada, tema escuro e teclado precisam ser validados em um aparelho.
+
+
+## ZIO-63: Acessibilidade, contraste e privacidade falada
+
+### Decisão
+
+- Quitar e Estornar na lista são ações com papel `button`, sem estado `checked`, pois abrem diálogos; preservam os rótulos, ações, conteúdo de status e ausência de ação em lançamentos projetados.
+- O valor mascarado continua visualmente como `R$ ••••`; leitores de tela recebem `valor oculto` no contexto da frase, sem expor o montante real.
+- Campos funcionais e trilhos desligados de switches usam `borderStrong` para maior contraste.

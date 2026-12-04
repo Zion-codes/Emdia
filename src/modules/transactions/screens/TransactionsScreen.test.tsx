@@ -255,8 +255,8 @@ describe("TransactionsScreen", () => {
     expect(screen.getByText("Parcial")).toBeTruthy();
     expect(screen.getAllByText("Projetada")).toHaveLength(2);
     expect(
-      screen.getByLabelText("Quitar Mercado").props.accessibilityState.checked
-    ).toBe(false);
+      screen.getByLabelText("Quitar Mercado").props.accessibilityRole
+    ).toBe("button");
     expect(screen.getByText(/2\/6/)).toBeTruthy();
     expect(screen.getByText(/Recorrente/)).toBeTruthy();
 

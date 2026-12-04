@@ -332,6 +332,7 @@ export function SettingsScreen({
                   true: colors.accent,
                 }}
                 thumbColor={colors.surface}
+                accessibilityLabel="Proteção ao abrir o aplicativo"
                 testID="biometric-lock-toggle"
               />
             </View>
@@ -441,6 +442,7 @@ export function SettingsScreen({
                 }
               }}
               placeholder="Seu nome"
+              accessibilityLabel="Nome do perfil"
               placeholderTextColor={colors.placeholder}
               style={styles.input}
               autoFocus
@@ -1053,7 +1055,7 @@ const themedStyles = createThemedStyles((colors) => ({
     minHeight: controlHeight.input,
     borderRadius: radii.control,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.background,
     paddingHorizontal: spacing.s16,
     paddingVertical: spacing.s10,

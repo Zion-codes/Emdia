@@ -273,8 +273,7 @@ export function TransactionsScreen({
           </View>
         ) : (
           <TouchableOpacity
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: paid }}
+            accessibilityRole="button"
             accessibilityLabel={`${paid ? "Estornar" : "Quitar"} ${item.name}`}
             style={[styles.toggle, paid && styles.settledToggle]}
             onPress={() =>

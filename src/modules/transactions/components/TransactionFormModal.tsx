@@ -883,7 +883,10 @@ function TransactionFormContent({
                   value={recurrence}
                   onValueChange={handleRecurrenceToggle}
                   disabled={isInstallmentsMultiple}
-                  trackColor={{ false: colors.border, true: colors.accent }}
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: colors.accent,
+                  }}
                   thumbColor={colors.surface}
                   accessibilityLabel="Repete todo mês"
                   testID="tx-form-recurrence-switch"
@@ -1387,7 +1390,7 @@ const themedStyles = createThemedStyles((colors) => ({
     minHeight: controlHeight.input,
     borderRadius: radii.control,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.background,
     paddingHorizontal: spacing.s12,
     color: colors.text,

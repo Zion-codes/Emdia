@@ -230,3 +230,30 @@ Lançamentos criados antes desta mudança **não são migrados nem remanejados**
 
 - Alterações pontuais (`"Só esta"`) em nome, categoria, responsável, valor ou data ficam isoladas na ocorrência escolhida e não afetam histórico nem meses futuros projetados.
 - Recorrências encerradas mantêm suas ocorrências materializadas e podem voltar a gerar parcelas futuras ao serem reativadas.
+
+## ZIO-45: Unificação da remoção de meta mensal e orçamento por categoria
+
+**Data:** 2026-12-03  
+**Status:** Aprovada e implementada
+
+### Contexto
+
+`removeGoalFromMonth` (`src/database/repositories/goals.ts`) já interrompia a meta no mês escolhido (gravando `0` quando havia valor efetivo anterior ou aplicando soft delete na linha do mês quando não havia) e aplicava soft delete em todos os registros futuros (`since > mês`), fazendo com que a meta deixasse de valer do mês em diante. Já `removeCategoryBudget` (`src/database/repositories/categories.ts`) apenas gravava `0` (ou apagava a linha) no mês via `writeBudget`, mantendo orçamentos já agendados para meses posteriores (`month > mês`) que voltavam a vigorar depois. Além disso, a interface ainda não oferecia remoção da meta em `HomeGoal` (`src/modules/home/components/HomeGoalBudgets.tsx`) nem confirmação explícita antes de remover meta ou orçamento de categoria.
+
+### Decisão
+
+- **Semântica única ("deixar de ter a partir deste mês"):** para meta mensal e orçamento por categoria, remover a partir de `mês` deixa o mês escolhido e todos os seguintes sem valor:
+  - Se havia valor efetivo positivo antes do mês (`since < mês` / `month < mês` com `amount > 0`), grava `0` no mês para interromper a herança;
+  - Se não havia valor efetivo anterior (sem registro anterior ou último registro anterior igual a `0`), aplica soft delete na linha do próprio mês em vez de gravar `0`;
+  - Aplica soft delete em todos os registros ativos futuros (`since > mês` em `goals`; `month > mês` para a categoria em `category_budgets`);
+  - Meses anteriores (`< mês`) permanecem inalterados;
+  - Definir um novo valor em um mês futuro após a remoção volta a valer normalmente a partir daquele mês futuro.
+- **Repositório (`categories.ts`):** `removeCategoryBudget` e `updateCategory` (quando `budget === null`) compartilham `removeCategoryBudgetInTxn` dentro de transação SQL exclusiva, mantendo schema e backup inalterados.
+- **Confirmação na interface:**
+  - `HomeGoal` (`src/modules/home/components/HomeGoalBudgets.tsx`): quando há meta definida no mês, exibe a ação `"Remover meta"` com confirmação explícita `"Remover a meta a partir de {mês por extenso}? Os meses seguintes também ficarão sem meta. Meses anteriores não mudam."` e botões `"Cancelar"` e `"Remover"` (destrutivo), chamando `removeGoalFromMonth` e invalidando `["monthly-summary"]`.
+  - `CategoriesScreen` (`src/modules/categories/screens/CategoriesScreen.tsx`): na edição de categoria com orçamento ativo, tanto a ação `"Remover orçamento"` quanto salvar com o campo de orçamento em branco exigem confirmação explícita `"Remover o orçamento de {categoria} a partir de {mês}? Os meses seguintes também ficarão sem orçamento. Meses anteriores não mudam."` com botões `"Cancelar"` e `"Remover"` (destrutivo), invalidando as queries de categorias, resumo mensal, lançamentos e faturas. Editar uma categoria sem orçamento mantendo o campo em branco não altera registros de orçamento.
+
+### Consequências
+
+- Meta mensal e orçamentos por categoria passam a ter exatamente a mesma regra de vigência e remoção a partir do mês escolhido.
+- O usuário é informado antes de confirmar que meses futuros agendados também ficarão sem meta ou orçamento e que meses anteriores não mudam.

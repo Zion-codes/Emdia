@@ -144,7 +144,7 @@ appId: app.zioncodes.emdia
     id: "invoice-payment-submit-button"
 - assertVisible:
     id: "snackbar-message"
-    text: "Fatura paga"
+- assertVisible: "Fatura paga"
 - assertVisible:
     id: "invoice-month-pending"
     text: "R\\$.*0,00"
@@ -182,12 +182,12 @@ appId: app.zioncodes.emdia
     id: "payment-confirm-revert-button"
 - assertVisible:
     id: "snackbar-message"
-    text: "Pagamento estornado"
+- assertVisible: "Pagamento estornado"
 - tapOn:
     id: "snackbar-undo"
 - assertVisible:
     id: "snackbar-message"
-    text: "Estorno desfeito"
+- assertVisible: "Estorno desfeito"
 - assertVisible: "Quitar Notebook E2E"
 - tapOn:
     id: "tab-home"

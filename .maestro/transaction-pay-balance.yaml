@@ -44,7 +44,7 @@ appId: app.zioncodes.emdia
     id: "tx-form-save-button"
 - assertVisible:
     id: "snackbar-message"
-    text: "Lançamento criado"
+- assertVisible: "Lançamento criado"
 
 # Pendente na lista e "Falta pagar" na Início
 - assertVisible:

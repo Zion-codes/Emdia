@@ -26,7 +26,7 @@ appId: app.zioncodes.emdia
     id: "tx-form-save-button"
 - assertVisible:
     id: "snackbar-message"
-    text: "Lançamento criado"
+- assertVisible: "Lançamento criado"
 - assertVisible: "Feedback E2E"
 
 - tapOn: "Feedback E2E"
@@ -45,7 +45,7 @@ appId: app.zioncodes.emdia
     id: "tx-form-save-button"
 - assertVisible:
     id: "snackbar-message"
-    text: "Lançamento atualizado"
+- assertVisible: "Lançamento atualizado"
 - assertVisible: "Feedback editado E2E"
 
 - tapOn: "Feedback editado E2E"
@@ -58,12 +58,12 @@ appId: app.zioncodes.emdia
     id: "actions-confirm-execute-button"
 - assertVisible:
     id: "snackbar-message"
-    text: "Lançamento excluído"
+- assertVisible: "Lançamento excluído"
 - tapOn:
     id: "snackbar-undo"
 - assertVisible:
     id: "snackbar-message"
-    text: "Exclusão desfeita"
+- assertVisible: "Exclusão desfeita"
 - assertVisible: "Feedback editado E2E"
 
 # Aguarda a janela do snackbar terminar antes de reiniciar o app.

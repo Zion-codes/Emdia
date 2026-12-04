@@ -337,30 +337,73 @@ async function recoverMissingDatabase(
     SECURE_STORE_OPTIONS
   );
   if (marker === null) {
-    const hasActiveFile = SQLITE_SIDECAR_SUFFIXES.some(
+    const hasMain = new File(paths.dirUri, DATABASE_NAME).exists;
+    const sidecars = SQLITE_SIDECAR_SUFFIXES.slice(1).filter(
       (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
     );
     const hasTemporaryFile = SQLITE_SIDECAR_SUFFIXES.some(
       (suffix) =>
         new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
     );
+    let recordedSidecars: readonly string[] = [];
     if (preparing !== null) {
-      if (hasActiveFile)
+      if (hasMain)
         throw new Error("Banco alterado durante a preparação da recuperação.");
-      backup = preparing;
+      if (preparing.startsWith("aux|")) {
+        const parts = preparing.split("|");
+        backup = parts[3] ?? null;
+        recordedSidecars = parts[1].split(",");
+        if (
+          parts.length !== 4 ||
+          (parts[2] !== "1" && parts[2] !== "0") ||
+          (parts[2] === "1") !== hasTemporaryFile ||
+          recordedSidecars.length !== sidecars.length ||
+          recordedSidecars.some((suffix, index) => suffix !== sidecars[index])
+        ) {
+          throw new Error("Arquivos auxiliares de recuperação indisponíveis.");
+        }
+      } else {
+        if (sidecars.length > 0)
+          throw new Error(
+            "Banco alterado durante a preparação da recuperação."
+          );
+        backup = preparing;
+      }
     }
-    if (backup === null || hasActiveFile) return null;
+    if (backup === null || hasMain) return null;
     if (
       newestPlaintextBackup(DATABASE_NAME, [backup]) !== backup ||
       !new File(paths.dirUri, backup).exists
     ) {
       throw new Error("Backup de recuperação indisponível.");
     }
-    if (preparing !== null && !hasTemporaryFile) {
+    if (
+      preparing !== null &&
+      !preparing.startsWith("aux|") &&
+      !hasTemporaryFile
+    ) {
       throw new Error("Arquivo temporário de recuperação indisponível.");
     }
+    const timestamp = backup.slice(`${DATABASE_NAME}.plain-bak-`.length);
+    const archive = `${DATABASE_NAME}.preserved-enc-${timestamp}`;
+    if (preparing === null) {
+      if (
+        sidecars.some(
+          (suffix) => new File(paths.dirUri, `${backup}${suffix}`).exists
+        )
+      ) {
+        throw new Error("Arquivos auxiliares conflitantes no backup.");
+      }
+      if (
+        hasTemporaryFile &&
+        SQLITE_SIDECAR_SUFFIXES.some(
+          (suffix) => new File(paths.dirUri, `${archive}${suffix}`).exists
+        )
+      ) {
+        throw new Error("Arquivo temporário preservado já existe.");
+      }
+    }
     if (storedKey !== null) {
-      const timestamp = backup.slice(`${DATABASE_NAME}.plain-bak-`.length);
       const previousKeyName = `emdia_sqlite_previous_key_${timestamp}`;
       const previousKey = await SecureStore.getItemAsync(
         previousKeyName,
@@ -377,24 +420,25 @@ async function recoverMissingDatabase(
         );
       }
     }
+    if (preparing === null && (hasTemporaryFile || sidecars.length > 0)) {
+      preparing =
+        sidecars.length > 0
+          ? `aux|${sidecars.join(",")}|${hasTemporaryFile ? "1" : "0"}|${backup}`
+          : backup;
+      await SecureStore.setItemAsync(
+        DB_RECOVERY_PREPARE,
+        preparing,
+        SECURE_STORE_OPTIONS
+      );
+      recordedSidecars = sidecars;
+    }
+    for (const suffix of recordedSidecars) {
+      new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).copySync(
+        new File(paths.dirUri, `${backup}${suffix}`),
+        { overwrite: true }
+      );
+    }
     if (hasTemporaryFile) {
-      const timestamp = backup.slice(`${DATABASE_NAME}.plain-bak-`.length);
-      const archive = `${DATABASE_NAME}.preserved-enc-${timestamp}`;
-      if (preparing === null) {
-        if (
-          SQLITE_SIDECAR_SUFFIXES.some(
-            (suffix) => new File(paths.dirUri, `${archive}${suffix}`).exists
-          )
-        ) {
-          throw new Error("Arquivo temporário preservado já existe.");
-        }
-        await SecureStore.setItemAsync(
-          DB_RECOVERY_PREPARE,
-          backup,
-          SECURE_STORE_OPTIONS
-        );
-        preparing = backup;
-      }
       copyDatabaseFiles(
         paths.dirUri,
         `${DATABASE_NAME}.enc-tmp`,
@@ -478,12 +522,19 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
         (suffix) =>
           new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
       );
+    const hasOrphanSidecars =
+      paths !== null &&
+      !dbFileExists &&
+      SQLITE_SIDECAR_SUFFIXES.slice(1).some(
+        (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
+      );
     if (recovered !== null) {
       db = recovered.db;
       activeKeyHex = recovered.keyHex;
     } else if (
-      (hasBackupArtifacts || hasTemporaryFiles) &&
-      (validStoredKey === null || !dbFileExists)
+      ((hasBackupArtifacts || hasTemporaryFiles) &&
+        (validStoredKey === null || !dbFileExists)) ||
+      hasOrphanSidecars
     ) {
       throw new Error("Há um backup de migração aguardando recuperação.");
     } else if (validStoredKey !== null) {

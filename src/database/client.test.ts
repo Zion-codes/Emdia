@@ -260,17 +260,15 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
-  it("preserva backups quando falta o banco principal ou sua chave", async () => {
+  it("preserva backups quando há banco principal e falta a chave", async () => {
     seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
     seedDiskDatabase(`${DATABASE_NAME}.plain-bak-10`, "dados antigos");
-    seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal pendente");
+    seedDiskDatabase(DATABASE_NAME, "banco existente");
     await expect(openDatabase()).rejects.toThrow("backup de migração");
     expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
     expect(
       await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).text()
     ).toBe("dados anteriores");
-    seedDiskDatabase(DATABASE_NAME, "banco existente");
-    await expect(openDatabase()).rejects.toThrow("backup de migração");
     expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
       "banco existente"
     );
@@ -670,6 +668,180 @@ describe("database client", () => {
     expect(
       await SecureStore.getItemAsync("emdia_sqlite_recovery_prepare_v1")
     ).toBeNull();
+  });
+
+  it("recupera o banco e o WAL divididos entre nomes após interrupção", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "banco original");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "registros no wal");
+    seedDiskDatabase(`${DATABASE_NAME}-shm`, "estado shm");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado temporário");
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+          "banco original"
+        );
+        expect(
+          await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()
+        ).toBe("registros no wal");
+        expect(
+          await new File(
+            TEST_DB_DIR_URI,
+            `${DATABASE_NAME}.preserved-enc-20`
+          ).text()
+        ).toBe("cifrado temporário");
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "novo cifrado");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
+    expect(await new File(TEST_DB_DIR_URI, `${backup}-wal`).text()).toBe(
+      "registros no wal"
+    );
+    expect(await new File(TEST_DB_DIR_URI, `${backup}-shm`).text()).toBe(
+      "estado shm"
+    );
+  });
+
+  it("repete a cópia do WAL após interrupção sem perder dados", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal íntegro");
+    const copySpy = jest
+      .spyOn(File.prototype, "copySync")
+      .mockImplementationOnce(() => {
+        throw new Error("cópia interrompida");
+      });
+    await expect(openDatabase()).rejects.toThrow("cópia interrompida");
+    expect(
+      await SecureStore.getItemAsync("emdia_sqlite_recovery_prepare_v1")
+    ).toBe(`aux|-wal|0|${backup}`);
+    expect(await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()).toBe(
+      "wal íntegro"
+    );
+    copySpy.mockRestore();
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(
+          await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()
+        ).toBe("wal íntegro");
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
+    expect(await new File(TEST_DB_DIR_URI, `${backup}-wal`).text()).toBe(
+      "wal íntegro"
+    );
+  });
+
+  it.each([
+    "aux|",
+    "aux|-wal|x|emdia.db.plain-bak-20",
+    "aux|-wal|1|emdia.db.plain-bak-20",
+    "aux|-wal,-shm|0|emdia.db.plain-bak-20",
+    "aux|-shm|0|emdia.db.plain-bak-20",
+  ])(
+    "preserva WAL quando o marcador auxiliar é inconsistente: %s",
+    async (marker) => {
+      seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "original");
+      seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal íntegro");
+      await SecureStore.setItemAsync(
+        "emdia_sqlite_recovery_prepare_v1",
+        marker
+      );
+      await expect(openDatabase()).rejects.toThrow(
+        "auxiliares de recuperação indisponíveis"
+      );
+      expect(
+        await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()
+      ).toBe("wal íntegro");
+    }
+  );
+
+  it("não mistura WAL novo com preparação antiga de temporário", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal íntegro");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário");
+    await SecureStore.setItemAsync("emdia_sqlite_recovery_prepare_v1", backup);
+    await expect(openDatabase()).rejects.toThrow(
+      "Banco alterado durante a preparação"
+    );
+  });
+
+  it("retoma preparação com WAL e temporário após interrupção", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal íntegro");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário íntegro");
+    await SecureStore.setItemAsync(
+      "emdia_sqlite_recovery_prepare_v1",
+      `aux|-wal|1|${backup}`
+    );
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(
+          await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()
+        ).toBe("wal íntegro");
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "novo cifrado");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
+    expect(
+      await new File(
+        TEST_DB_DIR_URI,
+        `${DATABASE_NAME}.preserved-enc-20`
+      ).text()
+    ).toBe("temporário íntegro");
+  });
+
+  it("preserva versões conflitantes de WAL", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    seedDiskDatabase(`${backup}-wal`, "wal do backup");
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "outro wal");
+    await expect(openDatabase()).rejects.toThrow("auxiliares conflitantes");
+    expect(await new File(TEST_DB_DIR_URI, `${backup}-wal`).text()).toBe(
+      "wal do backup"
+    );
+    expect(await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()).toBe(
+      "outro wal"
+    );
+  });
+
+  it("não cria banco se existe apenas WAL órfão", async () => {
+    seedDiskDatabase(`${DATABASE_NAME}-wal`, "wal órfão");
+    await expect(openDatabase()).rejects.toThrow("backup de migração");
+    expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
+    expect(await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}-wal`).text()).toBe(
+      "wal órfão"
+    );
   });
 
   it("preserva arquivos auxiliares órfãos de uma troca interrompida", async () => {

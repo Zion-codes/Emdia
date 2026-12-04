@@ -283,6 +283,7 @@ describe("InvoicesScreen", () => {
 
     await renderWithQuery(<InvoicesScreen />);
 
+    expect(screen.getByRole("header", { name: "Faturas" })).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByTestId("invoice-pay-button")).toBeTruthy();
     });

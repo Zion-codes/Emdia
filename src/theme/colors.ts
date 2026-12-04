@@ -133,6 +133,13 @@ export const palettes: Record<ColorScheme, Palette> = {
   dark: darkPalette,
 };
 
+export function getSwitchTrackColors(palette: Palette): {
+  false: string;
+  true: string;
+} {
+  return { false: palette.borderStrong, true: palette.accent };
+}
+
 export const chartColors = {
   series: ["#3987E5", "#D95926", "#199E70", "#C98500", "#D55181"],
   other: "#5C6270",

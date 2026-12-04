@@ -69,8 +69,7 @@ it.each([
         screen.getByTestId("payment-confirm-settle-button")
       );
       await fireEvent.press(
-        await screen.findByRole("checkbox", {
-          checked: true,
+        await screen.findByRole("button", {
           name: "Estornar Luz da casa",
         })
       );
@@ -78,8 +77,7 @@ it.each([
         screen.getByTestId("payment-confirm-revert-button")
       );
       expect(
-        await screen.findByRole("checkbox", {
-          checked: false,
+        await screen.findByRole("button", {
           name: "Quitar Luz da casa",
         })
       ).toBeTruthy();

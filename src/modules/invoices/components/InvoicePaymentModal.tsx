@@ -9,6 +9,7 @@ import {
 import { DateField } from "../../../shared/components/DateField";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { MoneyInput } from "../../../shared/components/MoneyInput";
+import { AccessibleFinancialText } from "../../../shared/components/AccessibleFinancialText";
 import { Text } from "../../../shared/components/Text";
 import { createThemedStyles, useThemedStyles } from "../../../shared/theme";
 import {
@@ -309,11 +310,18 @@ function InvoicePaymentContent({
           isSubmitDisabled && styles.primaryButtonDisabled,
         ]}
       >
-        <Text style={styles.primaryButtonText}>
+        <AccessibleFinancialText
+          style={styles.primaryButtonText}
+          accessibilityLabel={
+            mode === "full"
+              ? `Quitar ${formatMoney(displayedPendingAmount)}`
+              : "Registrar pagamento"
+          }
+        >
           {mode === "full"
             ? `Quitar ${formatMoney(displayedPendingAmount)}`
             : "Registrar pagamento"}
-        </Text>
+        </AccessibleFinancialText>
       </TouchableOpacity>
     </ScrollView>
   );

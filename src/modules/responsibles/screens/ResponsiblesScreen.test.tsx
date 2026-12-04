@@ -100,7 +100,9 @@ describe("ResponsiblesScreen", () => {
     expect(await screen.findByLabelText("Salvando")).toBeTruthy();
     await press("Abrir extrato de Você");
     await press("Cancelar");
-    expect(screen.getByLabelText("Nome do responsável")).toBeTruthy();
+    expect(screen.getByLabelText("Nome do responsável")).toHaveStyle({
+      borderColor: "#7A8499",
+    });
     expect(save).toHaveBeenCalledTimes(1);
     await act(async () => fail(new Error("write")));
     expect(

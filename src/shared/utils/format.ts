@@ -39,6 +39,10 @@ export function formatMonthYear(date: Date): string {
 
 export const HIDDEN_MONEY = "R$ ••••";
 
+export function normalizeSpokenMoney(text: string): string {
+  return text.split(HIDDEN_MONEY).join("valor oculto");
+}
+
 export function capitalizeFirst(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -1,4 +1,5 @@
 import { type JSX, useState } from "react";
+import { getSwitchTrackColors } from "../../../theme/colors";
 import { ScrollView, Switch, TouchableOpacity, View } from "react-native";
 import {
   type Category,
@@ -189,7 +190,7 @@ function TransactionFiltersContent({
                 includeOverdue: nextValue,
               }))
             }
-            trackColor={{ false: colors.border, true: colors.accent }}
+            trackColor={getSwitchTrackColors(colors)}
             thumbColor={colors.surface}
             testID="filter-include-overdue-switch"
           />

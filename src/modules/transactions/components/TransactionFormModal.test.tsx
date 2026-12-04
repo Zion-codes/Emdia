@@ -193,6 +193,12 @@ describe("TransactionFormModal", () => {
       />
     );
 
+    expect(screen.getByTestId("tx-form-name-input")).toHaveStyle({
+      borderColor: "#7A8499",
+    });
+    expect(screen.getByTestId("tx-form-notes-input")).toHaveStyle({
+      borderColor: "#7A8499",
+    });
     await fireEvent.changeText(
       screen.getByTestId("tx-form-name-input"),
       "Internet nova"

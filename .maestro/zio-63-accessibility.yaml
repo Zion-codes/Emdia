@@ -1,0 +1,103 @@
+# Confere nomes de campos, ação de data e alternância visual de valores.
+appId: app.zioncodes.emdia
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "home-first-use"
+- tapOn:
+    id: "home-shortcut-invoices"
+- tapOn:
+    id: "invoices-empty-add-button"
+- assertVisible:
+    id: "invoice-form-modal"
+- tapOn:
+    id: "invoice-name-input"
+- inputText: "Cartão acessível"
+- hideKeyboard
+- tapOn:
+    id: "invoice-limit-input"
+- inputText: "12500"
+- hideKeyboard
+- tapOn:
+    id: "invoice-due-day-input"
+- inputText: "10"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "invoice-submit-button"
+    direction: DOWN
+- tapOn:
+    id: "invoice-submit-button"
+- assertVisible: "Cartão acessível"
+
+# A data continua identificável e operável no formulário de lançamento.
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "action-create-transaction"
+- assertVisible:
+    id: "transaction-form-modal"
+- tapOn:
+    id: "tx-form-name-input"
+- inputText: "Data acessível"
+- hideKeyboard
+- tapOn:
+    id: "tx-form-next-button"
+- scrollUntilVisible:
+    element:
+      id: "tx-form-due-date"
+    direction: DOWN
+- assertVisible:
+    id: "tx-form-due-date"
+- tapOn:
+    id: "tx-form-due-date"
+- back
+- assertVisible:
+    id: "tx-form-due-date"
+- tapOn:
+    id: "tx-form-close"
+- tapOn: "Descartar"
+
+# A preferência permanece ativa ao sair e voltar à tela.
+- tapOn:
+    id: "tab-settings"
+- tapOn:
+    id: "privacy-toggle"
+- assertVisible:
+    id: "privacy-toggle"
+    text: "Revelar valores"
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "home-shortcut-invoices"
+- scrollUntilVisible:
+    element:
+      id: "invoice-total-limit"
+    direction: DOWN
+- assertVisible:
+    id: "invoice-total-limit"
+    text: "R\\$ ••••"
+- stopApp
+- launchApp
+- tapOn:
+    id: "tab-settings"
+- assertVisible:
+    id: "privacy-toggle"
+    text: "Revelar valores"
+- tapOn:
+    id: "privacy-toggle"
+- assertVisible:
+    id: "privacy-toggle"
+    text: "Ocultar valores"
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "home-shortcut-invoices"
+- scrollUntilVisible:
+    element:
+      id: "invoice-total-limit"
+    direction: DOWN
+- assertVisible:
+    id: "invoice-total-limit"
+    text: "R\\$ 125,00"

@@ -125,7 +125,7 @@ const themedStyles = createThemedStyles((colors) => ({
     minHeight: controlHeight.target,
     borderRadius: radii.control,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.background,
     paddingHorizontal: spacing.s12,
   },

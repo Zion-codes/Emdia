@@ -1,5 +1,6 @@
 import { type ElementRef, createRef } from "react";
-import { TouchableOpacity } from "react-native";
+import { StyleSheet, TouchableOpacity } from "react-native";
+import { palettes } from "../../../theme/colors";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { TransactionSelect } from "./TransactionSelect";
 
@@ -24,6 +25,7 @@ describe("TransactionSelect", () => {
     );
 
     const trigger = screen.getByTestId("owner");
+    expect(trigger).toHaveStyle({ borderColor: "#B91C1C" });
     expect(trigger.props).toMatchObject({
       accessibilityHint: "Selecione um responsável.",
       accessibilityState: { expanded: false },
@@ -47,7 +49,12 @@ describe("TransactionSelect", () => {
       />
     );
 
-    await fireEvent.press(screen.getByTestId("owner"));
+    const trigger = screen.getByTestId("owner");
+    const borderColor = StyleSheet.flatten(trigger.props.style).borderColor;
+    expect([palettes.light.borderStrong, palettes.dark.borderStrong]).toContain(
+      borderColor
+    );
+    await fireEvent.press(trigger);
     expect(screen.getByTestId("owner").props.accessibilityState).toEqual({
       expanded: true,
     });

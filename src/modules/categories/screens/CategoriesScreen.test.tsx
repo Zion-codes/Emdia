@@ -74,6 +74,9 @@ it("retries loading, prevents duplicate writes and preserves input across failed
       }
     );
     await press("Nova categoria");
+    expect(screen.getByLabelText("Nome da categoria")).toHaveStyle({
+      borderColor: "#7A8499",
+    });
     await fireEvent(
       screen.getByLabelText("Nome da categoria"),
       "submitEditing"

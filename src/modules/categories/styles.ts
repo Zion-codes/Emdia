@@ -43,7 +43,7 @@ export const categoryStyles = createThemedStyles((colors) => ({
     color: colors.text,
     minHeight: controlHeight.input,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     borderRadius: radii.control,
     paddingHorizontal: spacing.s12,
   },

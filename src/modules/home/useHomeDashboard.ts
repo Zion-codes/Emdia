@@ -12,6 +12,7 @@ import {
 } from "../../database";
 import { toMonthKey } from "../../shared/utils/format";
 import { useDatabase } from "../../state/database";
+import { queryKeys } from "../../shared/query/queryKeys";
 
 export async function loadHomeDashboard(
   db: SQLiteDatabase,
@@ -99,7 +100,7 @@ export function useHomeDashboard(
 ) {
   const db = useDatabase();
   return useQuery({
-    queryKey: ["monthly-summary", "dashboard", month, categoryId, ownerId],
+    queryKey: queryKeys.monthlySummary.dashboard(month, categoryId, ownerId),
     queryFn: () => loadHomeDashboard(db, month, categoryId, ownerId),
   });
 }

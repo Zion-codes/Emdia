@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import {
   createTransaction,
   getSelfOwner,
@@ -129,9 +130,7 @@ it("shows the four earliest pending bills, opens projected bills without offerin
     await fireEvent.press(screen.getByLabelText("Quitar Mercado"));
     await fireEvent.press(screen.getByTestId("payment-settle-button"));
     await fireEvent.press(screen.getByTestId("payment-confirm-settle-button"));
-    await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["monthly-summary"] })
-    );
+    await waitFor(() => expectFinanceInvalidated(invalidate));
     const [settled] = await listTransactions(db, { month: "2026-11" });
     expect(settled.status).toBe("PAID");
   } finally {

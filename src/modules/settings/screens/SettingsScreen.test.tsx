@@ -713,7 +713,7 @@ describe("SettingsScreen", () => {
       );
     });
     expect(mockCreateSafetyBackupFile).toHaveBeenCalledWith(mockDb);
-    expect(invalidateQueries).toHaveBeenCalledTimes(1);
+    expect(invalidateQueries).toHaveBeenCalledTimes(6);
     expect(refreshProfile).toHaveBeenCalledTimes(1);
   });
 });

@@ -12,6 +12,7 @@ import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import { responsibleStyles } from "../styles";
 import { CatalogAction } from "../../../shared/components/CatalogControls";
+import { queryKeys } from "../../../shared/query/queryKeys";
 
 export function ResponsibleStatement({
   owner,
@@ -25,7 +26,7 @@ export function ResponsibleStatement({
   const styles = useThemedStyles(responsibleStyles);
   const [page, setPage] = useState(1);
   const statement = useQuery({
-    queryKey: ["transactions", "owner-statement", owner.id, page],
+    queryKey: queryKeys.transactions.ownerStatement(owner.id, page),
     queryFn: () =>
       getOwnerStatement(db, { ownerId: owner.id, period: "all", page }),
   });

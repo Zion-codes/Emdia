@@ -13,6 +13,7 @@ import { formatFullDate, formatMonthYear } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import { useIsWide } from "../../../theme/breakpoints";
+import { queryKeys } from "../../../shared/query/queryKeys";
 import { layout } from "../../../theme/layout";
 import {
   controlHeight,
@@ -35,7 +36,7 @@ export function RecurrencesScreen({
   const wide = useIsWide();
   const today = new Date();
   const query = useQuery({
-    queryKey: ["transactions", "recurring-expenses", toLocalDateKey(today)],
+    queryKey: queryKeys.transactions.recurringExpenses(toLocalDateKey(today)),
     queryFn: () => getRecurringExpensesOverview(db, today),
   });
   const overview = query.data;

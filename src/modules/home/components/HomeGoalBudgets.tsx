@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 import { useState } from "react";
 import { Pressable, TouchableOpacity, View } from "react-native";
 import {
@@ -99,7 +100,7 @@ export function HomeGoal({
     setSaving(true);
     try {
       await setGoalForMonth(db, month, parsed);
-      await client.invalidateQueries({ queryKey: ["monthly-summary"] });
+      await invalidateFinance(client);
       setConfirmingRemove(false);
       setEditing(false);
     } catch {
@@ -113,7 +114,7 @@ export function HomeGoal({
     setError("");
     try {
       await removeGoalFromMonth(db, month);
-      await client.invalidateQueries({ queryKey: ["monthly-summary"] });
+      await invalidateFinance(client);
       setConfirmingRemove(false);
       setEditing(false);
     } catch {

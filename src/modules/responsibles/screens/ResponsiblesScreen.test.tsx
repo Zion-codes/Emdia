@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import { createOwner, listOwners } from "../../../database/repositories/owners";
 import * as owners from "../../../database/repositories/owners";
 import { createTransaction } from "../../../database/repositories/transactions";
@@ -214,10 +215,6 @@ describe("ResponsiblesScreen", () => {
       "Maria"
     );
     await press("Salvar");
-    await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({
-        queryKey: ["monthly-summary"],
-      })
-    );
+    await waitFor(() => expectFinanceInvalidated(invalidate));
   });
 });

@@ -67,7 +67,7 @@ describe("ProfileProvider", () => {
 
     const selfOwner = await getSelfOwner(db);
     expect(selfOwner?.name).toBe("Maria Clara");
-    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledTimes(6);
 
     const saved = await Storage.getItemAsync("local_profile");
     expect(JSON.parse(saved!)).toEqual({

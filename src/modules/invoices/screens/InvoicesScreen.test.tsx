@@ -15,7 +15,10 @@ import {
   type InvoiceMonthSummary,
   listInvoices,
   payInvoice,
+  updateInvoice,
 } from "../../../database";
+import { DatabaseError } from "../../../database/errors";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import * as appearance from "../../../state/appearance";
 import { HIDDEN_MONEY } from "../../../shared/utils/format";
 import { palettes } from "../../../theme/colors";
@@ -33,6 +36,7 @@ jest.mock("../../../database", () => {
     createInvoice: jest.fn(),
     deleteInvoice: jest.fn(),
     payInvoice: jest.fn(),
+    updateInvoice: jest.fn(),
   };
 });
 
@@ -53,19 +57,17 @@ const mockGetInvoiceMonthSummary = jest.mocked(getInvoiceMonthSummary);
 const mockCreateInvoice = jest.mocked(createInvoice);
 const mockDeleteInvoice = jest.mocked(deleteInvoice);
 const mockPayInvoice = jest.mocked(payInvoice);
+const mockUpdateInvoice = jest.mocked(updateInvoice);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
 const mockUsePrivacy = jest.mocked(usePrivacy);
 
-function renderWithQuery(ui: ReactElement): ReturnType<typeof render> {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
-      },
-    },
-  });
-
+function renderWithQuery(
+  ui: ReactElement,
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+): ReturnType<typeof render> {
   return render(
     <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
   );
@@ -281,7 +283,11 @@ describe("InvoicesScreen", () => {
       updatedInstallments: [],
     });
 
-    await renderWithQuery(<InvoicesScreen />);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = jest.spyOn(client, "invalidateQueries");
+    await renderWithQuery(<InvoicesScreen />, client);
 
     expect(screen.getByRole("header", { name: "Faturas" })).toBeTruthy();
     await waitFor(() => {
@@ -300,6 +306,8 @@ describe("InvoicesScreen", () => {
         })
       );
     });
+    await waitFor(() => expectFinanceInvalidated(invalidateSpy));
+    invalidateSpy.mockClear();
 
     await fireEvent.press(screen.getByTestId("invoices-next-month"));
     await fireEvent.press(screen.getByTestId("invoices-add-button"));
@@ -314,6 +322,42 @@ describe("InvoicesScreen", () => {
     await waitFor(() => {
       expect(mockCreateInvoice).toHaveBeenCalled();
     });
+    await waitFor(() => expectFinanceInvalidated(invalidateSpy));
+  });
+
+  it("invalidates categories after invoice payment conflicts and invoice edits", async () => {
+    const invoice = createMockInvoice({ id: "inv-1", name: "Nubank" });
+    mockListInvoices.mockResolvedValue([invoice]);
+    mockGetInvoiceMonthSummary.mockResolvedValue(createMockSummary(invoice));
+    mockPayInvoice.mockRejectedValueOnce(
+      new DatabaseError("CONFLICT", "A fatura mudou durante o pagamento.")
+    );
+    mockUpdateInvoice.mockResolvedValue(
+      createMockInvoice({ id: "inv-1", name: "Nubank atualizado" })
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = jest.spyOn(client, "invalidateQueries");
+    await renderWithQuery(<InvoicesScreen />, client);
+    await waitFor(() =>
+      expect(screen.getByTestId("invoice-pay-button")).toBeTruthy()
+    );
+
+    await fireEvent.press(screen.getByTestId("invoice-pay-button"));
+    await fireEvent.press(screen.getByTestId("invoice-payment-submit-button"));
+    await waitFor(() => expectFinanceInvalidated(invalidateSpy));
+
+    invalidateSpy.mockClear();
+    await fireEvent.press(screen.getByTestId("invoice-edit-button"));
+    await fireEvent.changeText(
+      screen.getByTestId("invoice-name-input"),
+      "Nubank atualizado"
+    );
+    await fireEvent.press(screen.getByTestId("invoice-submit-button"));
+    await waitFor(() => expect(mockUpdateInvoice).toHaveBeenCalled());
+    await waitFor(() => expectFinanceInvalidated(invalidateSpy));
   });
 
   it.each(["light", "dark"] as const)(
@@ -565,7 +609,11 @@ describe("InvoicesScreen", () => {
     mockGetInvoiceMonthSummary.mockResolvedValue(createMockSummary(inv1));
     mockDeleteInvoice.mockResolvedValue(undefined);
 
-    await renderWithQuery(<InvoicesScreen />);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = jest.spyOn(client, "invalidateQueries");
+    await renderWithQuery(<InvoicesScreen />, client);
 
     await waitFor(() => {
       expect(screen.getByTestId("invoice-card-inv-1")).toBeTruthy();
@@ -580,5 +628,6 @@ describe("InvoicesScreen", () => {
     await waitFor(() => {
       expect(mockDeleteInvoice).toHaveBeenCalledWith(fakeDb, "inv-1");
     });
+    await waitFor(() => expectFinanceInvalidated(invalidateSpy));
   });
 });

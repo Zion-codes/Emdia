@@ -85,7 +85,7 @@ describe("RecurrenceSync", () => {
     await waitFor(() => {
       expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(1);
       expect(mockEnsureRecurringInstallments).toHaveBeenCalledWith(mockDb);
-      expect(invalidateSpy).toHaveBeenCalledTimes(1);
+      expect(invalidateSpy).toHaveBeenCalledTimes(6);
     });
 
     mockEnsureRecurringInstallments.mockResolvedValueOnce({
@@ -100,7 +100,7 @@ describe("RecurrenceSync", () => {
 
     await waitFor(() => {
       expect(mockEnsureRecurringInstallments).toHaveBeenCalledTimes(2);
-      expect(invalidateSpy).toHaveBeenCalledTimes(2);
+      expect(invalidateSpy).toHaveBeenCalledTimes(12);
     });
   });
 

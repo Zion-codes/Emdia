@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
+import { expectFinanceInvalidated } from "../../../../tests/helpers/queryExpectations";
 import {
   createInvoice,
   createOwner,
@@ -13,6 +14,7 @@ import {
   settleInstallment,
 } from "../../../database";
 import { setStored } from "../../../shared/storage";
+import { queryKeys } from "../../../shared/query/queryKeys";
 import { useDatabase } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
 import { PurchaseDetailScreen } from "./PurchaseDetailScreen";
@@ -176,10 +178,16 @@ describe("PurchaseDetailScreen", () => {
       invoiceId: invoice.id,
     });
 
-    client.setQueryData(["invoices", "2026-12"], [invoice]);
-    client.setQueryData(["invoices", "2027-01"], [invoice]);
-    client.setQueryData(["invoice-summary", invoice.id, "2026-12"], {});
-    client.setQueryData(["invoice-summary", invoice.id, "2027-01"], {});
+    client.setQueryData(queryKeys.invoices.byMonth("2026-12"), [invoice]);
+    client.setQueryData(queryKeys.invoices.byMonth("2027-01"), [invoice]);
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      {}
+    );
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
+      {}
+    );
     const invalidateSpy = jest.spyOn(client, "invalidateQueries");
 
     await open(tx.id);
@@ -197,15 +205,12 @@ describe("PurchaseDetailScreen", () => {
       await screen.findByText(/Pago:.*50,00.*Restante:.*150,00/)
     ).toBeTruthy();
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["invoice-summary"],
-    });
+    expectFinanceInvalidated(invalidateSpy);
     for (const key of [
-      ["invoices", "2026-12"],
-      ["invoices", "2027-01"],
-      ["invoice-summary", invoice.id, "2026-12"],
-      ["invoice-summary", invoice.id, "2027-01"],
+      queryKeys.invoices.byMonth("2026-12"),
+      queryKeys.invoices.byMonth("2027-01"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
     ]) {
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     }
@@ -217,10 +222,16 @@ describe("PurchaseDetailScreen", () => {
       availableLimit: -50,
     });
 
-    client.setQueryData(["invoices", "2026-12"], [invoice]);
-    client.setQueryData(["invoices", "2027-01"], [invoice]);
-    client.setQueryData(["invoice-summary", invoice.id, "2026-12"], {});
-    client.setQueryData(["invoice-summary", invoice.id, "2027-01"], {});
+    client.setQueryData(queryKeys.invoices.byMonth("2026-12"), [invoice]);
+    client.setQueryData(queryKeys.invoices.byMonth("2027-01"), [invoice]);
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      {}
+    );
+    client.setQueryData(
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
+      {}
+    );
     invalidateSpy.mockClear();
 
     await fireEvent.press(
@@ -231,15 +242,12 @@ describe("PurchaseDetailScreen", () => {
       await screen.findByText(/Pendente · Vence em 10\/02\/2027/)
     ).toBeTruthy();
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ["invoice-summary"],
-    });
+    expectFinanceInvalidated(invalidateSpy);
     for (const key of [
-      ["invoices", "2026-12"],
-      ["invoices", "2027-01"],
-      ["invoice-summary", invoice.id, "2026-12"],
-      ["invoice-summary", invoice.id, "2027-01"],
+      queryKeys.invoices.byMonth("2026-12"),
+      queryKeys.invoices.byMonth("2027-01"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2026-12"),
+      queryKeys.invoiceSummary.detail(invoice.id, "2027-01"),
     ]) {
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     }

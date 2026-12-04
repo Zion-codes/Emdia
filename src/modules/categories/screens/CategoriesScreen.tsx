@@ -29,6 +29,8 @@ import {
 } from "../../../shared/utils/format";
 import { useMoney } from "../../../state/privacy";
 import { categoryStyles } from "../styles";
+import { queryKeys } from "../../../shared/query/queryKeys";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 
 type Dialog =
   | { kind: "create" }
@@ -56,7 +58,7 @@ export function CategoriesScreen({
   const today = new Date();
   const month = toMonthKey(today);
   const categories = useQuery({
-    queryKey: ["categories", month],
+    queryKey: queryKeys.categories.byMonth(month),
     queryFn: () => listCategories(db, { month }),
   });
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -94,14 +96,7 @@ export function CategoriesScreen({
       } else await deleteCategory(db, action.category.id);
     },
     onSuccess: async () => {
-      await Promise.all(
-        [
-          "categories",
-          "monthly-summary",
-          "transactions",
-          "invoice-summary",
-        ].map((key) => client.invalidateQueries({ queryKey: [key] }))
-      );
+      await invalidateFinance(client);
       setDialog(null);
     },
     onSettled: () => {

@@ -16,6 +16,8 @@ import {
 import { formatFullDate } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
+import { queryKeys } from "../../../shared/query/queryKeys";
+import { invalidateFinance } from "../../../shared/query/invalidateFinance";
 import { layout } from "../../../theme/layout";
 import {
   controlHeight,
@@ -51,21 +53,11 @@ export function PurchaseDetailScreen({
     mode: PaymentModalMode;
   } | null>(null);
   const query = useQuery({
-    queryKey: ["transactions", "purchase-detail", transactionId],
+    queryKey: queryKeys.transactions.purchaseDetail(transactionId),
     queryFn: () => getInstallmentPurchaseDetail(db, transactionId),
   });
   const detail = query.data;
-  const refresh = () => {
-    for (const key of [
-      "transactions",
-      "monthly-summary",
-      "invoices",
-      "invoice-summary",
-      "categories",
-    ]) {
-      void client.invalidateQueries({ queryKey: [key] });
-    }
-  };
+  const refresh = () => invalidateFinance(client);
   const back = (
     <Pressable accessibilityRole="button" onPress={onBack} style={styles.back}>
       <Icon name="chevron-back" size={18} color={colors.accent} />

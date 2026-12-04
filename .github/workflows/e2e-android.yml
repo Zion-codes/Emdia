@@ -1,8 +1,6 @@
 name: E2E Android
 
 on:
-  push:
-    branches: [zefernandodev/zio-58-rotulos-da-barra-inferior-cortados-e]
   pull_request:
     branches: [main]
   workflow_dispatch:

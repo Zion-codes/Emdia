@@ -17,6 +17,7 @@ import { DatabaseProvider } from "./src/state/database";
 import { PrivacyProvider } from "./src/state/privacy";
 import { ProfileProvider } from "./src/state/profile";
 import { RecurrenceSync } from "./src/state/recurrence";
+import { SnackbarProvider } from "./src/state/snackbar";
 
 function AppStatusBar(): JSX.Element {
   const scheme = useColorSchemeName();
@@ -35,12 +36,14 @@ function AppGate({ queryClient }: { queryClient: QueryClient }): JSX.Element {
     <>
       <DatabaseProvider>
         <QueryClientProvider client={queryClient}>
-          <RecurrenceSync />
-          <PrivacyProvider>
-            <ProfileProvider>
-              <RootNavigator />
-            </ProfileProvider>
-          </PrivacyProvider>
+          <SnackbarProvider>
+            <RecurrenceSync />
+            <PrivacyProvider>
+              <ProfileProvider>
+                <RootNavigator />
+              </ProfileProvider>
+            </PrivacyProvider>
+          </SnackbarProvider>
         </QueryClientProvider>
       </DatabaseProvider>
       <LockScreen />

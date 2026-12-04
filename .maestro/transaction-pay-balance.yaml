@@ -42,6 +42,9 @@ appId: app.zioncodes.emdia
 - tapOn: "Mercado E2E"
 - tapOn:
     id: "tx-form-save-button"
+- assertVisible:
+    id: "snackbar-message"
+- assertVisible: "Lançamento criado"
 
 # Pendente na lista e "Falta pagar" na Início
 - assertVisible:
@@ -80,6 +83,9 @@ appId: app.zioncodes.emdia
     id: "payment-settle-button"
 - tapOn:
     id: "payment-confirm-settle-button"
+- assertVisible:
+    id: "snackbar-message"
+- assertVisible: "Pagamento registrado"
 - assertVisible: "Estornar Conta E2E"
 - assertVisible: "Pago"
 - assertNotVisible: "Quitar Conta E2E"

@@ -19,6 +19,10 @@ import { useDatabase } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
 import { PurchasePaymentActions } from "./PurchasePaymentActions";
 
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+}));
+
 jest.mock("../../../state/database", () => ({ useDatabase: jest.fn() }));
 
 it("confirms the selected share separately from the month of the entire group", async () => {

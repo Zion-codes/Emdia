@@ -9,7 +9,7 @@ import * as sheets from "../../../shared/components/ModalSheet";
 import * as SQLite from "expo-sqlite";
 import {
   advanceRecurringInstallment,
-  deleteTransaction,
+  deleteTransactionWithUndo,
   getTransactionDeletionSummary,
   type InstallmentPayment,
   listInstallmentPayments,
@@ -21,6 +21,11 @@ import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import { TransactionActionsModal } from "./TransactionActionsModal";
 
+const mockShowSuccess = jest.fn();
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: mockShowSuccess, clear: jest.fn() }),
+}));
+
 jest.mock("../../../database", () => {
   const actual =
     jest.requireActual<typeof import("../../../database")>("../../../database");
@@ -30,7 +35,7 @@ jest.mock("../../../database", () => {
     listInstallmentPayments: jest.fn(),
     reactivateRecurrence: jest.fn(),
     stopRecurrence: jest.fn(),
-    deleteTransaction: jest.fn(),
+    deleteTransactionWithUndo: jest.fn(),
     getTransactionDeletionSummary: jest.fn(),
   };
 });
@@ -45,7 +50,7 @@ const mockAdvance = jest.mocked(advanceRecurringInstallment);
 const mockListPayments = jest.mocked(listInstallmentPayments);
 const mockReactivateRecurrence = jest.mocked(reactivateRecurrence);
 const mockStopRecurrence = jest.mocked(stopRecurrence);
-const mockDeleteTransaction = jest.mocked(deleteTransaction);
+const mockDeleteTransaction = jest.mocked(deleteTransactionWithUndo);
 const mockGetDeletionSummary = jest.mocked(getTransactionDeletionSummary);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
@@ -335,12 +340,13 @@ describe("TransactionActionsModal", () => {
   });
 
   it("confirms delete transaction with error handling", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
     const onClose = jest.fn();
     const onMutated = jest.fn();
 
     mockDeleteTransaction
       .mockRejectedValueOnce(new Error("Erro ao excluir"))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce({} as never);
 
     await render(
       <TransactionActionsModal
@@ -375,6 +381,12 @@ describe("TransactionActionsModal", () => {
       expect(onMutated).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+    sheet.mock.lastCall?.[0].onDismiss?.();
+    expect(mockShowSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Lançamento excluído" })
+    );
+    await mockShowSuccess.mock.calls[0][0].undo.run().catch(() => undefined);
+    sheet.mockRestore();
   });
 
   it("shows the consequence when deleting a transaction with no paid installments", async () => {
@@ -403,6 +415,36 @@ describe("TransactionActionsModal", () => {
       )
     ).toBeTruthy();
     expect(screen.getByTestId("actions-confirm-execute-button")).toBeTruthy();
+  });
+
+  it("offers undo after deleting open installments with partial history", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
+    mockGetDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 1,
+      unpaidInstallments: 2,
+      totalInstallments: 3,
+    });
+    mockDeleteTransaction.mockResolvedValueOnce({} as never);
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({ installmentsCount: 3 })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+    await fireEvent.press(screen.getByTestId("action-delete-button"));
+    await fireEvent.press(screen.getByTestId("actions-confirm-execute-button"));
+    await waitFor(() => expect(mockDeleteTransaction).toHaveBeenCalledTimes(1));
+    sheet.mock.lastCall?.[0].onDismiss?.();
+    expect(mockShowSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Parcelas em aberto excluídas" })
+    );
+    sheet.mockRestore();
   });
 
   it("explains that fully paid transactions must be reverted before deletion", async () => {

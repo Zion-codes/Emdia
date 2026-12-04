@@ -19,6 +19,7 @@ import {
   type Owner,
   registerInstallmentPayment,
   revertInstallmentPayment,
+  revertInstallmentPaymentWithUndo,
   type TransactionListItem,
 } from "../../../database";
 import { useDatabase } from "../../../state/database";
@@ -38,6 +39,7 @@ jest.mock("../../../database", () => {
     deleteTransaction: jest.fn(),
     registerInstallmentPayment: jest.fn(),
     revertInstallmentPayment: jest.fn(),
+    revertInstallmentPaymentWithUndo: jest.fn(),
   };
 });
 jest.mock("../../../state/database", () => ({
@@ -46,6 +48,9 @@ jest.mock("../../../state/database", () => ({
 jest.mock("../../../state/privacy", () => ({
   useMoney: jest.fn(),
   usePrivacy: jest.fn(),
+}));
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
 }));
 
 const mockListTransactions = jest.mocked(listTransactions);
@@ -56,6 +61,7 @@ const mockCreateTransaction = jest.mocked(createTransaction);
 const mockDeleteTransaction = jest.mocked(deleteTransaction);
 const mockRegisterPayment = jest.mocked(registerInstallmentPayment);
 const mockRevertPayment = jest.mocked(revertInstallmentPayment);
+const mockRevertPaymentWithUndo = jest.mocked(revertInstallmentPaymentWithUndo);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
 const mockUsePrivacy = jest.mocked(usePrivacy);
@@ -390,6 +396,10 @@ describe("TransactionsScreen", () => {
     mockCreateTransaction.mockResolvedValue({} as never);
     mockRegisterPayment.mockResolvedValue({} as never);
     mockRevertPayment.mockResolvedValue({} as never);
+    mockRevertPaymentWithUndo.mockResolvedValue({
+      installment: {} as never,
+      receipt: {} as never,
+    });
     mockDeleteTransaction.mockResolvedValue(undefined);
 
     const queryClient = await renderScreen();
@@ -463,7 +473,7 @@ describe("TransactionsScreen", () => {
     await fireEvent.press(screen.getByTestId("payment-confirm-revert-button"));
 
     await waitFor(() => {
-      expect(mockRevertPayment).toHaveBeenCalledTimes(1);
+      expect(mockRevertPaymentWithUndo).toHaveBeenCalledTimes(1);
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["invoices"] });
     expect(invalidateSpy).toHaveBeenCalledWith({

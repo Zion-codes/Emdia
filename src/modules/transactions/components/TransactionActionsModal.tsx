@@ -2,13 +2,14 @@ import { type JSX, useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
 import {
   advanceRecurringInstallment,
-  deleteTransaction,
+  deleteTransactionWithUndo,
   getTransactionDeletionSummary,
   type InstallmentPayment,
   listInstallmentPayments,
   reactivateRecurrence,
   stopRecurrence,
   type TransactionListItem,
+  undoDeletion,
 } from "../../../database";
 import { Icon } from "../../../shared/components/Icon";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
@@ -20,6 +21,7 @@ import {
 } from "../../../shared/theme";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
+import { useSnackbar, type SnackbarUndo } from "../../../state/snackbar";
 import {
   controlHeight,
   opacity,
@@ -57,10 +59,18 @@ export function TransactionActionsModal({
   onMutated,
 }: TransactionActionsModalProps): JSX.Element {
   const pendingAction = useRef<(() => void) | null>(null);
+  const pendingSuccess = useRef<{ message: string; undo: SnackbarUndo } | null>(
+    null
+  );
+  const { showSuccess } = useSnackbar();
   const afterDismiss = (): void => {
     const action = pendingAction.current;
     pendingAction.current = null;
     action?.();
+    if (pendingSuccess.current) {
+      showSuccess(pendingSuccess.current);
+      pendingSuccess.current = null;
+    }
   };
   const openNext = (
     action: (next: TransactionListItem) => void,
@@ -92,6 +102,9 @@ export function TransactionActionsModal({
             onOpenPurchase && ((next) => openNext(onOpenPurchase, next))
           }
           onMutated={onMutated}
+          onCommitted={(message, undo) => {
+            pendingSuccess.current = { message, undo };
+          }}
         />
       ) : null}
     </ModalSheet>
@@ -106,6 +119,7 @@ type TransactionActionsContentProps = {
   onEdit: (item: TransactionListItem) => void;
   onOpenPurchase?: (item: TransactionListItem) => void;
   onMutated: () => void;
+  onCommitted: (message: string, undo: SnackbarUndo) => void;
 };
 
 function TransactionActionsContent({
@@ -116,6 +130,7 @@ function TransactionActionsContent({
   onEdit,
   onOpenPurchase,
   onMutated,
+  onCommitted,
 }: TransactionActionsContentProps): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
@@ -250,7 +265,14 @@ function TransactionActionsContent({
     setIsSubmitting(true);
 
     try {
-      await deleteTransaction(db, item.transactionId);
+      const receipt = await deleteTransactionWithUndo(db, item.transactionId);
+      onCommitted(
+        deletionSummary!.paidInstallments > 0 ||
+          deletionSummary!.partiallyPaidInstallments > 0
+          ? "Parcelas em aberto excluídas"
+          : "Lançamento excluído",
+        { kind: "deletion", run: () => undoDeletion(db, receipt) }
+      );
       onMutated();
       onClose();
     } catch (error) {

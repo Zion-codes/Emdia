@@ -319,3 +319,20 @@ A validação visual em 360/390 dp, com fonte a 100%/200%, nos temas claro e esc
 ### Validação em aparelho
 
 TalkBack/VoiceOver, teclado e fonte em 200% precisam ser validados em um aparelho.
+
+## ZIO-60: Feedback de sucesso e desfazer ações financeiras
+
+**Data:** 2026-12-04  
+**Status:** Aprovada
+
+### Decisão
+
+- Operações financeiras concluídas confirmam o sucesso por snackbar global. Exclusão de lançamento e estorno de pagamento são aplicados imediatamente e oferecem **Desfazer** por 10 segundos enquanto o app permanece em primeiro plano.
+- O token de desfazer existe somente em memória. Reiniciar o app, entrar em segundo plano, bloquear o app, restaurar backup ou desmontar o provider elimina ações pendentes; não há exclusões financeiras pendentes de confirmação.
+- Desfazer um estorno reativa os mesmos registros de `installment_payments`, preservando IDs, valores e datas originais. Não cria um novo pagamento, para manter corretamente o regime de caixa e pagamentos parciais.
+- A exclusão individual conserva pagamentos e parcelas parciais existentes. O desfazer só restaura registros efetivamente alterados pela exclusão e falha em caso de conflito com alterações posteriores.
+- O snackbar não contém nomes ou valores financeiros, não toma foco, respeita safe area e escala de fonte, e anuncia mensagens de forma acessível sem duplicidade.
+
+### Validação em aparelho
+
+TalkBack/VoiceOver, fonte ampliada, tema escuro e teclado precisam ser validados em um aparelho.

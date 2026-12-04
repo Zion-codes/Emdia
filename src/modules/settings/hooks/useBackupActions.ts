@@ -22,6 +22,7 @@ import {
 } from "../../../shared/biometrics";
 import { useDatabase } from "../../../state/database";
 import { useProfile } from "../../../state/profile";
+import { clearPendingSnackbars } from "../../../state/snackbar";
 
 export interface PendingBackupRestore {
   fileName: string;
@@ -291,6 +292,7 @@ export function useBackupActions(): BackupActionsState {
     try {
       await createSafetyBackupFile(db);
       await restoreDatabaseBackup(db, pendingRestore.payload);
+      clearPendingSnackbars();
       await queryClient.invalidateQueries();
       await refreshProfile();
       setPendingRestore(null);

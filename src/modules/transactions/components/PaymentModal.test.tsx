@@ -5,9 +5,10 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import * as SQLite from "expo-sqlite";
+import * as sheets from "../../../shared/components/ModalSheet";
 import {
   registerInstallmentPayment,
-  revertInstallmentPayment,
+  revertInstallmentPaymentWithUndo,
   settleInstallment,
   type TransactionListItem,
 } from "../../../database";
@@ -15,6 +16,7 @@ import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
 import { PaymentModal } from "./PaymentModal";
 
+const mockShowSuccess = jest.fn();
 jest.mock("../../../database", () => {
   const actual =
     jest.requireActual<typeof import("../../../database")>("../../../database");
@@ -22,7 +24,7 @@ jest.mock("../../../database", () => {
     ...actual,
     registerInstallmentPayment: jest.fn(),
     settleInstallment: jest.fn(),
-    revertInstallmentPayment: jest.fn(),
+    revertInstallmentPaymentWithUndo: jest.fn(),
   };
 });
 jest.mock("../../../state/database", () => ({
@@ -32,10 +34,13 @@ jest.mock("../../../state/privacy", () => ({
   useMoney: jest.fn(),
   usePrivacy: jest.fn(),
 }));
+jest.mock("../../../state/snackbar", () => ({
+  useSnackbar: () => ({ showSuccess: mockShowSuccess, clear: jest.fn() }),
+}));
 
 const mockRegisterPayment = jest.mocked(registerInstallmentPayment);
 const mockSettleInstallment = jest.mocked(settleInstallment);
-const mockRevertPayment = jest.mocked(revertInstallmentPayment);
+const mockRevertPayment = jest.mocked(revertInstallmentPaymentWithUndo);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
 const mockUsePrivacy = jest.mocked(usePrivacy);
@@ -258,6 +263,7 @@ describe("PaymentModal", () => {
   });
 
   it("handles confirmed revert and error state", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
     const onClose = jest.fn();
     const onSuccess = jest.fn();
 
@@ -297,26 +303,86 @@ describe("PaymentModal", () => {
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+    sheet.mock.calls
+      .findLast(([props]) => props.testID === "payment-modal")?.[0]
+      .onDismiss?.();
+    expect(mockShowSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Pagamento estornado" })
+    );
+    await mockShowSuccess.mock.calls[0][0].undo.run().catch(() => undefined);
+    sheet.mockRestore();
   });
-});
+  it("announces income messages and ignores dismissal without a success", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
+    const dismiss = (): void =>
+      sheet.mock.calls
+        .findLast(([props]) => props.testID === "payment-modal")?.[0]
+        .onDismiss?.();
+    mockSettleInstallment.mockResolvedValue({} as never);
+    mockRevertPayment.mockResolvedValue({} as never);
+    const income = { type: "INCOME" as const };
 
-it("starts partial payments empty and opens direct settlement at confirmation", async () => {
-  mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });
-  mockUseMoney.mockReturnValue((value) => String(value));
-  mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
-  const onClose = jest.fn();
-  const props = {
-    visible: true,
-    item: createItem(),
-    onClose,
-    onSuccess: jest.fn(),
-  };
-  const view = await render(<PaymentModal {...props} mode="partial" />);
-  expect(screen.getByTestId("payment-amount-input").props.value).toBe("");
-  expect(screen.queryByTestId("payment-settle-button")).toBeNull();
-  await view.rerender(<PaymentModal {...props} mode="settle" />);
-  expect(screen.queryByTestId("payment-amount-input")).toBeNull();
-  expect(screen.getByTestId("payment-confirm-settle-button")).toBeTruthy();
-  await fireEvent.press(screen.getByTestId("payment-cancel-settle-button"));
-  expect(onClose).toHaveBeenCalled();
+    await render(
+      <PaymentModal
+        visible
+        item={createItem(income)}
+        mode="pay"
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+    dismiss();
+    expect(mockShowSuccess).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("payment-settle-button"));
+    await fireEvent.press(screen.getByTestId("payment-confirm-settle-button"));
+    await waitFor(() => expect(mockSettleInstallment).toHaveBeenCalled());
+    dismiss();
+    expect(mockShowSuccess).toHaveBeenLastCalledWith({
+      message: "Recebimento registrado",
+    });
+
+    await render(
+      <PaymentModal
+        visible
+        item={createItem({
+          ...income,
+          status: "PAID",
+          paidAmount: 1000,
+          remainingAmount: 0,
+        })}
+        mode="revert"
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+    await fireEvent.press(screen.getByTestId("payment-confirm-revert-button"));
+    await waitFor(() => expect(mockRevertPayment).toHaveBeenCalled());
+    dismiss();
+    expect(mockShowSuccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Recebimento estornado" })
+    );
+    sheet.mockRestore();
+  });
+
+  it("starts partial payments empty and opens direct settlement at confirmation", async () => {
+    mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });
+    mockUseMoney.mockReturnValue((value) => String(value));
+    mockUseDatabase.mockReturnValue({} as SQLite.SQLiteDatabase);
+    const onClose = jest.fn();
+    const props = {
+      visible: true,
+      item: createItem(),
+      onClose,
+      onSuccess: jest.fn(),
+    };
+    const view = await render(<PaymentModal {...props} mode="partial" />);
+    expect(view.getByTestId("payment-modal")).toBeTruthy();
+    expect(screen.getByTestId("payment-amount-input").props.value).toBe("");
+    expect(screen.queryByTestId("payment-settle-button")).toBeNull();
+    await view.rerender(<PaymentModal {...props} mode="settle" />);
+    expect(screen.queryByTestId("payment-amount-input")).toBeNull();
+    expect(screen.getByTestId("payment-confirm-settle-button")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("payment-cancel-settle-button"));
+    expect(onClose).toHaveBeenCalled();
+  });
 });

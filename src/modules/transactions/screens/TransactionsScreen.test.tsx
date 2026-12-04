@@ -486,4 +486,23 @@ describe("TransactionsScreen", () => {
     expect(screen.getByTestId("transaction-form-modal")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
   });
+
+  it("renders back button and hides header create button when requested", async () => {
+    mockListTransactions.mockResolvedValue([]);
+    const onBack = jest.fn();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    await render(
+      <QueryClientProvider client={queryClient}>
+        <TransactionsScreen onBack={onBack} showCreateButton={false} />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByTestId("transactions-empty")).toBeTruthy();
+    expect(screen.queryByTestId("add-transaction-button")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
 });

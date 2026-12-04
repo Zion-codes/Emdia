@@ -35,8 +35,9 @@ it("opens active recurring expenses from the menu and respects the privacy setti
   jest.mocked(openDatabase).mockResolvedValue(db);
   const app = await render(<App />);
   const openRecurrences = async () => {
-    await fireEvent.press(await screen.findByLabelText("Abrir menu de ações"));
-    await fireEvent.press(screen.getByRole("button", { name: "Recorrências" }));
+    await fireEvent.press(
+      await screen.findByTestId("home-shortcut-recurrences")
+    );
     const page = within(await screen.findByTestId("recurrences-screen"));
     await page.findByText("Academia");
     return page;

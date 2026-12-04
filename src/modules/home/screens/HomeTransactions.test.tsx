@@ -49,11 +49,9 @@ it("opens a pending bill from the dashboard and resets its filters when Transact
     );
     expect(screen.queryByTestId("transaction-actions-modal")).toBeNull();
     expect(screen.getByLabelText("Remover filtro Sem categoria")).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText("Abrir menu de ações"));
+    await fireEvent.press(screen.getByLabelText("Voltar"));
     await fireEvent.press(
-      within(screen.getByTestId("action-menu")).getByRole("button", {
-        name: "Transações",
-      })
+      await screen.findByTestId("home-shortcut-transactions")
     );
     expect(await screen.findByText("Mercado QA")).toBeTruthy();
     expect(screen.queryByLabelText("Remover filtro Sem categoria")).toBeNull();

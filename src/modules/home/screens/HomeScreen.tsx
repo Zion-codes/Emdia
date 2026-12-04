@@ -8,7 +8,7 @@ import {
 } from "../../../database";
 import type { TabParamList } from "../../../navigation/types";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
-import { Icon } from "../../../shared/components/Icon";
+import { Icon, type IconName } from "../../../shared/components/Icon";
 import { Text } from "../../../shared/components/Text";
 import {
   createThemedStyles,
@@ -19,7 +19,12 @@ import { formatMonth, toMonthKey } from "../../../shared/utils/format";
 import { useProfile } from "../../../state/profile";
 import { useIsWide } from "../../../theme/breakpoints";
 import { layout } from "../../../theme/layout";
-import { typography } from "../../../theme/tokens";
+import {
+  controlHeight,
+  radii,
+  spacing,
+  typography,
+} from "../../../theme/tokens";
 import { HomeBalance } from "../components/HomeBalance";
 import { HomeBills } from "../components/HomeBills";
 import { HomeExpenses } from "../components/HomeExpenses";
@@ -75,6 +80,32 @@ function goalFilterNotice(
   }
   return null;
 }
+
+const mobileShortcuts: {
+  route: "Transactions" | "Invoices" | "Recurrences";
+  label: string;
+  icon: IconName;
+  testID: string;
+}[] = [
+  {
+    route: "Transactions",
+    label: "Transações",
+    icon: "receipt-outline",
+    testID: "home-shortcut-transactions",
+  },
+  {
+    route: "Invoices",
+    label: "Faturas",
+    icon: "card-outline",
+    testID: "home-shortcut-invoices",
+  },
+  {
+    route: "Recurrences",
+    label: "Recorrências",
+    icon: "repeat",
+    testID: "home-shortcut-recurrences",
+  },
+];
 
 export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
   const colors = useColors();
@@ -231,19 +262,37 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                 )}
               </Text>
             </View>
-            {wide ? (
-              desktopAction
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Novo lançamento"
-                onPress={create}
-                style={styles.add}
-              >
-                <Icon name="add" size={26} color={colors.textOnPrimary} />
-              </Pressable>
-            )}
+            {desktopAction}
           </View>
+          {!wide && (
+            <View style={styles.shortcuts} testID="home-shortcuts">
+              {mobileShortcuts.map((shortcut) => (
+                <Pressable
+                  key={shortcut.route}
+                  accessibilityRole="button"
+                  accessibilityLabel={shortcut.label}
+                  testID={shortcut.testID}
+                  onPress={() =>
+                    shortcut.route === "Transactions"
+                      ? navigation.navigate("Transactions", {
+                          create: false,
+                          dashboard: undefined,
+                        })
+                      : navigation.navigate(shortcut.route)
+                  }
+                  style={({ pressed }) => [
+                    styles.shortcut,
+                    pressed && styles.shortcutPressed,
+                  ]}
+                >
+                  <Icon name={shortcut.icon} size={20} color={colors.accent} />
+                  <Text numberOfLines={1} style={styles.shortcutLabel}>
+                    {shortcut.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
           {!firstUse && (
             <HomeFilters
               wide={wide}
@@ -334,13 +383,32 @@ const themedStyles = createThemedStyles((colors) => ({
   heading: { flex: 1 },
   title: { ...typography.headline, color: colors.text },
   subtitle: { ...typography.body, color: colors.textMuted, marginTop: 4 },
-  add: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    justifyContent: "center",
+  shortcuts: {
+    flexDirection: "row",
+    gap: spacing.s10,
+    marginTop: spacing.s12,
+  },
+  shortcut: {
+    flex: 1,
+    minHeight: controlHeight.target,
     alignItems: "center",
-    backgroundColor: colors.primary,
+    justifyContent: "center",
+    gap: spacing.s4,
+    paddingVertical: spacing.s10,
+    paddingHorizontal: spacing.s6,
+    borderRadius: radii.button,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  shortcutPressed: {
+    backgroundColor: colors.accentMuted,
+    borderColor: colors.accent,
+  },
+  shortcutLabel: {
+    ...typography.tabLabel,
+    color: colors.text,
+    textAlign: "center",
   },
   column: { gap: 12 },
   board: {

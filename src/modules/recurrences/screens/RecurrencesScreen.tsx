@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { type ReactNode } from "react";
 import { TouchableOpacity, View } from "react-native";
 import {
   getRecurringExpensesOverview,
   toLocalDateKey,
 } from "../../../database";
+import { BackButton } from "../../../shared/components/BackButton";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Text } from "../../../shared/components/Text";
 import { createThemedStyles, useThemedStyles } from "../../../shared/theme";
@@ -20,7 +22,13 @@ import {
   typography,
 } from "../../../theme/tokens";
 
-export function RecurrencesScreen() {
+export function RecurrencesScreen({
+  desktopAction,
+  onBack,
+}: {
+  desktopAction?: ReactNode;
+  onBack?: () => void;
+}) {
   const db = useDatabase();
   const styles = useThemedStyles(themedStyles);
   const money = useMoney();
@@ -38,9 +46,15 @@ export function RecurrencesScreen() {
       testID="recurrences-screen"
       contentContainerStyle={styles.content}
     >
-      <Text accessibilityRole="header" style={styles.heading}>
-        Recorrências
-      </Text>
+      {onBack && (
+        <BackButton onPress={onBack} testID="recurrences-back-button" />
+      )}
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          Recorrências
+        </Text>
+        {desktopAction}
+      </View>
       {query.isPending && (
         <Text style={styles.body}>Carregando recorrências…</Text>
       )}
@@ -114,7 +128,13 @@ const themedStyles = createThemedStyles((colors) => ({
     alignSelf: "center",
     gap: spacing.s20,
   },
-  heading: { ...typography.headline, color: colors.text },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.s12,
+  },
+  heading: { ...typography.headline, color: colors.text, flex: 1 },
   sections: { gap: spacing.s16 },
   columns: { flexDirection: "row", alignItems: "flex-start" },
   totalCard: {

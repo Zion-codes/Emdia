@@ -20,6 +20,7 @@ import {
   type TransactionListItem,
 } from "../../../database";
 import type { DashboardTransactions } from "../../../navigation/types";
+import { BackButton } from "../../../shared/components/BackButton";
 import { Icon } from "../../../shared/components/Icon";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Text } from "../../../shared/components/Text";
@@ -65,11 +66,15 @@ export function TransactionsScreen({
   creatingFromMenu = false,
   onCloseCreate,
   onOpenPurchase,
+  onBack,
+  showCreateButton = true,
 }: {
   dashboard?: DashboardTransactions;
   creatingFromMenu?: boolean;
   onCloseCreate?: () => void;
   onOpenPurchase?: (transactionId: string) => void;
+  onBack?: () => void;
+  showCreateButton?: boolean;
 }): JSX.Element {
   const wide = useIsWide();
   const colors = useColors();
@@ -334,24 +339,31 @@ export function TransactionsScreen({
   return (
     <ScreenContainer testID="transactions-screen">
       <View style={styles.container}>
+        {onBack && (
+          <BackButton onPress={onBack} testID="transactions-back-button" />
+        )}
         <View style={styles.headerRow}>
           <View style={styles.heading}>
-            <Text style={styles.headerTitle}>Transações</Text>
+            <Text accessibilityRole="header" style={styles.headerTitle}>
+              Transações
+            </Text>
             <Text style={styles.subtitle}>
               Parcelas do mês e pendências anteriores
             </Text>
           </View>
-          <TouchableOpacity
-            onPress={handleOpenCreate}
-            activeOpacity={opacity.pressed}
-            accessibilityRole="button"
-            accessibilityLabel="Novo lançamento"
-            testID="add-transaction-button"
-            style={[styles.addButton, wide && styles.wideAddButton]}
-          >
-            <Icon name="add" size={22} color={colors.accent} />
-            {wide && <Text style={styles.addLabel}>Novo lançamento</Text>}
-          </TouchableOpacity>
+          {showCreateButton && (
+            <TouchableOpacity
+              onPress={handleOpenCreate}
+              activeOpacity={opacity.pressed}
+              accessibilityRole="button"
+              accessibilityLabel="Novo lançamento"
+              testID="add-transaction-button"
+              style={[styles.addButton, wide && styles.wideAddButton]}
+            >
+              <Icon name="add" size={22} color={colors.accent} />
+              {wide && <Text style={styles.addLabel}>Novo lançamento</Text>}
+            </TouchableOpacity>
+          )}
         </View>
 
         <View style={styles.monthSelector}>

@@ -1,9 +1,4 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import * as Native from "react-native";
 import App from "../../../../App";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
@@ -17,11 +12,8 @@ jest.mock("../../../database", () => ({
   openDatabase: jest.fn(),
 }));
 
-async function selectAction(name: string) {
-  await fireEvent.press(screen.getByLabelText("Abrir menu de ações"));
-  await fireEvent.press(
-    within(screen.getByTestId("action-menu")).getByRole("button", { name })
-  );
+async function selectCreateAction() {
+  await fireEvent.press(screen.getByTestId("action-create-transaction"));
 }
 
 it.each([
@@ -39,7 +31,7 @@ it.each([
     const app = await render(<App />);
     try {
       await screen.findByTestId("home-screen");
-      await selectAction("Novo lançamento");
+      await selectCreateAction();
       await fireEvent.changeText(
         screen.getByTestId("tx-form-name-input"),
         "Luz"
@@ -51,7 +43,10 @@ it.each([
       await fireEvent.press(screen.getByTestId("tx-form-next-button"));
       await fireEvent.press(screen.getByTestId("tx-form-save-button"));
       await screen.findByLabelText("Quitar Luz");
-      await selectAction("Transações");
+      await fireEvent.press(screen.getByTestId("tab-home"));
+      await fireEvent.press(
+        await screen.findByTestId("home-shortcut-transactions")
+      );
       const search = screen.getByLabelText("Buscar por nome");
       await fireEvent.changeText(search, "Telefone");
       await screen.findByTestId("transactions-empty-clear-button");

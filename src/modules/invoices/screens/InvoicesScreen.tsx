@@ -9,6 +9,7 @@ import {
   type InvoiceMonthSummary,
   listInvoices,
 } from "../../../database";
+import { BackButton } from "../../../shared/components/BackButton";
 import { Icon } from "../../../shared/components/Icon";
 import { ScreenContainer } from "../../../shared/components/ScreenContainer";
 import { Text } from "../../../shared/components/Text";
@@ -48,9 +49,11 @@ function getInvoiceMonthStatus(
 export function InvoicesScreen({
   creating = false,
   onCreateHandled,
+  onBack,
 }: {
   creating?: boolean;
   onCreateHandled?: () => void;
+  onBack?: () => void;
 }): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
@@ -421,8 +424,13 @@ export function InvoicesScreen({
   return (
     <ScreenContainer scrollable testID="invoices-screen">
       <View style={styles.container}>
+        {onBack && (
+          <BackButton onPress={onBack} testID="invoices-back-button" />
+        )}
         <View style={styles.header}>
-          <Text style={styles.title}>Faturas</Text>
+          <Text accessibilityRole="header" style={styles.title}>
+            Faturas
+          </Text>
           <TouchableOpacity
             onPress={() => {
               setEditingInvoice(null);

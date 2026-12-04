@@ -4,6 +4,8 @@ import { ScrollView, View } from "react-native";
 import {
   getOwnerStatement,
   type Owner,
+  type OwnerStatementItem,
+  type OwnerStatementTotals,
 } from "../../../database/repositories/owners";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { Text } from "../../../shared/components/Text";
@@ -13,6 +15,71 @@ import { useMoney } from "../../../state/privacy";
 import { responsibleStyles } from "../styles";
 import { CatalogAction } from "../../../shared/components/CatalogControls";
 import { queryKeys } from "../../../shared/query/queryKeys";
+import {
+  buildStatementPeriodFilter,
+  DEFAULT_STATEMENT_PERIOD,
+  DEFAULT_STATEMENT_TYPE,
+  STATEMENT_PERIOD_OPTIONS,
+  STATEMENT_TYPE_OPTIONS,
+  type StatementPeriodId,
+  type StatementTypeId,
+} from "../statementFilters";
+import { StatementChoiceGroup } from "./StatementChoiceGroup";
+
+function itemStatusLabel(item: OwnerStatementItem): string {
+  if (item.type === "INCOME") {
+    return item.status === "PAID" ? "Recebido" : "A receber";
+  }
+  if (item.status === "PAID") return "Pago";
+  return item.isOverdue ? "Em atraso" : "Pendente";
+}
+
+function StatementTotals({
+  totals,
+  type,
+}: {
+  totals: OwnerStatementTotals;
+  type: StatementTypeId;
+}) {
+  const money = useMoney();
+  const styles = useThemedStyles(responsibleStyles);
+  return (
+    <View accessibilityLiveRegion="polite" style={styles.content}>
+      {type !== "EXPENSE" && (
+        <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Entradas · {money(totals.incomeTotal)}
+          </Text>
+          <Text style={styles.body}>
+            Recebido · {money(totals.incomePaidTotal)}
+          </Text>
+          <Text style={styles.body}>
+            A receber · {money(totals.incomePendingTotal)}
+          </Text>
+        </View>
+      )}
+      {type !== "INCOME" && (
+        <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Saídas · {money(totals.expenseTotal)}
+          </Text>
+          <Text style={styles.body}>
+            Pago · {money(totals.expensePaidTotal)}
+          </Text>
+          <Text style={styles.body}>
+            Pendente · {money(totals.expensePendingTotal)}
+          </Text>
+          <Text style={styles.body}>
+            Em atraso · {money(totals.expenseOverdueTotal)}
+          </Text>
+        </View>
+      )}
+      {type === "ALL" && (
+        <Text style={styles.title}>Saldo · {money(totals.netTotal)}</Text>
+      )}
+    </View>
+  );
+}
 
 export function ResponsibleStatement({
   owner,
@@ -25,18 +92,58 @@ export function ResponsibleStatement({
   const money = useMoney();
   const styles = useThemedStyles(responsibleStyles);
   const [page, setPage] = useState(1);
+  const [period, setPeriod] = useState<StatementPeriodId>(
+    DEFAULT_STATEMENT_PERIOD
+  );
+  const [type, setType] = useState<StatementTypeId>(DEFAULT_STATEMENT_TYPE);
+  const typeFilter = type === "ALL" ? undefined : type;
   const statement = useQuery({
-    queryKey: queryKeys.transactions.ownerStatement(owner.id, page),
+    queryKey: queryKeys.transactions.ownerStatement(
+      owner.id,
+      period,
+      typeFilter,
+      page
+    ),
     queryFn: () =>
-      getOwnerStatement(db, { ownerId: owner.id, period: "all", page }),
+      getOwnerStatement(db, {
+        ownerId: owner.id,
+        type: typeFilter,
+        page,
+        ...buildStatementPeriodFilter(period, new Date()),
+      }),
   });
   const data = statement.data;
+
+  function changePeriod(next: StatementPeriodId) {
+    setPeriod(next);
+    setPage(1);
+  }
+
+  function changeType(next: StatementTypeId) {
+    setType(next);
+    setPage(1);
+  }
+
   return (
     <ModalSheet
       visible
       title={`Extrato de ${owner.isSelf ? "Você" : owner.name}`}
       onClose={onClose}
     >
+      <View style={styles.content}>
+        <StatementChoiceGroup
+          label="Período"
+          options={STATEMENT_PERIOD_OPTIONS}
+          value={period}
+          onChange={changePeriod}
+        />
+        <StatementChoiceGroup
+          label="Tipo"
+          options={STATEMENT_TYPE_OPTIONS}
+          value={type}
+          onChange={changeType}
+        />
+      </View>
       <ScrollView
         style={{ maxHeight: "75%" }}
         contentContainerStyle={styles.content}
@@ -58,35 +165,23 @@ export function ResponsibleStatement({
         )}
         {data && (
           <>
-            <Text style={styles.body}>
-              Receitas · {money(data.totals.incomeTotal)}
-            </Text>
-            <Text style={styles.body}>
-              Despesas · {money(data.totals.expenseTotal)}
-            </Text>
-            <Text style={styles.title}>
-              Saldo · {money(data.totals.netTotal)}
-            </Text>
+            <StatementTotals totals={data.totals} type={type} />
             {data.totals.totalCount === 0 && (
               <Text style={styles.body}>
-                Nenhum lançamento para este responsável.
+                Nenhum lançamento para este responsável neste período.
               </Text>
             )}
             {data.items.map((item) => (
               <View key={item.installmentId} style={styles.card}>
                 <Text style={styles.body}>{item.transactionName}</Text>
                 <Text style={styles.body}>
-                  {item.type === "INCOME" ? "Receita" : "Despesa"} ·{" "}
+                  {item.type === "INCOME" ? "Entrada" : "Saída"} ·{" "}
                   {money(item.amount)}
                 </Text>
                 <Text style={styles.meta}>
                   Vencimento{" "}
                   {item.dueDate.slice(0, 10).split("-").reverse().join("/")} ·{" "}
-                  {item.status === "PAID"
-                    ? "Quitado"
-                    : item.isOverdue
-                      ? "Em atraso"
-                      : "Pendente"}
+                  {itemStatusLabel(item)}
                 </Text>
                 {item.installmentsCount > 1 && (
                   <Text style={styles.meta}>

@@ -61,13 +61,25 @@ export interface OwnerStatementItem {
   invoiceName: string | null;
 }
 
+/**
+ * Totais do extrato separados por tipo. Entradas (INCOME) e saídas (EXPENSE)
+ * nunca se misturam: pendente de uma entrada é "a receber", pago é
+ * "recebido". Atraso só existe para saídas, como na Início.
+ */
 export interface OwnerStatementTotals {
   incomeTotal: number;
   expenseTotal: number;
   netTotal: number;
-  pendingTotal: number;
-  paidTotal: number;
-  overdueTotal: number;
+  /** Entradas ainda não recebidas (saldo em aberto). */
+  incomePendingTotal: number;
+  /** Entradas já recebidas. */
+  incomePaidTotal: number;
+  /** Saídas ainda não pagas (saldo em aberto). */
+  expensePendingTotal: number;
+  /** Saídas já pagas. */
+  expensePaidTotal: number;
+  /** Saídas pendentes vencidas antes de hoje. */
+  expenseOverdueTotal: number;
   totalCount: number;
 }
 
@@ -114,9 +126,11 @@ interface StatementItemRow {
 interface StatementTotalsRow {
   income_total: number;
   expense_total: number;
-  pending_total: number;
-  paid_total: number;
-  overdue_total: number;
+  income_pending_total: number;
+  income_paid_total: number;
+  expense_pending_total: number;
+  expense_paid_total: number;
+  expense_overdue_total: number;
   total_count: number;
 }
 
@@ -429,9 +443,11 @@ export async function getOwnerStatement(
        COUNT(*) AS total_count,
        COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN i.amount ELSE 0 END), 0) AS income_total,
        COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN i.amount ELSE 0 END), 0) AS expense_total,
-       COALESCE(SUM(CASE WHEN i.status = 'PENDING' THEN i.amount - i.paid_amount ELSE 0 END), 0) AS pending_total,
-       COALESCE(SUM(i.paid_amount), 0) AS paid_total,
-       COALESCE(SUM(CASE WHEN i.status = 'PENDING' AND substr(i.due_date, 1, 10) < ? THEN i.amount - i.paid_amount ELSE 0 END), 0) AS overdue_total
+       COALESCE(SUM(CASE WHEN t.type = 'INCOME' AND i.status = 'PENDING' THEN i.amount - i.paid_amount ELSE 0 END), 0) AS income_pending_total,
+       COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN i.paid_amount ELSE 0 END), 0) AS income_paid_total,
+       COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' AND i.status = 'PENDING' THEN i.amount - i.paid_amount ELSE 0 END), 0) AS expense_pending_total,
+       COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN i.paid_amount ELSE 0 END), 0) AS expense_paid_total,
+       COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' AND i.status = 'PENDING' AND substr(i.due_date, 1, 10) < ? THEN i.amount - i.paid_amount ELSE 0 END), 0) AS expense_overdue_total
      FROM installments i
      INNER JOIN transactions t ON t.id = i.transaction_id
      WHERE ${whereSql}`,
@@ -454,7 +470,7 @@ export async function getOwnerStatement(
        i.paid_at AS paid_at,
        i.status AS status,
        CASE
-         WHEN i.status = 'PENDING' AND substr(i.due_date, 1, 10) < ? THEN 1
+         WHEN t.type = 'EXPENSE' AND i.status = 'PENDING' AND substr(i.due_date, 1, 10) < ? THEN 1
          ELSE 0
        END AS is_overdue,
        c.name AS category_name,
@@ -503,9 +519,11 @@ export async function getOwnerStatement(
       incomeTotal: fromCents(totalsRow.income_total),
       expenseTotal: fromCents(totalsRow.expense_total),
       netTotal: fromCents(netCents),
-      pendingTotal: fromCents(totalsRow.pending_total),
-      paidTotal: fromCents(totalsRow.paid_total),
-      overdueTotal: fromCents(totalsRow.overdue_total),
+      incomePendingTotal: fromCents(totalsRow.income_pending_total),
+      incomePaidTotal: fromCents(totalsRow.income_paid_total),
+      expensePendingTotal: fromCents(totalsRow.expense_pending_total),
+      expensePaidTotal: fromCents(totalsRow.expense_paid_total),
+      expenseOverdueTotal: fromCents(totalsRow.expense_overdue_total),
       totalCount: totalsRow.total_count,
     },
   };
@@ -537,22 +555,25 @@ export function buildOwnerShareSummary(
     "",
   ];
 
-  if (statement.totals.incomeTotal > 0) {
-    lines.push(`Receitas: ${formatCurrency(statement.totals.incomeTotal)}`);
+  const { totals } = statement;
+
+  if (totals.incomeTotal > 0) {
+    lines.push(`Entradas: ${formatCurrency(totals.incomeTotal)}`);
+    lines.push(`  Recebido: ${formatCurrency(totals.incomePaidTotal)}`);
+    lines.push(`  A receber: ${formatCurrency(totals.incomePendingTotal)}`);
   }
 
-  if (statement.totals.expenseTotal > 0) {
-    lines.push(`Despesas: ${formatCurrency(statement.totals.expenseTotal)}`);
+  if (totals.expenseTotal > 0) {
+    lines.push(`Saídas: ${formatCurrency(totals.expenseTotal)}`);
+    lines.push(`  Pago: ${formatCurrency(totals.expensePaidTotal)}`);
+    lines.push(`  Pendente: ${formatCurrency(totals.expensePendingTotal)}`);
+
+    if (totals.expenseOverdueTotal > 0) {
+      lines.push(`  Em atraso: ${formatCurrency(totals.expenseOverdueTotal)}`);
+    }
   }
 
-  lines.push(`Pago: ${formatCurrency(statement.totals.paidTotal)}`);
-  lines.push(`Pendente: ${formatCurrency(statement.totals.pendingTotal)}`);
-
-  if (statement.totals.overdueTotal > 0) {
-    lines.push(`Em atraso: ${formatCurrency(statement.totals.overdueTotal)}`);
-  }
-
-  lines.push(`Saldo líquido: ${formatCurrency(statement.totals.netTotal)}`);
+  lines.push(`Saldo líquido: ${formatCurrency(totals.netTotal)}`);
 
   if (options.mode === "detailed") {
     lines.push("");

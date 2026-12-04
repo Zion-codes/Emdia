@@ -24,8 +24,13 @@ export const queryKeys = {
       ] as const,
     purchaseDetail: (transactionId: string) =>
       ["transactions", "purchase-detail", transactionId] as const,
-    ownerStatement: (ownerId: string, page: number) =>
-      ["transactions", "owner-statement", ownerId, page] as const,
+    ownerStatement: (
+      ownerId: string,
+      period: string,
+      type: string | undefined,
+      page: number
+    ) =>
+      ["transactions", "owner-statement", ownerId, period, type, page] as const,
     recurringExpenses: (dateKey: string) =>
       ["transactions", "recurring-expenses", dateKey] as const,
   },

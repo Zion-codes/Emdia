@@ -180,4 +180,62 @@ describe("Snackbar lifecycle", () => {
       platform.restore();
     }
   });
+
+  it("keeps an asynchronous reversal undo single-shot and reports completion", async () => {
+    let finish!: () => void;
+    const run = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    function ReversalHarness(): React.JSX.Element {
+      const { showSuccess } = useSnackbar();
+      return (
+        <Pressable
+          testID="reversal-enqueue"
+          onPress={() =>
+            showSuccess({
+              message: "Pagamento estornado",
+              undo: { kind: "payment-reversal", run },
+            })
+          }
+        >
+          <Text>enqueue</Text>
+        </Pressable>
+      );
+    }
+    await render(
+      <SnackbarProvider>
+        <ReversalHarness />
+      </SnackbarProvider>
+    );
+    await fireEvent.press(screen.getByTestId("reversal-enqueue"));
+    await fireEvent.press(screen.getByTestId("snackbar-undo"));
+    await act(async () => Promise.resolve());
+    expect(screen.getAllByText("Desfazendo…")).toHaveLength(2);
+    await fireEvent.press(screen.getByTestId("snackbar-undo"));
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(await screen.findByText("Estorno desfeito")).toBeTruthy();
+  });
+
+  it("pauses the timeout while a screen reader is active", async () => {
+    const reader = jest
+      .spyOn(AccessibilityInfo, "isScreenReaderEnabled")
+      .mockResolvedValue(true);
+    try {
+      await render(
+        <SnackbarProvider>
+          <Harness />
+        </SnackbarProvider>
+      );
+      await fireEvent.press(screen.getByTestId("enqueue"));
+      await act(async () => Promise.resolve());
+      act(() => jest.advanceTimersByTime(15_000));
+      expect(screen.getByTestId("snackbar")).toBeTruthy();
+    } finally {
+      reader.mockRestore();
+    }
+  });
 });

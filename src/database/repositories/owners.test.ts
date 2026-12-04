@@ -160,9 +160,11 @@ describe("owners repository", () => {
       incomeTotal: 100,
       expenseTotal: 300,
       netTotal: -200,
-      pendingTotal: 300,
-      paidTotal: 100,
-      overdueTotal: 150,
+      incomePendingTotal: 0,
+      incomePaidTotal: 100,
+      expensePendingTotal: 300,
+      expensePaidTotal: 0,
+      expenseOverdueTotal: 150,
       totalCount: 3,
     });
     expect(currentWithOverdue.totalPages).toBe(2);
@@ -212,9 +214,13 @@ describe("owners repository", () => {
       periodLabel: "Março/2026",
     });
     expect(totalSummary).toContain("Resumo de Carlos (Março/2026)");
-    expect(totalSummary).toContain("Receitas:");
-    expect(totalSummary).toContain("Despesas:");
-    expect(totalSummary).toContain("Em atraso:");
+    expect(totalSummary).toContain("Entradas: R$");
+    expect(totalSummary).toContain("  Recebido:");
+    expect(totalSummary).toContain("  A receber:");
+    expect(totalSummary).toContain("Saídas: R$");
+    expect(totalSummary).toContain("  Pago:");
+    expect(totalSummary).toContain("  Pendente:");
+    expect(totalSummary).toContain("  Em atraso:");
     expect(totalSummary).not.toContain("Lançamentos:");
 
     const detailedSummary = buildOwnerShareSummary(allPeriod, {
@@ -241,9 +247,132 @@ describe("owners repository", () => {
       periodLabel: "Jan/2025",
     });
     expect(emptyDetailedSummary).toContain("Nenhum lançamento no período.");
-    expect(emptyDetailedSummary).not.toContain("Receitas:");
-    expect(emptyDetailedSummary).not.toContain("Despesas:");
+    expect(emptyDetailedSummary).not.toContain("Entradas:");
+    expect(emptyDetailedSummary).not.toContain("Saídas:");
     expect(emptyDetailedSummary).not.toContain("Em atraso:");
+  });
+
+  it("keeps income and expense totals apart and counts overdue only for expenses", async () => {
+    const owner = await createOwner(db, { name: "Dora" });
+    const refDate = new Date(2026, 2, 15, 12, 0, 0);
+    const stamp = "2026-01-01T00:00:00.000Z";
+
+    await db.runAsync(
+      `INSERT INTO transactions (id, name, type, amount, category_id, owner_id, invoice_id, installments_count, created_at, updated_at)
+       VALUES
+         ('s-in-open', 'Aluguel recebido', 'INCOME', 80000, NULL, ?, NULL, 1, '${stamp}', '${stamp}'),
+         ('s-in-part', 'Freela', 'INCOME', 50000, NULL, ?, NULL, 1, '${stamp}', '${stamp}'),
+         ('s-out-late', 'Luz', 'EXPENSE', 20000, NULL, ?, NULL, 1, '${stamp}', '${stamp}'),
+         ('s-out-part', 'Curso', 'EXPENSE', 40000, NULL, ?, NULL, 1, '${stamp}', '${stamp}'),
+         ('s-out-paid', 'Água', 'EXPENSE', 10000, NULL, ?, NULL, 1, '${stamp}', '${stamp}')`,
+      owner.id,
+      owner.id,
+      owner.id,
+      owner.id,
+      owner.id
+    );
+    await db.runAsync(
+      `INSERT INTO installments (id, transaction_id, number, amount, paid_amount, due_date, paid_at, status, created_at, updated_at)
+       VALUES
+         ('i-in-open', 's-in-open', 1, 80000, 0, '2026-02-10', NULL, 'PENDING', '${stamp}', '${stamp}'),
+         ('i-in-part', 's-in-part', 1, 50000, 20000, '2026-03-12', NULL, 'PENDING', '${stamp}', '${stamp}'),
+         ('i-out-late', 's-out-late', 1, 20000, 0, '2026-02-25', NULL, 'PENDING', '${stamp}', '${stamp}'),
+         ('i-out-part', 's-out-part', 1, 40000, 15000, '2026-03-05', NULL, 'PENDING', '${stamp}', '${stamp}'),
+         ('i-out-paid', 's-out-paid', 1, 10000, 10000, '2026-03-02', '2026-03-02T10:00:00.000Z', 'PAID', '${stamp}', '${stamp}')`
+    );
+
+    const all = await getOwnerStatement(db, {
+      ownerId: owner.id,
+      period: "all",
+      referenceDate: refDate,
+    });
+    expect(all.totals).toEqual({
+      incomeTotal: 1300,
+      expenseTotal: 700,
+      netTotal: 600,
+      incomePendingTotal: 1100,
+      incomePaidTotal: 200,
+      expensePendingTotal: 450,
+      expensePaidTotal: 250,
+      expenseOverdueTotal: 450,
+      totalCount: 5,
+    });
+    const overdueById = Object.fromEntries(
+      all.items.map((item) => [item.installmentId, item.isOverdue])
+    );
+    expect(overdueById).toEqual({
+      "i-in-open": false,
+      "i-in-part": false,
+      "i-out-late": true,
+      "i-out-part": true,
+      "i-out-paid": false,
+    });
+    expect(all.items[0].type).toBe("EXPENSE");
+
+    const marchOnly = await getOwnerStatement(db, {
+      ownerId: owner.id,
+      period: "current_month",
+      referenceDate: refDate,
+    });
+    expect(marchOnly.items.map((item) => item.installmentId).sort()).toEqual([
+      "i-in-part",
+      "i-out-paid",
+      "i-out-part",
+    ]);
+    expect(marchOnly.totals).toMatchObject({
+      incomeTotal: 500,
+      expenseTotal: 500,
+      incomePendingTotal: 300,
+      incomePaidTotal: 200,
+      expensePendingTotal: 250,
+      expensePaidTotal: 250,
+      expenseOverdueTotal: 250,
+    });
+
+    const incomeOnly = await getOwnerStatement(db, {
+      ownerId: owner.id,
+      period: "all",
+      type: "INCOME",
+      referenceDate: refDate,
+    });
+    expect(incomeOnly.totals).toMatchObject({
+      expenseTotal: 0,
+      expensePendingTotal: 0,
+      expensePaidTotal: 0,
+      expenseOverdueTotal: 0,
+      incomeTotal: 1300,
+    });
+    expect(incomeOnly.items.every((item) => item.type === "INCOME")).toBe(true);
+
+    const summary = buildOwnerShareSummary(all, {
+      mode: "total",
+      periodLabel: "Tudo",
+    });
+    expect(summary).toContain("Entradas: R$");
+    expect(summary).toContain("  A receber:");
+    expect(summary).toContain("  Em atraso:");
+  });
+
+  it("returns zeroed totals for an owner without transactions", async () => {
+    const owner = await createOwner(db, { name: "Eva" });
+    const statement = await getOwnerStatement(db, {
+      ownerId: owner.id,
+      period: "current_month",
+      referenceDate: new Date(2026, 2, 15, 12, 0, 0),
+    });
+    expect(statement.items).toEqual([]);
+    expect(statement.totalPages).toBe(1);
+    expect(statement.totals).toEqual({
+      incomeTotal: 0,
+      expenseTotal: 0,
+      netTotal: 0,
+      incomePendingTotal: 0,
+      incomePaidTotal: 0,
+      expensePendingTotal: 0,
+      expensePaidTotal: 0,
+      expenseOverdueTotal: 0,
+      totalCount: 0,
+    });
   });
 
   it("validates getOwnerStatement parameters", async () => {

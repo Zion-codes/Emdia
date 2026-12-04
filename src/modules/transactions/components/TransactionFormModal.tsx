@@ -1,5 +1,13 @@
-import { type JSX, useEffect, useState } from "react";
 import {
+  type ElementRef,
+  type JSX,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  Alert,
   ScrollView,
   Switch,
   TextInput,
@@ -29,16 +37,13 @@ import { TransactionSelect } from "./TransactionSelect";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { MoneyInput } from "../../../shared/components/MoneyInput";
 import { Text } from "../../../shared/components/Text";
+import { describedBy, invalid } from "../../../shared/a11y";
 import {
   createThemedStyles,
   useColors,
   useThemedStyles,
 } from "../../../shared/theme";
-import {
-  formatAmountInput,
-  INVALID_AMOUNT_FORMAT_MESSAGE,
-  parseAmount,
-} from "../../../shared/utils/format";
+import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
 import {
@@ -53,6 +58,12 @@ import {
   getInstallmentPreview,
   parseDateKeyToLocalDate,
 } from "../utils/transactionHelpers";
+import {
+  firstTransactionFormError,
+  type FieldErrors,
+  type TransactionFormField,
+  validateTransactionForm,
+} from "../utils/transactionFormValidation";
 
 type TransactionFormModalProps = {
   visible: boolean;
@@ -64,6 +75,22 @@ type TransactionFormModalProps = {
   invoices: Invoice[];
 };
 
+type TransactionDraftSnapshot = {
+  type: TransactionType;
+  name: string;
+  amountInput: string;
+  dueDateKey: string;
+  installmentsInput: string;
+  recurrence: boolean;
+  categoryId: string | null;
+  ownerId: string;
+  invoiceId: string | null;
+  notes: string;
+  amountMode: AmountMode;
+  remainderDistribution: RemainderDistribution;
+  recurrenceScope: "this" | "this_and_future" | "all";
+};
+
 export function TransactionFormModal({
   visible,
   onClose,
@@ -73,10 +100,12 @@ export function TransactionFormModal({
   owners,
   invoices,
 }: TransactionFormModalProps): JSX.Element {
+  const requestCloseRef = useRef(onClose);
   return (
     <ModalSheet
       visible={visible}
       onClose={onClose}
+      requestClose={() => requestCloseRef.current()}
       title={editingItem ? "Editar lançamento" : undefined}
       testID="transaction-form-modal"
     >
@@ -88,6 +117,9 @@ export function TransactionFormModal({
           categories={categories}
           owners={owners}
           invoices={invoices}
+          registerRequestClose={(handler) => {
+            requestCloseRef.current = handler;
+          }}
         />
       ) : null}
     </ModalSheet>
@@ -101,7 +133,10 @@ function TransactionFormContent({
   categories,
   owners,
   invoices,
-}: Omit<TransactionFormModalProps, "visible">): JSX.Element {
+  registerRequestClose,
+}: Omit<TransactionFormModalProps, "visible"> & {
+  registerRequestClose: (handler: () => void) => void;
+}): JSX.Element {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
@@ -171,6 +206,37 @@ function TransactionFormContent({
     "this" | "this_and_future" | "all"
   >("this");
 
+  const [initialSnapshot, setInitialSnapshot] =
+    useState<TransactionDraftSnapshot>(() => ({
+      type,
+      name,
+      amountInput,
+      dueDateKey: toLocalDateKey(dueDate),
+      installmentsInput,
+      recurrence,
+      categoryId,
+      ownerId,
+      invoiceId,
+      notes,
+      amountMode,
+      remainderDistribution,
+      recurrenceScope,
+    }));
+  const touchedFields = useRef(new Set<string>());
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const discardDialogOpenRef = useRef(false);
+  const submitInProgress = useRef(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const nameRef = useRef<TextInput>(null);
+  const installmentsRef = useRef<TextInput>(null);
+  const amountRef = useRef<TextInput>(null);
+  const ownerRef = useRef<ElementRef<typeof TouchableOpacity>>(null);
+  const fieldPositions = useRef<Partial<Record<TransactionFormField, number>>>(
+    {}
+  );
+  const pendingFocus = useRef<TransactionFormField | null>(null);
+  const focusFrame = useRef<number | null>(null);
+
   const [step, setStep] = useState(1);
   const isEditing = editingItem !== null;
   const isPaidSingle =
@@ -231,6 +297,117 @@ function TransactionFormContent({
     return `1ª parcela na fatura que vence em ${dueLabel}`;
   })();
 
+  const currentSnapshot: TransactionDraftSnapshot = {
+    type,
+    name,
+    amountInput,
+    dueDateKey: toLocalDateKey(dueDate),
+    installmentsInput,
+    recurrence,
+    categoryId,
+    ownerId,
+    invoiceId,
+    notes,
+    amountMode,
+    remainderDistribution,
+    recurrenceScope,
+  };
+  const isDirty =
+    JSON.stringify(currentSnapshot) !== JSON.stringify(initialSnapshot);
+
+  useEffect(() => {
+    if (
+      selectedOwnerId === undefined &&
+      !touchedFields.current.has("ownerId")
+    ) {
+      setInitialSnapshot((current) => ({
+        ...current,
+        ownerId,
+      }));
+    }
+  }, [ownerId, selectedOwnerId]);
+
+  const focusField = (field: TransactionFormField): void => {
+    pendingFocus.current = field;
+    const targetStep = field === "name" ? 1 : field === "owner" ? 3 : 2;
+    if (!isEditing) setStep(targetStep);
+    else setStep(1);
+  };
+
+  useEffect(() => {
+    const field = pendingFocus.current;
+    if (!field) return;
+    const input =
+      field === "name"
+        ? nameRef.current
+        : field === "installments"
+          ? installmentsRef.current
+          : field === "amount"
+            ? amountRef.current
+            : ownerRef.current;
+    if (!input) return;
+    focusFrame.current = requestAnimationFrame(() => {
+      if (pendingFocus.current !== field) return;
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, (fieldPositions.current[field] ?? 0) - 16),
+        animated: true,
+      });
+      input.focus();
+      pendingFocus.current = null;
+      focusFrame.current = null;
+    });
+    return () => {
+      if (focusFrame.current !== null) {
+        cancelAnimationFrame(focusFrame.current);
+        focusFrame.current = null;
+      }
+    };
+  }, [fieldErrors, step]);
+
+  const requestClose = useCallback((): void => {
+    if (submitInProgress.current || discardDialogOpenRef.current) return;
+    pendingFocus.current = null;
+    if (focusFrame.current !== null) {
+      cancelAnimationFrame(focusFrame.current);
+      focusFrame.current = null;
+    }
+    if (!isDirty) {
+      onClose();
+      return;
+    }
+    discardDialogOpenRef.current = true;
+    Alert.alert(
+      "Descartar alterações?",
+      "As alterações não salvas serão perdidas.",
+      [
+        {
+          text: "Continuar editando",
+          style: "cancel",
+          onPress: () => {
+            discardDialogOpenRef.current = false;
+          },
+        },
+        {
+          text: "Descartar",
+          style: "destructive",
+          onPress: () => {
+            discardDialogOpenRef.current = false;
+            onClose();
+          },
+        },
+      ],
+      {
+        cancelable: true,
+        onDismiss: () => {
+          discardDialogOpenRef.current = false;
+        },
+      }
+    );
+  }, [isDirty, onClose]);
+  useEffect(() => {
+    registerRequestClose(requestClose);
+  }, [registerRequestClose, requestClose]);
+
   useEffect(() => {
     if (!editingItem) return;
     let isActive = true;
@@ -243,17 +420,37 @@ function TransactionFormContent({
           setPaidInstallmentCount(summary.paidInstallments);
           setPartiallyPaidInstallmentCount(summary.partiallyPaidInstallments);
           if (transaction && !editingItem.recurrence) {
-            setAmountInput(formatAmountInput(transaction.amount));
+            const hydratedAmount = formatAmountInput(transaction.amount);
+            if (!touchedFields.current.has("amount")) {
+              setAmountInput(hydratedAmount);
+              setInitialSnapshot((current) => ({
+                ...current,
+                amountInput: hydratedAmount,
+              }));
+            }
             const firstOpenInstallment = transaction.installments.find(
               (installment) =>
                 installment.status !== "PAID" && installment.paidAmount === 0
             );
             setBaseline((current) => ({
-              amount: transaction.amount,
-              dueDateKey: firstOpenInstallment?.dueDate ?? current.dueDateKey,
+              amount: touchedFields.current.has("amount")
+                ? current.amount
+                : transaction.amount,
+              dueDateKey:
+                firstOpenInstallment && !touchedFields.current.has("dueDate")
+                  ? firstOpenInstallment.dueDate
+                  : current.dueDateKey,
             }));
-            if (firstOpenInstallment && !showsPurchaseDate) {
+            if (
+              firstOpenInstallment &&
+              !showsPurchaseDate &&
+              !touchedFields.current.has("dueDate")
+            ) {
               setDueDate(parseDateKeyToLocalDate(firstOpenInstallment.dueDate));
+              setInitialSnapshot((current) => ({
+                ...current,
+                dueDateKey: firstOpenInstallment.dueDate.slice(0, 10),
+              }));
             }
           }
           setPaidAmountTotal(
@@ -300,6 +497,22 @@ function TransactionFormContent({
   const handleInstallmentsChange = (value: string): void => {
     const digitsOnly = value.replace(/[^0-9]/g, "");
     setInstallmentsInput(digitsOnly);
+    touchedFields.current.add("installments");
+    const nextErrors = validateTransactionForm({
+      name,
+      amount: amountInput,
+      installments: digitsOnly,
+      owner: ownerId,
+      validateName: false,
+      validateAmount: false,
+      validateOwner: false,
+    });
+    setFieldErrors((current) => ({
+      ...current,
+      ...(nextErrors.installments
+        ? { installments: nextErrors.installments }
+        : { installments: undefined }),
+    }));
     const nextCount = Number(digitsOnly || "0");
     if (nextCount > 1 && recurrence) {
       setRecurrence(false);
@@ -316,33 +529,15 @@ function TransactionFormContent({
           nextUsesCardCycle ? purchaseDateKey : baseline.dueDateKey
         )
       );
+      touchedFields.current.add("dueDate");
     }
     setInvoiceId(id || null);
+    touchedFields.current.add("invoiceId");
   };
 
   const handleRecurrenceToggle = (nextValue: boolean): void => {
     setRecurrence(nextValue);
   };
-
-  function validateAmount(): string | null {
-    if (!Number.isFinite(parsedAmount)) {
-      return INVALID_AMOUNT_FORMAT_MESSAGE;
-    }
-
-    const amountCents = Math.round((parsedAmount + Number.EPSILON) * 100);
-    if (amountCents <= 0 || !Number.isSafeInteger(amountCents)) {
-      return "Informe um valor válido maior que zero.";
-    }
-
-    if (
-      !Number.isInteger(parsedInstallments) ||
-      parsedInstallments < 1 ||
-      parsedInstallments > 360
-    ) {
-      return "Informe entre 1 e 360 parcelas.";
-    }
-    return null;
-  }
 
   function changeStep(next: number) {
     setErrorMessage(null);
@@ -351,20 +546,45 @@ function TransactionFormContent({
   }
 
   function advance() {
-    const error =
-      step === 1
-        ? !name.trim()
-          ? "Informe o nome do lançamento."
-          : null
-        : validateAmount();
-    if (error) {
-      setErrorMessage(error);
+    const errors = validateTransactionForm({
+      name,
+      amount: amountInput,
+      installments: installmentsInput,
+      owner: ownerId,
+      amountLocked: valuesLocked,
+      installmentsLocked,
+      validateName: step === 1,
+      validateAmount: step === 2,
+      validateInstallments: step === 2,
+      validateOwner: false,
+    });
+    setFieldErrors((current) => ({ ...current, ...errors }));
+    const firstError = firstTransactionFormError(errors);
+    if (firstError) {
+      focusField(firstError);
       return;
     }
+    setErrorMessage(null);
     changeStep(step + 1);
   }
 
   const submitForm = async (allowDuplicate: boolean): Promise<void> => {
+    const validationErrors = validateTransactionForm({
+      name,
+      amount: amountInput,
+      installments: installmentsInput,
+      owner: ownerId,
+      amountLocked: valuesLocked,
+      installmentsLocked,
+    });
+    setFieldErrors(validationErrors);
+    const firstError = firstTransactionFormError(validationErrors);
+    if (firstError) {
+      focusField(firstError);
+      setErrorMessage(null);
+      return;
+    }
+
     if (isProjectedEntry) {
       setErrorMessage(
         "Ocorrência futura ainda não gerada: edite uma ocorrência já gerada"
@@ -373,17 +593,9 @@ function TransactionFormContent({
     }
 
     const trimmedName = name.trim();
-    if (!trimmedName) {
-      setErrorMessage("Informe o nome do lançamento.");
-      return;
-    }
-
-    if (!ownerId) {
-      setErrorMessage("Selecione um responsável.");
-      return;
-    }
 
     setErrorMessage(null);
+    submitInProgress.current = true;
     setIsSubmitting(true);
 
     try {
@@ -467,6 +679,7 @@ function TransactionFormContent({
         );
       }
     } finally {
+      submitInProgress.current = false;
       setIsSubmitting(false);
     }
   };
@@ -489,7 +702,8 @@ function TransactionFormContent({
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Fechar"
-              onPress={onClose}
+              testID="tx-form-close"
+              onPress={requestClose}
               style={styles.close}
             >
               <Icon name="close" size={24} color={colors.textMuted} />
@@ -506,6 +720,7 @@ function TransactionFormContent({
         </>
       )}
       <ScrollView
+        ref={scrollRef}
         key={step}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -514,21 +729,61 @@ function TransactionFormContent({
       >
         {(isEditing || step === 1) && (
           <>
-            <View style={styles.fieldGroup}>
+            <View
+              style={styles.fieldGroup}
+              onLayout={(event) => {
+                fieldPositions.current.name = event.nativeEvent.layout.y;
+              }}
+            >
               <Text style={styles.label}>Nome</Text>
               <TextInput
+                ref={nameRef}
                 value={name}
                 onChangeText={(value) => {
                   setName(value);
+                  touchedFields.current.add("name");
                   setDuplicateConflict(false);
+                  const errors = validateTransactionForm({
+                    name: value,
+                    amount: amountInput,
+                    installments: installmentsInput,
+                    owner: ownerId,
+                    validateAmount: false,
+                    validateInstallments: false,
+                    validateOwner: false,
+                  });
+                  setFieldErrors((current) => ({
+                    ...current,
+                    ...(errors.name
+                      ? { name: errors.name }
+                      : { name: undefined }),
+                  }));
                 }}
                 placeholder="Ex: Supermercado, Salário"
                 placeholderTextColor={colors.placeholder}
                 maxLength={120}
                 accessibilityLabel="Nome"
+                accessibilityHint={fieldErrors.name}
+                {...invalid(Boolean(fieldErrors.name))}
+                {...describedBy(
+                  fieldErrors.name ? "tx-form-name-error" : undefined
+                )}
                 testID="tx-form-name-input"
-                style={styles.input}
+                style={[
+                  styles.input,
+                  fieldErrors.name ? styles.invalidInput : undefined,
+                ]}
               />
+              {fieldErrors.name ? (
+                <Text
+                  nativeID="tx-form-name-error"
+                  accessibilityLiveRegion="polite"
+                  style={styles.fieldErrorText}
+                  testID="tx-form-name-error"
+                >
+                  {fieldErrors.name}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.fieldGroup}>
@@ -620,9 +875,16 @@ function TransactionFormContent({
                 />
               </View>
             )}
-            <View style={styles.fieldGroup}>
+            <View
+              style={styles.fieldGroup}
+              onLayout={(event) => {
+                fieldPositions.current.installments =
+                  event.nativeEvent.layout.y;
+              }}
+            >
               <Text style={styles.label}>Parcelas</Text>
               <TextInput
+                ref={installmentsRef}
                 value={installmentsInput}
                 onChangeText={handleInstallmentsChange}
                 editable={!installmentsLocked}
@@ -631,9 +893,29 @@ function TransactionFormContent({
                 placeholderTextColor={colors.placeholder}
                 keyboardType="number-pad"
                 accessibilityLabel="Parcelas"
+                accessibilityHint={fieldErrors.installments}
+                {...invalid(Boolean(fieldErrors.installments))}
+                {...describedBy(
+                  fieldErrors.installments
+                    ? "tx-form-installments-error"
+                    : undefined
+                )}
                 testID="tx-form-installments-input"
-                style={styles.input}
+                style={[
+                  styles.input,
+                  fieldErrors.installments ? styles.invalidInput : undefined,
+                ]}
               />
+              {fieldErrors.installments ? (
+                <Text
+                  nativeID="tx-form-installments-error"
+                  accessibilityLiveRegion="polite"
+                  style={styles.fieldErrorText}
+                  testID="tx-form-installments-error"
+                >
+                  {fieldErrors.installments}
+                </Text>
+              ) : null}
               {isEditing && !installmentsLocked && paidInstallmentCount > 0 ? (
                 <Text
                   style={styles.helperText}
@@ -777,16 +1059,40 @@ function TransactionFormContent({
               </View>
             ) : null}
 
-            <View style={styles.fieldGroup}>
+            <View
+              style={styles.fieldGroup}
+              onLayout={(event) => {
+                fieldPositions.current.amount = event.nativeEvent.layout.y;
+              }}
+            >
               <Text style={styles.label}>{amountLabel}</Text>
               <MoneyInput
                 value={amountInput}
+                ref={amountRef}
                 disabled={valuesLocked}
                 onChangeValue={(value) => {
                   setAmountInput(value);
+                  touchedFields.current.add("amount");
                   setDuplicateConflict(false);
+                  const errors = validateTransactionForm({
+                    name,
+                    amount: value,
+                    installments: installmentsInput,
+                    owner: ownerId,
+                    validateName: false,
+                    validateInstallments: false,
+                    validateOwner: false,
+                  });
+                  setFieldErrors((current) => ({
+                    ...current,
+                    ...(errors.amount
+                      ? { amount: errors.amount }
+                      : { amount: undefined }),
+                  }));
                 }}
                 accessibilityLabel={amountLabel}
+                errorMessage={fieldErrors.amount}
+                errorID="tx-form-amount-error"
                 testID="tx-form-amount-input"
               />
             </View>
@@ -805,7 +1111,10 @@ function TransactionFormContent({
             <DateField
               label={dateFieldLabel}
               value={dueDate}
-              onChange={setDueDate}
+              onChange={(date) => {
+                setDueDate(date);
+                touchedFields.current.add("dueDate");
+              }}
               disabled={valuesLocked}
               testID="tx-form-due-date"
             />
@@ -849,7 +1158,9 @@ function TransactionFormContent({
                     key={scope}
                     onPress={() => setRecurrenceScope(scope)}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: recurrenceScope === scope }}
+                    accessibilityState={{
+                      selected: recurrenceScope === scope,
+                    }}
                     testID={`tx-form-scope-${scope}`}
                     style={[
                       styles.segmentButton,
@@ -894,19 +1205,43 @@ function TransactionFormContent({
 
         {(isEditing || step === 3) && (
           <>
-            <TransactionSelect
-              label="Responsável"
-              testID="tx-form-owner"
-              value={ownerId}
-              options={owners.map((owner) => ({
-                ...owner,
-                name: owner.isSelf ? "Você" : owner.name,
-              }))}
-              onChange={(id) => {
-                setOwnerId(id);
-                setDuplicateConflict(false);
+            <View
+              onLayout={(event) => {
+                fieldPositions.current.owner = event.nativeEvent.layout.y;
               }}
-            />
+            >
+              <TransactionSelect
+                label="Responsável"
+                testID="tx-form-owner"
+                value={ownerId}
+                ref={ownerRef}
+                errorMessage={fieldErrors.owner}
+                options={owners.map((owner) => ({
+                  ...owner,
+                  name: owner.isSelf ? "Você" : owner.name,
+                }))}
+                onChange={(id) => {
+                  setOwnerId(id);
+                  touchedFields.current.add("ownerId");
+                  setDuplicateConflict(false);
+                  const errors = validateTransactionForm({
+                    name,
+                    amount: amountInput,
+                    installments: installmentsInput,
+                    owner: id,
+                    validateName: false,
+                    validateAmount: false,
+                    validateInstallments: false,
+                  });
+                  setFieldErrors((current) => ({
+                    ...current,
+                    ...(errors.owner
+                      ? { owner: errors.owner }
+                      : { owner: undefined }),
+                  }));
+                }}
+              />
+            </View>
             <TransactionSelect
               label="Categoria"
               testID="tx-form-category"
@@ -961,7 +1296,7 @@ function TransactionFormContent({
       <View style={styles.footer}>
         {(isEditing || step > 1) && (
           <TouchableOpacity
-            onPress={isEditing ? onClose : () => changeStep(step - 1)}
+            onPress={isEditing ? requestClose : () => changeStep(step - 1)}
             disabled={isSubmitting}
             activeOpacity={opacity.pressed}
             accessibilityRole="button"
@@ -1043,6 +1378,8 @@ const themedStyles = createThemedStyles((colors) => ({
     color: colors.text,
     ...typography.body,
   },
+  invalidInput: { borderColor: colors.danger },
+  fieldErrorText: { ...typography.meta, color: colors.danger },
   row: {
     flexDirection: "row",
     gap: spacing.s10,

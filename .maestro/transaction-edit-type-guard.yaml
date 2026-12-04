@@ -71,6 +71,8 @@ appId: app.zioncodes.emdia
     id: "transaction-form-modal"
 - tapOn:
     id: "tx-form-cancel-button"
+- assertVisible: "Descartar alterações?"
+- tapOn: "Descartar"
 
 # Confere que tudo se mantém após reabrir o app
 - stopApp

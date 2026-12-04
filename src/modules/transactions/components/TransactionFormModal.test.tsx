@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import * as SQLite from "expo-sqlite";
+import { Alert, ScrollView } from "react-native";
 import {
   type Category,
   createTransaction,
@@ -50,6 +51,21 @@ const mockGetTransactionDeletionSummary = jest.mocked(
 const mockUpdateTransaction = jest.mocked(updateTransaction);
 const mockUseDatabase = jest.mocked(useDatabase);
 const mockUseMoney = jest.mocked(useMoney);
+
+async function layoutField(
+  testID: string,
+  y: number,
+  parentDepth = 1
+): Promise<void> {
+  let fieldGroup = screen.getByTestId(testID);
+  for (let depth = 0; depth < parentDepth; depth += 1) {
+    if (!fieldGroup.parent)
+      throw new Error(`Missing field group for ${testID}`);
+    fieldGroup = fieldGroup.parent;
+  }
+  if (!fieldGroup) throw new Error(`Missing field group for ${testID}`);
+  await fireEvent.layout(fieldGroup, { x: 0, y, width: 320, height: 80 });
+}
 
 const categories: Category[] = [
   {
@@ -155,6 +171,398 @@ describe("TransactionFormModal", () => {
     } as never);
   });
 
+  it("asks before closing a changed edit and preserves it when editing continues", async () => {
+    const close = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => undefined);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={close}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem()}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-name-input"),
+      "Internet nova"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Descartar alterações?",
+      "As alterações não salvas serão perdidas.",
+      expect.arrayContaining([
+        expect.objectContaining({
+          text: "Continuar editando",
+          style: "cancel",
+        }),
+        expect.objectContaining({ text: "Descartar", style: "destructive" }),
+      ]),
+      expect.objectContaining({ cancelable: true })
+    );
+    const buttons = alertSpy.mock.calls[0][2];
+    buttons?.[0]?.onPress?.();
+    expect(close).not.toHaveBeenCalled();
+    alertSpy.mock.calls[0][3]?.onDismiss?.();
+    await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    expect(alertSpy).toHaveBeenCalledTimes(2);
+    alertSpy.mock.calls[1][2]?.[0]?.onPress?.();
+    expect(screen.getByDisplayValue("Internet nova")).toBeTruthy();
+    alertSpy.mockRestore();
+  });
+
+  it("closes a clean edit directly and skips the discard alert", async () => {
+    const close = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => undefined);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={close}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem()}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it("skips confirmation when restored to the initial name", async () => {
+    const close = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => undefined);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={close}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem()}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+
+    const nameInput = screen.getByTestId("tx-form-name-input");
+    await fireEvent.changeText(nameInput, "Internet temporária");
+    await fireEvent.changeText(nameInput, "Internet");
+    await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it("counts recurrence scope changes as unsaved edits", async () => {
+    const close = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => undefined);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={close}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: true })}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("tx-form-scope-all"));
+    await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    const discard = alertSpy.mock.calls[0][2]?.find(
+      (button) => button.text === "Descartar"
+    );
+    discard?.onPress?.();
+    expect(close).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
+  });
+
+  it("keeps a value typed before async hydration finishes", async () => {
+    let resolveTransaction!: (value: never) => void;
+    mockGetTransactionById.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveTransaction = resolve as never;
+      })
+    );
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => undefined);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={[]}
+      />
+    );
+
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "99900"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-due-date"));
+    const datePicker = screen.getByTestId("native-date-time-picker");
+    await fireEvent(
+      datePicker,
+      "onChange",
+      { type: "set", nativeEvent: {} },
+      new Date(2026, 4, 25)
+    );
+    const typedDateText = screen.getByTestId("tx-form-due-date").props
+      .accessibilityValue.text as string;
+    await act(async () => {
+      resolveTransaction({
+        amount: 300,
+        installments: [
+          {
+            status: "PENDING",
+            amount: 300,
+            paidAmount: 0,
+            dueDate: "2026-03-10",
+          },
+        ],
+      } as never);
+    });
+    expect(screen.getByTestId("tx-form-amount-input")).toHaveDisplayValue(
+      "999,00"
+    );
+    expect(
+      screen.getByTestId("tx-form-due-date").props.accessibilityValue.text
+    ).toBe(typedDateText);
+    await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
+  });
+
+  it("updates the untouched async baseline without creating a false dirty state", async () => {
+    let resolveTransaction!: (value: never) => void;
+    mockGetTransactionById.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveTransaction = resolve as never;
+      })
+    );
+    const close = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => undefined);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={close}
+        onSuccess={jest.fn()}
+        editingItem={createEditingItem({ recurrence: false })}
+        categories={categories}
+        owners={owners}
+        invoices={[]}
+      />
+    );
+
+    await act(async () => {
+      resolveTransaction({
+        amount: 300,
+        installments: [
+          {
+            status: "PENDING",
+            amount: 300,
+            paidAmount: 0,
+            dueDate: "2026-03-10",
+          },
+        ],
+      } as never);
+    });
+    expect(screen.getByTestId("tx-form-amount-input")).toHaveDisplayValue(
+      "300,00"
+    );
+    await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it("blocks discard while saving and closes directly after success", async () => {
+    let resolveCreate!: (value: never) => void;
+    mockCreateTransaction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCreate = resolve as never;
+      })
+    );
+    const close = jest.fn();
+    const success = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => undefined);
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={close}
+        onSuccess={success}
+        editingItem={null}
+        categories={categories}
+        owners={owners}
+        invoices={[]}
+      />
+    );
+
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-name-input"),
+      "Conta"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "10000"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-close"));
+    expect(close).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveCreate({} as never);
+    });
+    await waitFor(() => {
+      expect(success).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it("records field positions and follows the visual order across wizard steps", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const frameSpy = jest
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        frames.push(callback);
+        return frames.length;
+      });
+    const scrollSpy = jest
+      .spyOn(ScrollView.prototype, "scrollTo")
+      .mockImplementation(() => undefined);
+    const flushFrame = async (): Promise<void> => {
+      const frame = frames.shift();
+      if (frame) {
+        await act(async () => {
+          frame(0);
+        });
+      }
+    };
+    const ownersWithEmptyOption = [
+      ...owners,
+      { ...owners[0], id: "", name: "Sem responsável", isSelf: false },
+    ];
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+        editingItem={null}
+        categories={categories}
+        owners={ownersWithEmptyOption}
+        invoices={[]}
+      />
+    );
+
+    await layoutField("tx-form-name-input", 40);
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await flushFrame();
+    await layoutField("tx-form-name-input", 40);
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-name-input"),
+      "Conta"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+
+    await layoutField("tx-form-installments-input", 180);
+    await layoutField("tx-form-amount-input", 240, 3);
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-installments-input"),
+      "0"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await flushFrame();
+    expect(screen.getByTestId("tx-form-installments-error")).toBeTruthy();
+    expect(screen.getByTestId("tx-form-amount-error")).toBeTruthy();
+
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-installments-input"),
+      "1"
+    );
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "10000"
+    );
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await layoutField("tx-form-owner", 320, 2);
+    await fireEvent.press(screen.getByTestId("tx-form-owner"));
+    await fireEvent.press(screen.getByTestId("tx-form-owner-all"));
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await flushFrame();
+
+    expect(screen.getByTestId("tx-form-owner-error")).toBeTruthy();
+    expect(mockCreateTransaction).not.toHaveBeenCalled();
+    expect(scrollSpy).toHaveBeenCalledWith({ y: 24, animated: true });
+    expect(scrollSpy).toHaveBeenCalledWith({ y: 164, animated: true });
+    expect(scrollSpy).toHaveBeenCalledWith({ y: 304, animated: true });
+    scrollSpy.mockRestore();
+    frameSpy.mockRestore();
+  });
+
+  it("cancels a focus frame when the request closes the form", async () => {
+    let queuedFrame: FrameRequestCallback | null = null;
+    const requestFrame = jest
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        queuedFrame = callback;
+        return 47;
+      });
+    const cancelFrame = jest
+      .spyOn(globalThis, "cancelAnimationFrame")
+      .mockImplementation(() => undefined);
+    const close = jest.fn();
+    await render(
+      <TransactionFormModal
+        visible
+        onClose={close}
+        onSuccess={jest.fn()}
+        editingItem={null}
+        categories={categories}
+        owners={owners}
+        invoices={[]}
+      />
+    );
+
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    expect(queuedFrame).not.toBeNull();
+    await fireEvent.press(screen.getByTestId("tx-form-close"));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(cancelFrame).toHaveBeenCalledWith(47);
+    const runQueuedFrame = queuedFrame as FrameRequestCallback | null;
+    runQueuedFrame?.(0);
+    requestFrame.mockRestore();
+    cancelFrame.mockRestore();
+  });
+
   it("validates required fields and invalid numbers", async () => {
     await render(
       <TransactionFormModal
@@ -172,6 +580,12 @@ describe("TransactionFormModal", () => {
 
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(screen.getByText("Informe o nome do lançamento.")).toBeTruthy();
+    expect(screen.getByTestId("tx-form-name-error").props.nativeID).toBe(
+      "tx-form-name-error"
+    );
+    expect(
+      screen.getByTestId("tx-form-name-input").props.accessibilityHint
+    ).toBe("Informe o nome do lançamento.");
 
     await fireEvent.changeText(
       screen.getByTestId("tx-form-name-input"),
@@ -185,6 +599,10 @@ describe("TransactionFormModal", () => {
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
     expect(screen.getByText("Selecione um responsável.")).toBeTruthy();
+    expect(screen.getByTestId("tx-form-owner-error").props.nativeID).toBe(
+      "tx-form-owner-error"
+    );
+    expect(mockCreateTransaction).not.toHaveBeenCalled();
   });
 
   it("validates amount and installments and enforces mutual exclusion with recurrence", async () => {
@@ -208,6 +626,9 @@ describe("TransactionFormModal", () => {
     await fireEvent.changeText(screen.getByTestId("tx-form-amount-input"), "");
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(screen.getByText(/Use até duas casas decimais/)).toBeTruthy();
+    expect(screen.getByTestId("tx-form-amount-error").props.nativeID).toBe(
+      "tx-form-amount-error"
+    );
 
     await fireEvent.changeText(screen.getByTestId("tx-form-amount-input"), "0");
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
@@ -377,7 +798,7 @@ describe("TransactionFormModal", () => {
         visible
         onClose={onClose}
         onSuccess={onSuccess}
-        editingItem={createEditingItem()}
+        editingItem={createEditingItem({ notes: null })}
         categories={categories}
         owners={owners}
         invoices={invoices}
@@ -425,6 +846,17 @@ describe("TransactionFormModal", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    await rerender(
+      <TransactionFormModal
+        visible={false}
+        onClose={onClose}
+        onSuccess={onSuccess}
+        editingItem={null}
+        categories={categories}
+        owners={owners}
+        invoices={invoices}
+      />
+    );
     await rerender(
       <TransactionFormModal
         visible

@@ -32,6 +32,7 @@ type ModalSheetProps = {
   visible: boolean;
   scrollable?: boolean;
   onClose: () => void;
+  requestClose?: () => void;
   onDismiss?: () => void;
   title?: string;
   children: ReactNode;
@@ -42,11 +43,13 @@ export function ModalSheet({
   visible,
   scrollable = false,
   onClose,
+  requestClose,
   onDismiss,
   title,
   children,
   testID,
 }: ModalSheetProps): JSX.Element {
+  const closeRequest = requestClose ?? onClose;
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
 
@@ -77,7 +80,7 @@ export function ModalSheet({
   }, [offset, reduceMotion, visible]);
 
   useAndroidBackHandler((): boolean => {
-    onClose();
+    closeRequest();
     return true;
   }, visible);
 
@@ -88,7 +91,7 @@ export function ModalSheet({
       statusBarTranslucent={android}
       navigationBarTranslucent={android}
       animationType={Platform.OS === "ios" && !reduceMotion ? "fade" : "none"}
-      onRequestClose={onClose}
+      onRequestClose={closeRequest}
       onDismiss={onDismiss}
       testID={testID}
     >
@@ -108,7 +111,7 @@ export function ModalSheet({
           <View style={styles.stage}>
             <Pressable
               style={styles.backdrop}
-              onPress={onClose}
+              onPress={closeRequest}
               accessibilityRole="button"
               accessibilityLabel="Fechar modal"
               testID="modal-sheet-backdrop"
@@ -123,7 +126,7 @@ export function ModalSheet({
                       {title}
                     </Text>
                     <TouchableOpacity
-                      onPress={onClose}
+                      onPress={closeRequest}
                       activeOpacity={opacity.pressed}
                       style={styles.closeButton}
                       accessibilityRole="button"

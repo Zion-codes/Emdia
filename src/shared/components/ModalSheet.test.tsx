@@ -88,6 +88,43 @@ describe("ModalSheet", () => {
     expect(screen.getByTestId("modal-sheet-kav")).toBeTruthy();
   });
 
+  it("forwards all close requests to requestClose when supplied", async () => {
+    Object.defineProperty(Platform, "OS", {
+      configurable: true,
+      value: "android",
+    });
+    let backCallback:
+      Parameters<typeof BackHandler.addEventListener>[1] | null = null;
+    const addSpy = jest
+      .spyOn(BackHandler, "addEventListener")
+      .mockImplementation((_eventName, callback) => {
+        backCallback = callback;
+        return { remove: jest.fn() };
+      });
+    const onClose = jest.fn();
+    const requestClose = jest.fn();
+    await render(
+      <ModalSheet
+        visible
+        onClose={onClose}
+        requestClose={requestClose}
+        title="Formulário"
+        testID="request-close-sheet"
+      >
+        <Text>Conteúdo</Text>
+      </ModalSheet>
+    );
+
+    await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+    await fireEvent.press(screen.getByTestId("modal-sheet-backdrop"));
+    screen.getByTestId("request-close-sheet").props.onRequestClose();
+    expect(backCallback).not.toBeNull();
+    backCallback!({} as never);
+    expect(requestClose).toHaveBeenCalledTimes(4);
+    expect(onClose).not.toHaveBeenCalled();
+    addSpy.mockRestore();
+  });
+
   it("animates only newly opened sheets and follows live motion preferences", async () => {
     const close = jest.fn();
     const surface = (visible: boolean) => (

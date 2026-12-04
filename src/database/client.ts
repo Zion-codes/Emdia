@@ -3,6 +3,7 @@ import { Directory, File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import * as SQLite from "expo-sqlite";
 import { getStored, setStored } from "../shared/storage";
+import { DatabaseRecoveryError } from "./errors";
 import { runMigrations } from "./migrations";
 import { newestPlaintextBackup } from "./migrationRecovery";
 import { seedDatabase } from "./seed";
@@ -13,14 +14,16 @@ export const DB_ENCRYPTION_STATE_KEY = "emdia_sqlite_encrypted_v1";
 
 const DB_RECOVERY_MARKER = "emdia_sqlite_recovery_v1";
 const DB_RECOVERY_PREPARE = "emdia_sqlite_recovery_prepare_v1";
+const DB_PREVIOUS_KEY_PREFIX = "emdia_sqlite_previous_key_";
 
 const HEX_KEY_REGEX = /^[0-9a-f]{64}$/i;
 const SQLITE_SIDECAR_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
-// Auxiliares antes do principal: uma interrupção nunca deixa o arquivo
-// principal sem seus auxiliares no destino.
-const SIDECARS_FIRST_SUFFIXES = [...SQLITE_SIDECAR_SUFFIXES.slice(1), ""];
+const SQLITE_AUXILIARY_SUFFIXES = ["-wal", "-shm", "-journal"] as const;
+const SIDECARS_FIRST_SUFFIXES = [...SQLITE_AUXILIARY_SUFFIXES, ""];
+const ENCRYPTED_TEMPORARY_NAME = `${DATABASE_NAME}.enc-tmp`;
 const PLAINTEXT_BACKUP_PREFIX = `${DATABASE_NAME}.plain-bak-`;
 const PLAINTEXT_BACKUP_SUFFIX_REGEX = /^\d+(?:-wal|-shm|-journal)?$/;
+const UNREADABLE_DATABASE_ERROR_REGEX = /file is not a database|SQLITE_NOTADB/i;
 
 // O app opera 100% local e em primeiro plano (sem tarefas/serviços em background),
 // portanto a chave só precisa estar acessível com o aparelho desbloqueado e nunca
@@ -29,10 +32,50 @@ const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 
+type AuxiliarySuffix = (typeof SQLITE_AUXILIARY_SUFFIXES)[number];
+
 interface DatabasePaths {
   dirUri: string;
   nativeDir: string;
 }
+
+interface DatabaseHandle {
+  db: SQLite.SQLiteDatabase;
+  keyHex: string;
+}
+
+interface BackupArtifacts {
+  backup: string | null;
+  hasArtifacts: boolean;
+}
+
+interface InterruptedFiles {
+  hasMain: boolean;
+  sidecars: AuxiliarySuffix[];
+  hasTemporary: boolean;
+}
+
+interface RecoveryPreparation {
+  backup: string;
+  sidecars: AuxiliarySuffix[];
+  hasTemporary: boolean;
+}
+
+interface PreparedRecovery {
+  preparation: RecoveryPreparation;
+  recorded: boolean;
+}
+
+interface DirectoryLeftovers {
+  dbFileExists: boolean;
+  hasPendingArtifacts: boolean;
+}
+
+type InterruptedSwap =
+  | { kind: "none" }
+  | { kind: "plaintext-main" }
+  | { kind: "unkeyed-main"; backup: string }
+  | { kind: "unkeyed-main-without-backup" };
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let unreadableDatabaseNoticePending = false;
@@ -55,6 +98,14 @@ async function ignoreFailure(operation: Promise<unknown>): Promise<void> {
     await operation;
   } catch {
     // Limpeza best-effort: a falha original é a que importa.
+  }
+}
+
+function ignoreSyncFailure(operation: () => void): void {
+  try {
+    operation();
+  } catch {
+    return;
   }
 }
 
@@ -82,7 +133,7 @@ function getDatabasePaths(): DatabasePaths | null {
 }
 
 function deleteDatabaseFiles(dirUri: string, baseName: string): void {
-  for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+  for (const suffix of SIDECARS_FIRST_SUFFIXES) {
     const file = new File(dirUri, `${baseName}${suffix}`);
     if (file.exists) {
       file.delete();
@@ -121,13 +172,36 @@ function copyDatabaseFiles(
   }
 }
 
-function findBackupArtifacts(dirUri: string): {
-  backup: string | null;
-  hasArtifacts: boolean;
-} {
+function createPlaintextBackup(dirUri: string, backupName: string): void {
+  const created: File[] = [];
+  try {
+    for (const suffix of SIDECARS_FIRST_SUFFIXES) {
+      const source = new File(dirUri, `${DATABASE_NAME}${suffix}`);
+      if (!source.exists) continue;
+      const target = new File(dirUri, `${backupName}${suffix}`);
+      if (!target.exists) created.push(target);
+      source.copySync(target, { overwrite: false });
+    }
+  } catch (error) {
+    for (const file of created) {
+      ignoreSyncFailure(() => file.delete());
+    }
+    throw error;
+  }
+}
+
+function databaseFileExists(paths: DatabasePaths, name: string): boolean {
+  return new File(paths.dirUri, name).exists;
+}
+
+function listDirectoryNames(dirUri: string): string[] {
   const directory = new Directory(dirUri);
-  if (!directory.exists) return { backup: null, hasArtifacts: false };
-  const names = directory.list().map((entry) => entry.name);
+  if (!directory.exists) return [];
+  return directory.list().map((entry) => entry.name);
+}
+
+function findBackupArtifacts(dirUri: string): BackupArtifacts {
+  const names = listDirectoryNames(dirUri);
   return {
     backup: newestPlaintextBackup(DATABASE_NAME, names),
     hasArtifacts: names.some(isPlaintextBackupArtifact),
@@ -143,31 +217,69 @@ function isPlaintextBackupArtifact(name: string): boolean {
   );
 }
 
-/**
- * Remove as cópias em texto puro depois que o banco cifrado foi verificado e
- * a chave persistida. Best-effort: uma falha aqui não invalida o banco já
- * aberto; os artefatos restantes não impedem as próximas aberturas.
- */
-function deletePlaintextBackups(dirUri: string): void {
-  try {
-    for (const entry of new Directory(dirUri).list()) {
-      if (entry instanceof File && isPlaintextBackupArtifact(entry.name)) {
-        entry.delete();
-      }
-    }
-  } catch {
-    // Mantém o banco aberto; a limpeza é repetida na próxima abertura.
-  }
+function isPlaintextBackupName(name: string): boolean {
+  return newestPlaintextBackup(DATABASE_NAME, [name]) === name;
 }
 
-function hasEncryptedTemporaryFiles(paths: DatabasePaths): boolean {
+function backupTimestamp(backup: string): string {
+  return backup.slice(PLAINTEXT_BACKUP_PREFIX.length);
+}
+
+function archivedTemporaryName(backup: string): string {
+  return `${DATABASE_NAME}.preserved-enc-${backupTimestamp(backup)}`;
+}
+
+function isEncryptedTemporaryArtifact(name: string): boolean {
   return SQLITE_SIDECAR_SUFFIXES.some(
-    (suffix) =>
-      new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
+    (suffix) => name === `${ENCRYPTED_TEMPORARY_NAME}${suffix}`
   );
 }
 
-/** Indica se o arquivo principal é um banco em texto puro com dados. */
+function isMigrationLeftover(name: string): boolean {
+  return isPlaintextBackupArtifact(name) || isEncryptedTemporaryArtifact(name);
+}
+
+function deleteLeftoverFiles(
+  dirUri: string,
+  isLeftover: (name: string) => boolean
+): void {
+  ignoreSyncFailure(() => {
+    for (const entry of new Directory(dirUri).list()) {
+      if (entry instanceof File && isLeftover(entry.name)) {
+        ignoreSyncFailure(() => entry.delete());
+      }
+    }
+  });
+}
+
+function deletePlaintextBackups(dirUri: string): void {
+  deleteLeftoverFiles(dirUri, isPlaintextBackupArtifact);
+}
+
+function hasRecoveryFiles(paths: DatabasePaths): boolean {
+  return (
+    SQLITE_SIDECAR_SUFFIXES.some((suffix) =>
+      databaseFileExists(paths, `${DATABASE_NAME}${suffix}`)
+    ) ||
+    hasEncryptedTemporaryFiles(paths) ||
+    listDirectoryNames(paths.dirUri).some((name) =>
+      name.startsWith(PLAINTEXT_BACKUP_PREFIX)
+    )
+  );
+}
+
+function hasEncryptedTemporaryFiles(paths: DatabasePaths): boolean {
+  return SQLITE_SIDECAR_SUFFIXES.some((suffix) =>
+    databaseFileExists(paths, `${ENCRYPTED_TEMPORARY_NAME}${suffix}`)
+  );
+}
+
+function existingMainSidecars(paths: DatabasePaths): AuxiliarySuffix[] {
+  return SQLITE_AUXILIARY_SUFFIXES.filter((suffix) =>
+    databaseFileExists(paths, `${DATABASE_NAME}${suffix}`)
+  );
+}
+
 async function isPopulatedPlaintextDatabase(): Promise<boolean> {
   const probe = await SQLite.openDatabaseAsync(DATABASE_NAME);
   try {
@@ -175,21 +287,23 @@ async function isPopulatedPlaintextDatabase(): Promise<boolean> {
       "SELECT count(*) AS count FROM sqlite_master;"
     );
     return (row?.count ?? 0) > 0;
-  } catch {
-    return false;
+  } catch (error) {
+    if (isUnreadableDatabaseError(error)) return false;
+    throw error;
   } finally {
     await ignoreFailure(probe.closeAsync());
   }
 }
 
-/**
- * Preserva o banco principal de uma troca interrompida (cifrado com uma
- * chave que não chegou a ser gravada) para que o backup completo possa ser
- * restaurado. O nome deriva do backup, então uma nova tentativa é idempotente.
- */
+function isUnreadableDatabaseError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    UNREADABLE_DATABASE_ERROR_REGEX.test(error.message)
+  );
+}
+
 function preserveInterruptedMain(dirUri: string, backup: string): void {
-  const timestamp = backup.slice(PLAINTEXT_BACKUP_PREFIX.length);
-  const target = `${DATABASE_NAME}.preserved-main-${timestamp}`;
+  const target = `${DATABASE_NAME}.preserved-main-${backupTimestamp(backup)}`;
   for (const suffix of SIDECARS_FIRST_SUFFIXES) {
     const source = new File(dirUri, `${DATABASE_NAME}${suffix}`);
     if (source.exists) {
@@ -270,7 +384,7 @@ function attachKeyedExclusiveTransactions(
 
 async function createFreshEncryptedDatabase(
   paths: DatabasePaths | null
-): Promise<{ db: SQLite.SQLiteDatabase; keyHex: string }> {
+): Promise<DatabaseHandle> {
   const newKey = generateHexKey();
   await SecureStore.setItemAsync(
     DB_KEY_STORAGE_KEY,
@@ -291,36 +405,57 @@ async function createFreshEncryptedDatabase(
   }
 }
 
-async function migrateOrQuarantineExistingDatabase(
-  paths: DatabasePaths,
-  protectUnreadable = false
-): Promise<{ db: SQLite.SQLiteDatabase; keyHex: string }> {
-  let plainDb: SQLite.SQLiteDatabase | null =
-    await SQLite.openDatabaseAsync(DATABASE_NAME);
-  let isReadablePlaintext = false;
+async function startFreshAfterQuarantine(
+  paths: DatabasePaths
+): Promise<DatabaseHandle> {
+  quarantineUnreadableDatabase(paths.dirUri);
+  return createFreshEncryptedDatabase(paths);
+}
 
+async function openReadablePlaintextDatabase(): Promise<SQLite.SQLiteDatabase | null> {
+  const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
   try {
-    await plainDb.getFirstAsync<{ count: number }>(
+    await db.getFirstAsync<{ count: number }>(
       "SELECT count(*) AS count FROM sqlite_master;"
     );
-    isReadablePlaintext = true;
+    return db;
   } catch {
-    isReadablePlaintext = false;
+    await ignoreFailure(db.closeAsync());
+    return null;
   }
+}
 
-  if (!isReadablePlaintext) {
-    await ignoreFailure(plainDb.closeAsync());
-    if (protectUnreadable) {
-      throw new Error("O backup de migração não pôde ser aberto.");
-    }
-    quarantineUnreadableDatabase(paths.dirUri);
-    return createFreshEncryptedDatabase(paths);
+async function migrateOrQuarantineExistingDatabase(
+  paths: DatabasePaths
+): Promise<DatabaseHandle> {
+  const plainDb = await openReadablePlaintextDatabase();
+  if (plainDb === null) {
+    return startFreshAfterQuarantine(paths);
   }
+  return encryptPlaintextDatabase(paths, plainDb);
+}
 
+async function migrateRecoveredDatabase(
+  paths: DatabasePaths
+): Promise<DatabaseHandle> {
+  const plainDb = await openReadablePlaintextDatabase();
+  if (plainDb === null) {
+    throw new DatabaseRecoveryError(
+      "BACKUP_UNREADABLE",
+      "O backup de migração não pôde ser aberto."
+    );
+  }
+  return encryptPlaintextDatabase(paths, plainDb);
+}
+
+async function encryptPlaintextDatabase(
+  paths: DatabasePaths,
+  readablePlainDb: SQLite.SQLiteDatabase
+): Promise<DatabaseHandle> {
+  let plainDb: SQLite.SQLiteDatabase | null = readablePlainDb;
   const newKey = generateHexKey();
-  const tempEncName = `${DATABASE_NAME}.enc-tmp`;
-  const backupName = `${DATABASE_NAME}.plain-bak-${Date.now()}`;
-  deleteDatabaseFiles(paths.dirUri, tempEncName);
+  const backupName = `${PLAINTEXT_BACKUP_PREFIX}${Date.now()}`;
+  deleteDatabaseFiles(paths.dirUri, ENCRYPTED_TEMPORARY_NAME);
 
   try {
     await plainDb.execAsync("PRAGMA wal_checkpoint(TRUNCATE);");
@@ -328,7 +463,7 @@ async function migrateOrQuarantineExistingDatabase(
       "PRAGMA user_version;"
     );
     const userVersion = versionRow?.user_version ?? 0;
-    const tempNativePath = `${paths.nativeDir}/${tempEncName}`;
+    const tempNativePath = `${paths.nativeDir}/${ENCRYPTED_TEMPORARY_NAME}`;
 
     await plainDb.runAsync(
       "ATTACH DATABASE ? AS enc KEY ?;",
@@ -343,18 +478,19 @@ async function migrateOrQuarantineExistingDatabase(
     await plainDb.closeAsync();
     plainDb = null;
 
-    copyDatabaseFiles(paths.dirUri, DATABASE_NAME, backupName, false);
+    createPlaintextBackup(paths.dirUri, backupName);
     let encryptedDb: SQLite.SQLiteDatabase | null = null;
 
     try {
       deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
-      moveDatabaseFiles(paths.dirUri, tempEncName, DATABASE_NAME);
+      moveDatabaseFiles(paths.dirUri, ENCRYPTED_TEMPORARY_NAME, DATABASE_NAME);
       encryptedDb = await openEncryptedConnection(newKey);
       const integrity = await encryptedDb.getAllAsync<{
         integrity_check: string;
       }>("PRAGMA integrity_check;");
       if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") {
-        throw new Error(
+        throw new DatabaseRecoveryError(
+          "INTEGRITY_CHECK_FAILED",
           "Falha na verificação de integridade do banco cifrado."
         );
       }
@@ -370,6 +506,7 @@ async function migrateOrQuarantineExistingDatabase(
       }
       deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
       copyDatabaseFiles(paths.dirUri, backupName, DATABASE_NAME, true);
+      ignoreSyncFailure(() => deleteDatabaseFiles(paths.dirUri, backupName));
       throw swapError;
     }
 
@@ -379,295 +516,480 @@ async function migrateOrQuarantineExistingDatabase(
     if (plainDb !== null) {
       await ignoreFailure(plainDb.closeAsync());
     }
-    deleteDatabaseFiles(paths.dirUri, tempEncName);
+    deleteDatabaseFiles(paths.dirUri, ENCRYPTED_TEMPORARY_NAME);
     throw error;
   }
 }
 
-/**
- * Retoma a restauração quando o banco principal e seus auxiliares estão
- * ausentes. O marcador fica no SecureStore até a migração terminar, para
- * que uma interrupção durante qualquer cópia seja repetida na próxima abertura.
- */
-async function recoverMissingDatabase(
-  paths: DatabasePaths,
-  backup: string | null,
-  storedKey: string | null
-): Promise<{ db: SQLite.SQLiteDatabase; keyHex: string } | null> {
-  let marker = await SecureStore.getItemAsync(
-    DB_RECOVERY_MARKER,
-    SECURE_STORE_OPTIONS
+async function readSecureValue(key: string): Promise<string | null> {
+  return SecureStore.getItemAsync(key, SECURE_STORE_OPTIONS);
+}
+
+async function hasPendingRecovery(): Promise<boolean> {
+  return (
+    (await readSecureValue(DB_RECOVERY_MARKER)) !== null ||
+    (await readSecureValue(DB_RECOVERY_PREPARE)) !== null
   );
-  let preparing = await SecureStore.getItemAsync(
-    DB_RECOVERY_PREPARE,
-    SECURE_STORE_OPTIONS
+}
+
+async function clearOrphanRecoveryMarkers(paths: DatabasePaths): Promise<void> {
+  if (!(await hasPendingRecovery()) || hasRecoveryFiles(paths)) return;
+  await SecureStore.deleteItemAsync(DB_RECOVERY_PREPARE, SECURE_STORE_OPTIONS);
+  await SecureStore.deleteItemAsync(DB_RECOVERY_MARKER, SECURE_STORE_OPTIONS);
+}
+
+function isAuxiliarySuffix(value: unknown): value is AuxiliarySuffix {
+  return SQLITE_AUXILIARY_SUFFIXES.some((suffix) => suffix === value);
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function isRecoveryPreparation(value: unknown): value is RecoveryPreparation {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<
+    Record<keyof RecoveryPreparation, unknown>
+  >;
+  return (
+    typeof candidate.backup === "string" &&
+    isPlaintextBackupName(candidate.backup) &&
+    Array.isArray(candidate.sidecars) &&
+    candidate.sidecars.every(isAuxiliarySuffix) &&
+    typeof candidate.hasTemporary === "boolean"
   );
-  if (marker === null) {
-    const hasMain = new File(paths.dirUri, DATABASE_NAME).exists;
-    const sidecars = SQLITE_SIDECAR_SUFFIXES.slice(1).filter(
-      (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
+}
+
+function parseRecoveryPreparation(raw: string): RecoveryPreparation {
+  const value = parseJson(raw);
+  if (!isRecoveryPreparation(value)) {
+    throw new DatabaseRecoveryError(
+      "PREPARATION_INVALID",
+      "Preparação de recuperação inválida."
     );
-    const hasTemporaryFile = hasEncryptedTemporaryFiles(paths);
-    let recordedSidecars: readonly string[] = [];
-    if (preparing !== null) {
-      if (hasMain)
-        throw new Error("Banco alterado durante a preparação da recuperação.");
-      if (preparing.startsWith("aux|")) {
-        const parts = preparing.split("|");
-        backup = parts[3] ?? null;
-        recordedSidecars = parts[1].split(",");
-        if (
-          parts.length !== 4 ||
-          (parts[2] !== "1" && parts[2] !== "0") ||
-          (parts[2] === "1") !== hasTemporaryFile ||
-          recordedSidecars.length !== sidecars.length ||
-          recordedSidecars.some((suffix, index) => suffix !== sidecars[index])
-        ) {
-          throw new Error("Arquivos auxiliares de recuperação indisponíveis.");
-        }
-      } else {
-        if (sidecars.length > 0)
-          throw new Error(
-            "Banco alterado durante a preparação da recuperação."
-          );
-        backup = preparing;
-      }
-    }
-    if (backup === null || hasMain) return null;
-    if (
-      newestPlaintextBackup(DATABASE_NAME, [backup]) !== backup ||
-      !new File(paths.dirUri, backup).exists
-    ) {
-      throw new Error("Backup de recuperação indisponível.");
-    }
-    if (
-      preparing !== null &&
-      !preparing.startsWith("aux|") &&
-      !hasTemporaryFile
-    ) {
-      throw new Error("Arquivo temporário de recuperação indisponível.");
-    }
-    const timestamp = backup.slice(PLAINTEXT_BACKUP_PREFIX.length);
-    const archive = `${DATABASE_NAME}.preserved-enc-${timestamp}`;
-    if (preparing === null) {
-      if (
-        sidecars.some(
-          (suffix) => new File(paths.dirUri, `${backup}${suffix}`).exists
-        )
-      ) {
-        throw new Error("Arquivos auxiliares conflitantes no backup.");
-      }
-      if (
-        hasTemporaryFile &&
-        SQLITE_SIDECAR_SUFFIXES.some(
-          (suffix) => new File(paths.dirUri, `${archive}${suffix}`).exists
-        )
-      ) {
-        throw new Error("Arquivo temporário preservado já existe.");
-      }
-    }
-    if (storedKey !== null) {
-      const previousKeyName = `emdia_sqlite_previous_key_${timestamp}`;
-      const previousKey = await SecureStore.getItemAsync(
-        previousKeyName,
-        SECURE_STORE_OPTIONS
-      );
-      if (previousKey !== null && previousKey !== storedKey) {
-        throw new Error("Já existe uma chave de recuperação diferente.");
-      }
-      if (previousKey === null) {
-        await SecureStore.setItemAsync(
-          previousKeyName,
-          storedKey,
-          SECURE_STORE_OPTIONS
-        );
-      }
-    }
-    if (preparing === null && (hasTemporaryFile || sidecars.length > 0)) {
-      preparing =
-        sidecars.length > 0
-          ? `aux|${sidecars.join(",")}|${hasTemporaryFile ? "1" : "0"}|${backup}`
-          : backup;
-      await SecureStore.setItemAsync(
-        DB_RECOVERY_PREPARE,
-        preparing,
-        SECURE_STORE_OPTIONS
-      );
-      recordedSidecars = sidecars;
-    }
-    for (const suffix of recordedSidecars) {
-      new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).copySync(
-        new File(paths.dirUri, `${backup}${suffix}`),
-        { overwrite: true }
-      );
-    }
-    if (hasTemporaryFile) {
-      copyDatabaseFiles(
-        paths.dirUri,
-        `${DATABASE_NAME}.enc-tmp`,
-        archive,
-        true
-      );
-    }
-    marker = backup;
+  }
+  return value;
+}
+
+function preparationConflict(): DatabaseRecoveryError {
+  return new DatabaseRecoveryError(
+    "PREPARATION_CONFLICT",
+    "Banco alterado durante a preparação da recuperação."
+  );
+}
+
+function inspectInterruptedFiles(paths: DatabasePaths): InterruptedFiles {
+  return {
+    hasMain: databaseFileExists(paths, DATABASE_NAME),
+    sidecars: existingMainSidecars(paths),
+    hasTemporary: hasEncryptedTemporaryFiles(paths),
+  };
+}
+
+function assertBackupAvailable(paths: DatabasePaths, backup: string): void {
+  if (!isPlaintextBackupName(backup) || !databaseFileExists(paths, backup)) {
+    throw new DatabaseRecoveryError(
+      "BACKUP_UNAVAILABLE",
+      "Backup de recuperação indisponível."
+    );
+  }
+}
+
+function assertPreparationMatchesFiles(
+  preparation: RecoveryPreparation,
+  files: InterruptedFiles
+): void {
+  if (
+    files.sidecars.some((suffix) => !preparation.sidecars.includes(suffix)) ||
+    (files.hasTemporary && !preparation.hasTemporary)
+  ) {
+    throw preparationConflict();
+  }
+  if (preparation.sidecars.some((suffix) => !files.sidecars.includes(suffix))) {
+    throw new DatabaseRecoveryError(
+      "SIDECARS_UNAVAILABLE",
+      "Arquivos auxiliares de recuperação indisponíveis."
+    );
+  }
+  if (preparation.hasTemporary && !files.hasTemporary) {
+    throw new DatabaseRecoveryError(
+      "TEMPORARY_FILE_UNAVAILABLE",
+      "Arquivo temporário de recuperação indisponível."
+    );
+  }
+}
+
+function assertNoArchiveConflicts(
+  paths: DatabasePaths,
+  backup: string,
+  files: InterruptedFiles
+): void {
+  if (
+    files.sidecars.some((suffix) =>
+      databaseFileExists(paths, `${backup}${suffix}`)
+    )
+  ) {
+    throw new DatabaseRecoveryError(
+      "BACKUP_SIDECAR_CONFLICT",
+      "Arquivos auxiliares conflitantes no backup."
+    );
+  }
+  const archive = archivedTemporaryName(backup);
+  if (
+    files.hasTemporary &&
+    SQLITE_SIDECAR_SUFFIXES.some((suffix) =>
+      databaseFileExists(paths, `${archive}${suffix}`)
+    )
+  ) {
+    throw new DatabaseRecoveryError(
+      "ARCHIVE_CONFLICT",
+      "Arquivo temporário preservado já existe."
+    );
+  }
+}
+
+async function preserveRecoveryKey(
+  backup: string,
+  storedKey: string | null
+): Promise<void> {
+  if (storedKey === null) return;
+  const previousKeyName = `${DB_PREVIOUS_KEY_PREFIX}${backupTimestamp(backup)}`;
+  const previousKey = await readSecureValue(previousKeyName);
+  if (previousKey === storedKey) return;
+  if (previousKey !== null) {
+    throw new DatabaseRecoveryError(
+      "RECOVERY_KEY_CONFLICT",
+      "Já existe uma chave de recuperação diferente."
+    );
+  }
+  await SecureStore.setItemAsync(
+    previousKeyName,
+    storedKey,
+    SECURE_STORE_OPTIONS
+  );
+}
+
+async function resumePreparation(
+  paths: DatabasePaths,
+  files: InterruptedFiles,
+  storedPreparation: string,
+  storedKey: string | null
+): Promise<PreparedRecovery> {
+  if (files.hasMain) throw preparationConflict();
+  const preparation = parseRecoveryPreparation(storedPreparation);
+  assertBackupAvailable(paths, preparation.backup);
+  assertPreparationMatchesFiles(preparation, files);
+  await preserveRecoveryKey(preparation.backup, storedKey);
+  return { preparation, recorded: true };
+}
+
+async function startPreparation(
+  paths: DatabasePaths,
+  files: InterruptedFiles,
+  backup: string,
+  storedKey: string | null
+): Promise<PreparedRecovery> {
+  assertBackupAvailable(paths, backup);
+  assertNoArchiveConflicts(paths, backup, files);
+  await preserveRecoveryKey(backup, storedKey);
+  const preparation: RecoveryPreparation = {
+    backup,
+    sidecars: files.sidecars,
+    hasTemporary: files.hasTemporary,
+  };
+  const recorded = files.hasTemporary || files.sidecars.length > 0;
+  if (recorded) {
     await SecureStore.setItemAsync(
-      DB_RECOVERY_MARKER,
-      marker,
+      DB_RECOVERY_PREPARE,
+      JSON.stringify(preparation),
       SECURE_STORE_OPTIONS
     );
   }
+  return { preparation, recorded };
+}
 
-  if (
-    newestPlaintextBackup(DATABASE_NAME, [marker]) !== marker ||
-    !new File(paths.dirUri, marker).exists
-  ) {
-    throw new Error("Backup de recuperação indisponível.");
+async function prepareRecovery(
+  paths: DatabasePaths,
+  latestBackup: string | null,
+  storedKey: string | null,
+  storedPreparation: string | null
+): Promise<PreparedRecovery | null> {
+  const files = inspectInterruptedFiles(paths);
+  if (storedPreparation !== null) {
+    return resumePreparation(paths, files, storedPreparation, storedKey);
   }
-  if (preparing !== null) {
+  if (latestBackup === null || files.hasMain) return null;
+  return startPreparation(paths, files, latestBackup, storedKey);
+}
+
+function archiveInterruptedFiles(
+  paths: DatabasePaths,
+  preparation: RecoveryPreparation
+): void {
+  for (const suffix of preparation.sidecars) {
+    new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).copySync(
+      new File(paths.dirUri, `${preparation.backup}${suffix}`),
+      { overwrite: true }
+    );
+  }
+  if (preparation.hasTemporary) {
+    copyDatabaseFiles(
+      paths.dirUri,
+      ENCRYPTED_TEMPORARY_NAME,
+      archivedTemporaryName(preparation.backup),
+      true
+    );
+  }
+}
+
+async function restoreBackup(
+  paths: DatabasePaths,
+  backup: string,
+  hasPreparation: boolean
+): Promise<void> {
+  assertBackupAvailable(paths, backup);
+  if (hasPreparation) {
     await SecureStore.deleteItemAsync(
       DB_RECOVERY_PREPARE,
       SECURE_STORE_OPTIONS
     );
   }
   deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
-  copyDatabaseFiles(paths.dirUri, marker, DATABASE_NAME, true);
-  const recovered = await migrateOrQuarantineExistingDatabase(paths, true);
+  copyDatabaseFiles(paths.dirUri, backup, DATABASE_NAME, true);
+}
+
+async function clearRecoveryMarker(recovered: DatabaseHandle): Promise<void> {
   try {
     await SecureStore.deleteItemAsync(DB_RECOVERY_MARKER, SECURE_STORE_OPTIONS);
   } catch (error) {
     await ignoreFailure(recovered.db.closeAsync());
     throw error;
   }
+}
+
+async function completeRecovery(
+  paths: DatabasePaths,
+  backup: string,
+  hasPreparation: boolean
+): Promise<DatabaseHandle> {
+  await restoreBackup(paths, backup, hasPreparation);
+  const recovered = await migrateRecoveredDatabase(paths);
+  await clearRecoveryMarker(recovered);
   return recovered;
+}
+
+async function recoverMissingDatabase(
+  paths: DatabasePaths,
+  latestBackup: string | null,
+  storedKey: string | null
+): Promise<DatabaseHandle | null> {
+  const marker = await readSecureValue(DB_RECOVERY_MARKER);
+  const storedPreparation = await readSecureValue(DB_RECOVERY_PREPARE);
+  if (marker !== null) {
+    return completeRecovery(paths, marker, storedPreparation !== null);
+  }
+  const prepared = await prepareRecovery(
+    paths,
+    latestBackup,
+    storedKey,
+    storedPreparation
+  );
+  if (prepared === null) return null;
+  archiveInterruptedFiles(paths, prepared.preparation);
+  await SecureStore.setItemAsync(
+    DB_RECOVERY_MARKER,
+    prepared.preparation.backup,
+    SECURE_STORE_OPTIONS
+  );
+  return completeRecovery(
+    paths,
+    prepared.preparation.backup,
+    prepared.recorded
+  );
+}
+
+async function inspectInterruptedSwap(
+  paths: DatabasePaths,
+  artifacts: BackupArtifacts,
+  validStoredKey: string | null
+): Promise<InterruptedSwap> {
+  if (
+    validStoredKey !== null ||
+    !databaseFileExists(paths, DATABASE_NAME) ||
+    (!artifacts.hasArtifacts && !hasEncryptedTemporaryFiles(paths)) ||
+    (await hasPendingRecovery())
+  ) {
+    return { kind: "none" };
+  }
+  if (await isPopulatedPlaintextDatabase()) {
+    return { kind: "plaintext-main" };
+  }
+  if (artifacts.backup !== null) {
+    return { kind: "unkeyed-main", backup: artifacts.backup };
+  }
+  if (
+    !artifacts.hasArtifacts ||
+    (await getStored(DB_ENCRYPTION_STATE_KEY)) === "done"
+  ) {
+    return { kind: "unkeyed-main-without-backup" };
+  }
+  return { kind: "none" };
+}
+
+async function resumeInterruptedMigration(
+  paths: DatabasePaths
+): Promise<DatabaseHandle> {
+  const migrated = await migrateOrQuarantineExistingDatabase(paths);
+  deletePlaintextBackups(paths.dirUri);
+  return migrated;
+}
+
+async function discardUnkeyedSwap(
+  paths: DatabasePaths
+): Promise<DatabaseHandle> {
+  deleteDatabaseFiles(paths.dirUri, ENCRYPTED_TEMPORARY_NAME);
+  return openUnkeyedDatabase(paths);
+}
+
+async function openWithStoredKey(
+  paths: DatabasePaths,
+  keyHex: string,
+  leftovers: DirectoryLeftovers
+): Promise<DatabaseHandle> {
+  try {
+    const db = await openEncryptedConnection(keyHex);
+    if (leftovers.hasPendingArtifacts) {
+      deleteLeftoverFiles(paths.dirUri, isMigrationLeftover);
+    }
+    return { db, keyHex };
+  } catch (error) {
+    if (!leftovers.dbFileExists) {
+      throw error;
+    }
+    if (leftovers.hasPendingArtifacts) {
+      throw new DatabaseRecoveryError(
+        "RECOVERY_PENDING",
+        "O banco não abriu com a chave gravada e há um backup de migração aguardando recuperação.",
+        error
+      );
+    }
+    quarantineUnreadableDatabase(paths.dirUri);
+    await setStored(DB_ENCRYPTION_STATE_KEY, "done");
+    return { db: await openEncryptedConnection(keyHex), keyHex };
+  }
+}
+
+async function openUnkeyedDatabase(
+  paths: DatabasePaths
+): Promise<DatabaseHandle> {
+  if ((await getStored(DB_ENCRYPTION_STATE_KEY)) === "done") {
+    return startFreshAfterQuarantine(paths);
+  }
+  return migrateOrQuarantineExistingDatabase(paths);
+}
+
+async function openWithoutRecovery(
+  paths: DatabasePaths,
+  hasBackupArtifacts: boolean,
+  validStoredKey: string | null
+): Promise<DatabaseHandle> {
+  const dbFileExists = databaseFileExists(paths, DATABASE_NAME);
+  const hasPendingArtifacts =
+    hasBackupArtifacts || hasEncryptedTemporaryFiles(paths);
+  const hasOrphanSidecars =
+    !dbFileExists && existingMainSidecars(paths).length > 0;
+  if (
+    (hasPendingArtifacts && (validStoredKey === null || !dbFileExists)) ||
+    hasOrphanSidecars
+  ) {
+    throw new DatabaseRecoveryError(
+      "RECOVERY_PENDING",
+      "Há um backup de migração aguardando recuperação."
+    );
+  }
+  if (validStoredKey !== null) {
+    return openWithStoredKey(paths, validStoredKey, {
+      dbFileExists,
+      hasPendingArtifacts,
+    });
+  }
+  if (dbFileExists) {
+    return openUnkeyedDatabase(paths);
+  }
+  return createFreshEncryptedDatabase(paths);
+}
+
+async function openInDirectory(
+  paths: DatabasePaths,
+  validStoredKey: string | null
+): Promise<DatabaseHandle> {
+  await clearOrphanRecoveryMarkers(paths);
+  const artifacts = findBackupArtifacts(paths.dirUri);
+  const swap = await inspectInterruptedSwap(paths, artifacts, validStoredKey);
+  if (swap.kind === "plaintext-main") {
+    return resumeInterruptedMigration(paths);
+  }
+  if (swap.kind === "unkeyed-main-without-backup") {
+    return discardUnkeyedSwap(paths);
+  }
+  if (swap.kind === "unkeyed-main") {
+    preserveInterruptedMain(paths.dirUri, swap.backup);
+  }
+  const recovered = await recoverMissingDatabase(
+    paths,
+    artifacts.backup,
+    validStoredKey
+  );
+  if (recovered !== null) {
+    deletePlaintextBackups(paths.dirUri);
+    return recovered;
+  }
+  return openWithoutRecovery(paths, artifacts.hasArtifacts, validStoredKey);
+}
+
+async function openWithoutDirectory(
+  validStoredKey: string | null
+): Promise<DatabaseHandle> {
+  if (await hasPendingRecovery()) {
+    throw new DatabaseRecoveryError(
+      "DIRECTORY_UNAVAILABLE",
+      "Diretório do banco indisponível durante a recuperação."
+    );
+  }
+  if (validStoredKey === null) {
+    return createFreshEncryptedDatabase(null);
+  }
+  return {
+    db: await openEncryptedConnection(validStoredKey),
+    keyHex: validStoredKey,
+  };
+}
+
+async function openEncryptedDatabase(): Promise<DatabaseHandle> {
+  const storedKey = await readSecureValue(DB_KEY_STORAGE_KEY);
+  const validStoredKey =
+    storedKey !== null && HEX_KEY_REGEX.test(storedKey) ? storedKey : null;
+  const paths = getDatabasePaths();
+  if (paths === null) {
+    return openWithoutDirectory(validStoredKey);
+  }
+  return openInDirectory(paths, validStoredKey);
 }
 
 async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
   let db: SQLite.SQLiteDatabase | null = null;
-  let activeKeyHex = "";
 
   try {
-    const storedKey = await SecureStore.getItemAsync(
-      DB_KEY_STORAGE_KEY,
-      SECURE_STORE_OPTIONS
-    );
-    const validStoredKey =
-      storedKey !== null && HEX_KEY_REGEX.test(storedKey) ? storedKey : null;
-    const paths = getDatabasePaths();
-    if (
-      paths === null &&
-      ((await SecureStore.getItemAsync(
-        DB_RECOVERY_MARKER,
-        SECURE_STORE_OPTIONS
-      )) !== null ||
-        (await SecureStore.getItemAsync(
-          DB_RECOVERY_PREPARE,
-          SECURE_STORE_OPTIONS
-        )) !== null)
-    ) {
-      throw new Error("Diretório do banco indisponível durante a recuperação.");
-    }
-    let dbFileExists =
-      paths !== null && new File(paths.dirUri, DATABASE_NAME).exists;
-
-    const artifacts = paths !== null ? findBackupArtifacts(paths.dirUri) : null;
-    let resumeMigration = false;
-    if (
-      paths !== null &&
-      dbFileExists &&
-      validStoredKey === null &&
-      (artifacts?.hasArtifacts === true || hasEncryptedTemporaryFiles(paths)) &&
-      (await getStored(DB_ENCRYPTION_STATE_KEY)) !== "done" &&
-      (await SecureStore.getItemAsync(
-        DB_RECOVERY_MARKER,
-        SECURE_STORE_OPTIONS
-      )) === null &&
-      (await SecureStore.getItemAsync(
-        DB_RECOVERY_PREPARE,
-        SECURE_STORE_OPTIONS
-      )) === null
-    ) {
-      // Troca interrompida: o principal ainda é o original em texto puro
-      // (refaz a migração) ou já é o cifrado sem chave gravada (restaura o
-      // backup, que foi copiado por completo antes de o original sair).
-      if (await isPopulatedPlaintextDatabase()) {
-        resumeMigration = true;
-      } else if (artifacts?.backup != null) {
-        preserveInterruptedMain(paths.dirUri, artifacts.backup);
-        dbFileExists = false;
-      }
-    }
-    const recovered =
-      paths !== null
-        ? await recoverMissingDatabase(
-            paths,
-            artifacts?.backup ?? null,
-            validStoredKey
-          )
-        : null;
-    const hasBackupArtifacts = artifacts?.hasArtifacts ?? false;
-    const hasTemporaryFiles =
-      paths !== null && hasEncryptedTemporaryFiles(paths);
-    const hasOrphanSidecars =
-      paths !== null &&
-      !dbFileExists &&
-      SQLITE_SIDECAR_SUFFIXES.slice(1).some(
-        (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
-      );
-    if (recovered !== null && paths !== null) {
-      db = recovered.db;
-      activeKeyHex = recovered.keyHex;
-      deletePlaintextBackups(paths.dirUri);
-    } else if (resumeMigration && paths !== null) {
-      const migrated = await migrateOrQuarantineExistingDatabase(paths);
-      db = migrated.db;
-      activeKeyHex = migrated.keyHex;
-      deletePlaintextBackups(paths.dirUri);
-    } else if (
-      ((hasBackupArtifacts || hasTemporaryFiles) &&
-        (validStoredKey === null || !dbFileExists)) ||
-      hasOrphanSidecars
-    ) {
-      throw new Error("Há um backup de migração aguardando recuperação.");
-    } else if (validStoredKey !== null) {
-      activeKeyHex = validStoredKey;
-      try {
-        db = await openEncryptedConnection(activeKeyHex);
-        // O banco abriu com a chave gravada: as cópias em texto puro que
-        // restaram de uma limpeza anterior não são mais necessárias.
-        if (paths !== null && hasBackupArtifacts) {
-          deletePlaintextBackups(paths.dirUri);
-        }
-      } catch (error) {
-        if (paths === null || !dbFileExists) {
-          throw error;
-        }
-        if (hasBackupArtifacts || hasTemporaryFiles) throw error;
-        quarantineUnreadableDatabase(paths.dirUri);
-        await setStored(DB_ENCRYPTION_STATE_KEY, "done");
-        db = await openEncryptedConnection(activeKeyHex);
-      }
-    } else if (paths !== null && dbFileExists) {
-      const migrationState = await getStored(DB_ENCRYPTION_STATE_KEY);
-      if (migrationState === "done") {
-        quarantineUnreadableDatabase(paths.dirUri);
-        const created = await createFreshEncryptedDatabase(paths);
-        db = created.db;
-        activeKeyHex = created.keyHex;
-      } else {
-        const migrated = await migrateOrQuarantineExistingDatabase(paths);
-        db = migrated.db;
-        activeKeyHex = migrated.keyHex;
-      }
-    } else {
-      const created = await createFreshEncryptedDatabase(paths);
-      db = created.db;
-      activeKeyHex = created.keyHex;
-    }
-
+    const opened = await openEncryptedDatabase();
+    db = opened.db;
     await db.execAsync(
       "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;"
     );
-    attachKeyedExclusiveTransactions(db, activeKeyHex);
+    attachKeyedExclusiveTransactions(db, opened.keyHex);
     await runMigrations(db);
     await seedDatabase(db);
     return db;

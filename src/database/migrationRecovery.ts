@@ -1,4 +1,3 @@
-/** Identifica backups completos legados pelo nome gerado durante a migração. */
 export function newestPlaintextBackup(
   databaseName: string,
   entries: readonly string[]

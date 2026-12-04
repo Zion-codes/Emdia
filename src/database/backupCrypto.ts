@@ -20,7 +20,7 @@ export const ENCRYPTED_BACKUP_CIPHER = "AES-256-GCM" as const;
 // via pbkdf2Async para manter o indicador de progresso responsivo na UI.
 export const BACKUP_PBKDF2_ITERATIONS = 310_000;
 export const MIN_BACKUP_PBKDF2_ITERATIONS = 100_000;
-export const MAX_BACKUP_PBKDF2_ITERATIONS = 5_000_000;
+export const MAX_BACKUP_PBKDF2_ITERATIONS = 1_000_000;
 export const BACKUP_SALT_BYTES = 16;
 export const BACKUP_NONCE_BYTES = 12;
 export const BACKUP_MIN_PASSWORD_LENGTH = 8;

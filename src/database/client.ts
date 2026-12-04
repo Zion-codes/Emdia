@@ -12,6 +12,7 @@ export const DB_KEY_STORAGE_KEY = "emdia_sqlite_key_v1";
 export const DB_ENCRYPTION_STATE_KEY = "emdia_sqlite_encrypted_v1";
 
 const DB_RECOVERY_MARKER = "emdia_sqlite_recovery_v1";
+const DB_RECOVERY_PREPARE = "emdia_sqlite_recovery_prepare_v1";
 
 const HEX_KEY_REGEX = /^[0-9a-f]{64}$/i;
 const SQLITE_SIDECAR_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
@@ -331,6 +332,10 @@ async function recoverMissingDatabase(
     DB_RECOVERY_MARKER,
     SECURE_STORE_OPTIONS
   );
+  let preparing = await SecureStore.getItemAsync(
+    DB_RECOVERY_PREPARE,
+    SECURE_STORE_OPTIONS
+  );
   if (marker === null) {
     const hasActiveFile = SQLITE_SIDECAR_SUFFIXES.some(
       (suffix) => new File(paths.dirUri, `${DATABASE_NAME}${suffix}`).exists
@@ -339,7 +344,21 @@ async function recoverMissingDatabase(
       (suffix) =>
         new File(paths.dirUri, `${DATABASE_NAME}.enc-tmp${suffix}`).exists
     );
-    if (backup === null || hasActiveFile || hasTemporaryFile) return null;
+    if (preparing !== null) {
+      if (hasActiveFile)
+        throw new Error("Banco alterado durante a preparação da recuperação.");
+      backup = preparing;
+    }
+    if (backup === null || hasActiveFile) return null;
+    if (
+      newestPlaintextBackup(DATABASE_NAME, [backup]) !== backup ||
+      !new File(paths.dirUri, backup).exists
+    ) {
+      throw new Error("Backup de recuperação indisponível.");
+    }
+    if (preparing !== null && !hasTemporaryFile) {
+      throw new Error("Arquivo temporário de recuperação indisponível.");
+    }
     if (storedKey !== null) {
       const timestamp = backup.slice(`${DATABASE_NAME}.plain-bak-`.length);
       const previousKeyName = `emdia_sqlite_previous_key_${timestamp}`;
@@ -358,6 +377,31 @@ async function recoverMissingDatabase(
         );
       }
     }
+    if (hasTemporaryFile) {
+      const timestamp = backup.slice(`${DATABASE_NAME}.plain-bak-`.length);
+      const archive = `${DATABASE_NAME}.preserved-enc-${timestamp}`;
+      if (preparing === null) {
+        if (
+          SQLITE_SIDECAR_SUFFIXES.some(
+            (suffix) => new File(paths.dirUri, `${archive}${suffix}`).exists
+          )
+        ) {
+          throw new Error("Arquivo temporário preservado já existe.");
+        }
+        await SecureStore.setItemAsync(
+          DB_RECOVERY_PREPARE,
+          backup,
+          SECURE_STORE_OPTIONS
+        );
+        preparing = backup;
+      }
+      copyDatabaseFiles(
+        paths.dirUri,
+        `${DATABASE_NAME}.enc-tmp`,
+        archive,
+        true
+      );
+    }
     marker = backup;
     await SecureStore.setItemAsync(
       DB_RECOVERY_MARKER,
@@ -371,6 +415,12 @@ async function recoverMissingDatabase(
     !new File(paths.dirUri, marker).exists
   ) {
     throw new Error("Backup de recuperação indisponível.");
+  }
+  if (preparing !== null) {
+    await SecureStore.deleteItemAsync(
+      DB_RECOVERY_PREPARE,
+      SECURE_STORE_OPTIONS
+    );
   }
   deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
   copyDatabaseFiles(paths.dirUri, marker, DATABASE_NAME, true);
@@ -398,10 +448,14 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     const paths = getDatabasePaths();
     if (
       paths === null &&
-      (await SecureStore.getItemAsync(
+      ((await SecureStore.getItemAsync(
         DB_RECOVERY_MARKER,
         SECURE_STORE_OPTIONS
-      )) !== null
+      )) !== null ||
+        (await SecureStore.getItemAsync(
+          DB_RECOVERY_PREPARE,
+          SECURE_STORE_OPTIONS
+        )) !== null)
     ) {
       throw new Error("Diretório do banco indisponível durante a recuperação.");
     }

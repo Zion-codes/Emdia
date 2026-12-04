@@ -499,13 +499,136 @@ describe("database client", () => {
     expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
   });
 
-  it("não descarta banco temporário de migração anterior", async () => {
+  it("retoma o arquivamento do temporário interrompido", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário íntegro");
+    seedDiskDatabase(`${DATABASE_NAME}.preserved-enc-20`, "cópia parcial");
+    await SecureStore.setItemAsync("emdia_sqlite_recovery_prepare_v1", backup);
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(
+          await new File(
+            TEST_DB_DIR_URI,
+            `${DATABASE_NAME}.preserved-enc-20`
+          ).text()
+        ).toBe("temporário íntegro");
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
+    expect(await new File(TEST_DB_DIR_URI, backup).text()).toBe("original");
+  });
+
+  it.each([
+    ["../inválido", false, "Backup de recuperação indisponível"],
+    [
+      `${DATABASE_NAME}.plain-bak-20`,
+      false,
+      "Arquivo temporário de recuperação indisponível",
+    ],
+    [
+      `${DATABASE_NAME}.plain-bak-20`,
+      true,
+      "Banco alterado durante a preparação",
+    ],
+  ])(
+    "preserva dados com preparação inconsistente: %s",
+    async (marker, active, message) => {
+      seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "original");
+      if (active) seedDiskDatabase(DATABASE_NAME, "banco existente");
+      await SecureStore.setItemAsync(
+        "emdia_sqlite_recovery_prepare_v1",
+        marker as string
+      );
+      await expect(openDatabase()).rejects.toThrow(message as string);
+      expect(
+        await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).text()
+      ).toBe("original");
+    }
+  );
+
+  it("não substitui cópia temporária preservada anterior", async () => {
+    seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "original");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário");
+    seedDiskDatabase(`${DATABASE_NAME}.preserved-enc-20`, "arquivo anterior");
+    await expect(openDatabase()).rejects.toThrow(
+      "temporário preservado já existe"
+    );
+    expect(
+      await new File(
+        TEST_DB_DIR_URI,
+        `${DATABASE_NAME}.preserved-enc-20`
+      ).text()
+    ).toBe("arquivo anterior");
+  });
+
+  it("não inicia sem diretório durante preparação", async () => {
+    await SecureStore.setItemAsync(
+      "emdia_sqlite_recovery_prepare_v1",
+      `${DATABASE_NAME}.plain-bak-20`
+    );
+    Object.defineProperty(SQLite, "defaultDatabaseDirectory", {
+      value: undefined,
+      configurable: true,
+    });
+    await expect(openDatabase()).rejects.toThrow(
+      "Diretório do banco indisponível"
+    );
+  });
+
+  it("preserva o banco temporário ao recuperar o original", async () => {
     seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "dados anteriores");
     seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "dados temporários");
-    await expect(openDatabase()).rejects.toThrow("backup de migração");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp-wal`, "wal temporário");
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        expect(
+          await new File(
+            TEST_DB_DIR_URI,
+            `${DATABASE_NAME}.preserved-enc-20`
+          ).text()
+        ).toBe("dados temporários");
+        expect(
+          await new File(
+            TEST_DB_DIR_URI,
+            `${DATABASE_NAME}.preserved-enc-20-wal`
+          ).text()
+        ).toBe("wal temporário");
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
     expect(
-      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.enc-tmp`).text()
+      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.plain-bak-20`).text()
+    ).toBe("dados anteriores");
+    expect(
+      await new File(
+        TEST_DB_DIR_URI,
+        `${DATABASE_NAME}.preserved-enc-20`
+      ).text()
     ).toBe("dados temporários");
+    expect(
+      await SecureStore.getItemAsync("emdia_sqlite_recovery_prepare_v1")
+    ).toBeNull();
   });
 
   it("preserva arquivos auxiliares órfãos de uma troca interrompida", async () => {

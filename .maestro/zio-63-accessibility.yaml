@@ -71,6 +71,10 @@ appId: app.zioncodes.emdia
     id: "tab-home"
 - tapOn:
     id: "home-shortcut-invoices"
+- scrollUntilVisible:
+    element:
+      id: "invoice-total-limit"
+    direction: DOWN
 - assertVisible:
     id: "invoice-total-limit"
     text: "R\\$ ••••"
@@ -90,6 +94,10 @@ appId: app.zioncodes.emdia
     id: "tab-home"
 - tapOn:
     id: "home-shortcut-invoices"
+- scrollUntilVisible:
+    element:
+      id: "invoice-total-limit"
+    direction: DOWN
 - assertVisible:
     id: "invoice-total-limit"
     text: "R\\$ 125,00"

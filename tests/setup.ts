@@ -1,7 +1,22 @@
+interface NodeCryptoHash {
+  update(data: string): NodeCryptoHash;
+  digest(encoding: "hex"): string;
+}
+
+interface NodeCrypto {
+  createHash(algorithm: "md5"): NodeCryptoHash;
+}
+
+const { createHash } = jest.requireActual<NodeCrypto>("crypto");
+
 const mockKvStore = new Map<string, string>();
 const mockSecureStore = new Map<string, string>();
 const mockFileContents = new Map<string, string>();
 const mockCreatedDirectories = new Set<string>();
+
+function mockByteLength(content: string): number {
+  return new TextEncoder().encode(content).length;
+}
 
 function joinMockUri(...parts: (string | { uri: string })[]): string {
   const segments = parts.map((part) =>
@@ -26,7 +41,10 @@ class MockDirectory {
   }
 
   get exists(): boolean {
-    return mockCreatedDirectories.has(this.uri);
+    return (
+      mockCreatedDirectories.has(this.uri) ||
+      [...mockFileContents.keys()].some((uri) => uri.startsWith(`${this.uri}/`))
+    );
   }
 
   create = jest.fn((): void => {
@@ -58,11 +76,26 @@ class MockFile {
 
   get size(): number {
     const content = mockFileContents.get(this.uri);
-    return content ? content.length : 0;
+    return content ? mockByteLength(content) : 0;
   }
 
   get exists(): boolean {
     return mockFileContents.has(this.uri);
+  }
+
+  info(options?: { md5?: boolean }): {
+    exists: boolean;
+    size?: number;
+    md5?: string;
+  } {
+    const content = mockFileContents.get(this.uri);
+    if (content === undefined) {
+      return { exists: false };
+    }
+    const md5 = options?.md5
+      ? createHash("md5").update(content).digest("hex")
+      : undefined;
+    return { exists: true, size: mockByteLength(content), md5 };
   }
 
   create(): void {
@@ -85,6 +118,14 @@ class MockFile {
 
   delete(): void {
     mockFileContents.delete(this.uri);
+  }
+
+  copySync(destination: MockFile, options?: { overwrite?: boolean }): void {
+    const content = mockFileContents.get(this.uri);
+    if (content === undefined) throw new Error("Source not found");
+    if (mockFileContents.has(destination.uri) && !options?.overwrite)
+      throw new Error("Destination exists");
+    mockFileContents.set(destination.uri, content);
   }
 
   moveSync(

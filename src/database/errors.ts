@@ -25,3 +25,41 @@ export class DatabaseError extends Error {
 export function isDatabaseError(error: unknown): error is DatabaseError {
   return error instanceof DatabaseError;
 }
+
+export type DatabaseRecoveryErrorCode =
+  | "RECOVERY_PENDING"
+  | "DIRECTORY_UNAVAILABLE"
+  | "BACKUP_UNAVAILABLE"
+  | "BACKUP_UNREADABLE"
+  | "BACKUP_SIDECAR_CONFLICT"
+  | "TEMPORARY_FILE_UNAVAILABLE"
+  | "ARCHIVE_CONFLICT"
+  | "SIDECARS_UNAVAILABLE"
+  | "PREPARATION_CONFLICT"
+  | "PREPARATION_INVALID"
+  | "RECOVERY_KEY_CONFLICT"
+  | "INTEGRITY_CHECK_FAILED";
+
+export class DatabaseRecoveryError extends Error {
+  readonly code: DatabaseRecoveryErrorCode;
+
+  constructor(
+    code: DatabaseRecoveryErrorCode,
+    message: string,
+    cause?: unknown
+  ) {
+    super(message);
+    this.name = "DatabaseRecoveryError";
+    this.code = code;
+    if (cause !== undefined) {
+      this.cause = cause;
+    }
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+export function isDatabaseRecoveryError(
+  error: unknown
+): error is DatabaseRecoveryError {
+  return error instanceof DatabaseRecoveryError;
+}

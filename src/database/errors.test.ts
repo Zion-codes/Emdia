@@ -1,4 +1,9 @@
-import { DatabaseError, isDatabaseError } from "./errors";
+import {
+  DatabaseError,
+  DatabaseRecoveryError,
+  isDatabaseError,
+  isDatabaseRecoveryError,
+} from "./errors";
 
 describe("DatabaseError", () => {
   it("creates an error with code, message, name, and optional data", () => {
@@ -31,5 +36,52 @@ describe("DatabaseError", () => {
     expect(isDatabaseError(new Error("generic"))).toBe(false);
     expect(isDatabaseError("not an error")).toBe(false);
     expect(isDatabaseError(null)).toBe(false);
+  });
+});
+
+describe("DatabaseRecoveryError", () => {
+  it("creates an error with code, message, and name", () => {
+    const error = new DatabaseRecoveryError(
+      "RECOVERY_PENDING",
+      "Há um backup de migração aguardando recuperação."
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(DatabaseRecoveryError);
+    expect(error.name).toBe("DatabaseRecoveryError");
+    expect(error.code).toBe("RECOVERY_PENDING");
+    expect(error.message).toBe(
+      "Há um backup de migração aguardando recuperação."
+    );
+    expect(error.cause).toBeUndefined();
+    expect(Object.hasOwn(error, "cause")).toBe(false);
+  });
+
+  it("preserves the original failure as cause", () => {
+    const original = new Error("file is not a database");
+    const error = new DatabaseRecoveryError(
+      "RECOVERY_PENDING",
+      "Recuperação pendente.",
+      original
+    );
+
+    expect(error.cause).toBe(original);
+    expect(error.code).toBe("RECOVERY_PENDING");
+  });
+
+  it("identifies DatabaseRecoveryError instances with isDatabaseRecoveryError", () => {
+    expect(
+      isDatabaseRecoveryError(
+        new DatabaseRecoveryError("BACKUP_UNAVAILABLE", "Indisponível.")
+      )
+    ).toBe(true);
+    expect(isDatabaseRecoveryError(new DatabaseError("CONFLICT", "x"))).toBe(
+      false
+    );
+    expect(isDatabaseRecoveryError(new Error("generic"))).toBe(false);
+    expect(isDatabaseRecoveryError(null)).toBe(false);
+    expect(
+      isDatabaseError(new DatabaseRecoveryError("RECOVERY_PENDING", "x"))
+    ).toBe(false);
   });
 });

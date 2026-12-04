@@ -132,16 +132,16 @@
         </li>
         <li>
           No Android, o backup automático em nuvem do sistema operacional é
-          desativado (<code>allowBackup: false</code>) para evitar cópias não
-          autorizadas dos dados financeiros locais.
+          desativado para evitar cópias não autorizadas dos dados financeiros
+          locais.
         </li>
         <li>
           O banco de dados local é criptografado (SQLCipher). A chave de
           criptografia é gerada no próprio aparelho e guardada no armazenamento
-          seguro do sistema (Keychain no iOS, Keystore no Android), restrita
-          àquele aparelho, e não é incluída em backups do iCloud nem transferida
-          para outro aparelho. Assim, uma cópia do arquivo do banco em um backup
-          do sistema não pode ser lida sem essa chave.
+          seguro do sistema (Android Keystore), restrita àquele aparelho, e não
+          é incluída em backups automáticos do sistema, pois o backup automático
+          do Android está desativado para este app. Assim, uma cópia do arquivo
+          do banco em um backup do sistema não pode ser lida sem essa chave.
         </li>
         <li>
           O aplicativo oferece exportação e restauração manual de backup local
@@ -171,15 +171,16 @@
 
       <h2>3. Biometria e segurança no dispositivo</h2>
       <p>
-        O aplicativo oferece bloqueio opcional por autenticação biométrica (Face
-        ID, Touch ID ou impressão digital) e exige reautenticação por biometria
-        ou senha do dispositivo antes de exportar ou restaurar backups locais,
-        por meio da API nativa do sistema operacional.
+        O aplicativo oferece bloqueio opcional por autenticação biométrica
+        (biometria do aparelho, como impressão digital ou reconhecimento facial)
+        e exige reautenticação por biometria ou senha do dispositivo antes de
+        exportar ou restaurar backups locais, por meio da API nativa do sistema
+        operacional.
       </p>
       <ul>
         <li>
           A verificação biométrica é realizada inteiramente pelo sistema
-          operacional (Android ou iOS).
+          operacional Android.
         </li>
         <li>
           O <strong>Em Dia</strong> <strong>não</strong> acessa, captura,
@@ -207,7 +208,7 @@
         Em caso de dúvidas sobre esta Política de Privacidade ou sobre o
         funcionamento do <strong>Em Dia</strong>, entre em contato com a
         <strong>Zion Codes</strong> através dos canais oficiais listados na
-        página do aplicativo na Google Play Store ou Apple App Store.
+        página do aplicativo na Google Play Store.
       </p>
 
       <footer>Zion Codes — Em Dia v2.0.0</footer>

@@ -13,8 +13,8 @@ Todas as informações registradas no aplicativo — incluindo categorias, respo
 - Não exigimos criação de conta, login ou cadastro de e-mail/CPF.
 - Não mantemos servidores remotos para receber, processar ou armazenar seus dados financeiros.
 - Não enviamos, vendemos, alugamos ou compartilhamos qualquer dado com terceiros.
-- No Android, o backup automático em nuvem do sistema operacional é desativado (`allowBackup: false`) para evitar cópias não autorizadas dos dados financeiros locais.
-- O banco de dados local é criptografado (SQLCipher). A chave de criptografia é gerada no próprio aparelho e guardada no armazenamento seguro do sistema (Keychain no iOS, Keystore no Android), restrita àquele aparelho, e não é incluída em backups do iCloud nem transferida para outro aparelho. Assim, uma cópia do arquivo do banco em um backup do sistema não pode ser lida sem essa chave.
+- No Android, o backup automático em nuvem do sistema operacional é desativado para evitar cópias não autorizadas dos dados financeiros locais.
+- O banco de dados local é criptografado (SQLCipher). A chave de criptografia é gerada no próprio aparelho e guardada no armazenamento seguro do sistema (Android Keystore), restrita àquele aparelho, e não é incluída em backups automáticos do sistema, pois o backup automático do Android está desativado para este app. Assim, uma cópia do arquivo do banco em um backup do sistema não pode ser lida sem essa chave.
 - O aplicativo oferece exportação e restauração manual de backup local em arquivo JSON; o arquivo gerado fica inteiramente sob controle do usuário, no destino que ele escolher, e ambas as operações exigem confirmação por biometria ou senha do dispositivo. Antes de restaurar um arquivo, uma cópia de segurança local temporária é criada no dispositivo.
 - Ao exportar, você pode proteger o arquivo com uma senha opcional (criptografia AES-256-GCM, com chave derivada da senha por PBKDF2-SHA256). A senha não é armazenada nem enviada a lugar algum: sem ela não é possível restaurar o backup protegido. Backups exportados sem senha ficam em texto legível e devem ser guardados com cuidado.
 
@@ -27,9 +27,9 @@ O **Em Dia** **não** utiliza:
 
 ## 3. Biometria e segurança no dispositivo
 
-O aplicativo oferece bloqueio opcional por autenticação biométrica (Face ID, Touch ID ou impressão digital) e exige reautenticação por biometria ou senha do dispositivo antes de exportar ou restaurar backups locais, por meio da API nativa do sistema operacional (`expo-local-authentication`).
+O aplicativo oferece bloqueio opcional por autenticação biométrica (biometria do aparelho, como impressão digital ou reconhecimento facial) e exige reautenticação por biometria ou senha do dispositivo antes de exportar ou restaurar backups locais, por meio da API nativa do sistema operacional.
 
-- A verificação biométrica é realizada inteiramente pelo sistema operacional (Android ou iOS).
+- A verificação biométrica é realizada inteiramente pelo sistema operacional Android.
 - O **Em Dia** **não** acessa, captura, armazena ou transmite dados biométricos.
 
 ## 4. Retenção e exclusão de dados
@@ -43,4 +43,4 @@ Eventuais atualizações desta Política de Privacidade serão publicadas nesta 
 
 ## 6. Contato
 
-Em caso de dúvidas sobre esta Política de Privacidade ou sobre o funcionamento do **Em Dia**, entre em contato com a **Zion Codes** através dos canais oficiais listados na página do aplicativo na Google Play Store ou Apple App Store.
+Em caso de dúvidas sobre esta Política de Privacidade ou sobre o funcionamento do **Em Dia**, entre em contato com a **Zion Codes** através dos canais oficiais listados na página do aplicativo na Google Play Store.

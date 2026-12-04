@@ -3,8 +3,6 @@ name: E2E Android
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [zefernandodev/zio-60-feedback-de-sucesso-snackbar-e-desfazer]
   workflow_dispatch:
 
 permissions:

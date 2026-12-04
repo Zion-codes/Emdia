@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -136,6 +137,84 @@ it("sets and edits the local goal, retaining the prior month and recovering from
     );
   } finally {
     await app.unmount();
+    await db.closeAsync();
+    queryClient.clear();
+  }
+});
+
+it("confirms before removing the goal, cancels without removing, handles errors, and invalidates summary queries", async () => {
+  const db = await createTestDatabase();
+  try {
+    jest.mocked(useDatabase).mockReturnValue(db);
+    await database.setGoalForMonth(db, "2026-10", 800);
+    await database.setGoalForMonth(db, month, 1000);
+    await database.setGoalForMonth(db, "2026-12", 1200);
+    const initial = await getMonthlySummary(db, { month });
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    const app = await render(cards(initial));
+    try {
+      await fireEvent.press(screen.getByLabelText("Editar meta de gastos"));
+      await fireEvent.press(screen.getByTestId("home-goal-remove-button"));
+      expect(
+        screen.getByText(
+          "Remover a meta a partir de novembro de 2026? Os meses seguintes também ficarão sem meta. Meses anteriores não mudam."
+        )
+      ).toBeTruthy();
+
+      await fireEvent.press(
+        screen.getByTestId("home-goal-cancel-remove-button")
+      );
+      expect(screen.queryByTestId("home-goal-remove-confirm-box")).toBeNull();
+      expect((await getMonthlySummary(db, { month })).goalAmount).toBe(1000);
+
+      await fireEvent.press(screen.getByTestId("home-goal-remove-button"));
+      let rejectPending!: (error: Error) => void;
+      const pending = new Promise<void>((_, reject) => {
+        rejectPending = reject;
+      });
+      const removeSpy = jest
+        .spyOn(database, "removeGoalFromMonth")
+        .mockReturnValueOnce(pending);
+
+      const pressPromise = fireEvent.press(
+        screen.getByTestId("home-goal-confirm-remove-button")
+      );
+      await waitFor(() => expect(removeSpy).toHaveBeenCalledTimes(1));
+      await fireEvent.press(screen.getByLabelText("Fechar"));
+      expect(screen.getByTestId("home-goal-remove-confirm-box")).toBeTruthy();
+
+      await act(async () => {
+        rejectPending(new Error("remove failed"));
+        await pressPromise;
+      });
+      expect(
+        await screen.findByText(
+          "Não foi possível remover a meta. Tente novamente."
+        )
+      ).toBeTruthy();
+      removeSpy.mockRestore();
+
+      await fireEvent.press(
+        screen.getByTestId("home-goal-confirm-remove-button")
+      );
+      await waitFor(() =>
+        expect(screen.queryByTestId("home-goal-remove-confirm-box")).toBeNull()
+      );
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["monthly-summary"],
+      });
+      expect(
+        (await getMonthlySummary(db, { month: "2026-10" })).goalAmount
+      ).toBe(800);
+      expect((await getMonthlySummary(db, { month })).goalAmount).toBeNull();
+      expect(
+        (await getMonthlySummary(db, { month: "2026-12" })).goalAmount
+      ).toBeNull();
+    } finally {
+      await app.unmount();
+    }
+  } finally {
+    jest.restoreAllMocks();
     await db.closeAsync();
     queryClient.clear();
   }

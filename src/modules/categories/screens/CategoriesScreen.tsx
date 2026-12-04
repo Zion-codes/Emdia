@@ -6,6 +6,7 @@ import {
   createCategory,
   deleteCategory,
   listCategories,
+  removeCategoryBudget,
   updateCategory,
   type Category,
 } from "../../../database/repositories/categories";
@@ -32,6 +33,13 @@ import { categoryStyles } from "../styles";
 type Dialog =
   | { kind: "create" }
   | { kind: "edit"; category: Category; month: string; monthLabel: string }
+  | {
+      kind: "remove-budget";
+      category: Category;
+      month: string;
+      monthLabel: string;
+      nextName?: string;
+    }
   | { kind: "delete"; category: Category };
 
 export function CategoriesScreen({
@@ -67,10 +75,23 @@ export function CategoriesScreen({
       else if (action.kind === "edit")
         await updateCategory(db, action.category.id, {
           name,
-          budget,
+          budget:
+            action.category.budget === null && budget === null
+              ? undefined
+              : budget,
           month: action.month,
         });
-      else await deleteCategory(db, action.category.id);
+      else if (action.kind === "remove-budget") {
+        if (action.nextName !== undefined) {
+          await updateCategory(db, action.category.id, {
+            name: action.nextName,
+            budget: null,
+            month: action.month,
+          });
+        } else {
+          await removeCategoryBudget(db, action.category.id, action.month);
+        }
+      } else await deleteCategory(db, action.category.id);
     },
     onSuccess: async () => {
       await Promise.all(
@@ -120,6 +141,21 @@ export function CategoriesScreen({
 
   function submit(action: Dialog) {
     if (submitting.current || (action.kind === "edit" && invalidBudget)) return;
+    if (
+      action.kind === "edit" &&
+      action.category.budget !== null &&
+      budget === null
+    ) {
+      mutation.reset();
+      setDialog({
+        kind: "remove-budget",
+        category: action.category,
+        month: action.month,
+        monthLabel: action.monthLabel,
+        nextName: name,
+      });
+      return;
+    }
     submitting.current = true;
     mutation.mutate(action);
   }
@@ -225,13 +261,23 @@ export function CategoriesScreen({
           visible
           onClose={close}
           title={
-            dialog.kind === "delete" ? "Excluir categoria" : "Editar categoria"
+            dialog.kind === "delete"
+              ? "Excluir categoria"
+              : dialog.kind === "remove-budget"
+                ? "Remover orçamento"
+                : "Editar categoria"
           }
         >
           {dialog.kind === "delete" ? (
             <Text style={styles.body}>
               Excluir a categoria {dialog.category.name}? Os lançamentos
               vinculados ficarão sem categoria.
+            </Text>
+          ) : dialog.kind === "remove-budget" ? (
+            <Text style={styles.body}>
+              Remover o orçamento de {dialog.category.name} a partir de{" "}
+              {dialog.monthLabel}? Os meses seguintes também ficarão sem
+              orçamento. Meses anteriores não mudam.
             </Text>
           ) : (
             <>
@@ -244,29 +290,25 @@ export function CategoriesScreen({
                 onChangeText={setName}
                 style={styles.input}
               />
-              {dialog.kind === "edit" && (
-                <>
-                  <Text style={styles.body}>Orçamento mensal (R$)</Text>
-                  <TextInput
-                    accessibilityLabel="Orçamento mensal"
-                    keyboardType="decimal-pad"
-                    editable={!mutation.isPending}
-                    value={amount}
-                    onChangeText={setAmount}
-                    style={styles.input}
-                  />
-                  <Text style={styles.meta}>
-                    A partir de {dialog.monthLabel}. Deixe em branco para
-                    remover o orçamento.
-                  </Text>
-                  {invalidBudget && (
-                    <Text accessibilityRole="alert" style={styles.danger}>
-                      {Number.isFinite(budget)
-                        ? "Informe um orçamento positivo dentro do limite permitido."
-                        : INVALID_AMOUNT_FORMAT_MESSAGE}
-                    </Text>
-                  )}
-                </>
+              <Text style={styles.body}>Orçamento mensal (R$)</Text>
+              <TextInput
+                accessibilityLabel="Orçamento mensal"
+                keyboardType="decimal-pad"
+                editable={!mutation.isPending}
+                value={amount}
+                onChangeText={setAmount}
+                style={styles.input}
+              />
+              <Text style={styles.meta}>
+                A partir de {dialog.monthLabel}. Deixe em branco para remover o
+                orçamento.
+              </Text>
+              {invalidBudget && (
+                <Text accessibilityRole="alert" style={styles.danger}>
+                  {Number.isFinite(budget)
+                    ? "Informe um orçamento positivo dentro do limite permitido."
+                    : INVALID_AMOUNT_FORMAT_MESSAGE}
+                </Text>
               )}
             </>
           )}
@@ -277,24 +319,70 @@ export function CategoriesScreen({
                 : "Não foi possível concluir a operação. Tente novamente."}
             </Text>
           )}
-          <View style={[styles.actions, styles.dialogActions]}>
-            <CatalogAction
-              label="Cancelar"
-              disabled={mutation.isPending}
-              onPress={close}
-            />
-            <CatalogAction
-              label={dialog.kind === "delete" ? "Confirmar exclusão" : "Salvar"}
-              primary={dialog.kind !== "delete"}
-              destructive={dialog.kind === "delete"}
-              disabled={
-                mutation.isPending ||
-                (dialog.kind !== "delete" && !name.trim()) ||
-                (dialog.kind === "edit" && invalidBudget)
-              }
-              onPress={() => submit(dialog)}
-            />
-          </View>
+          {dialog.kind === "remove-budget" ? (
+            <View style={[styles.actions, styles.dialogActions]}>
+              <CatalogAction
+                label="Cancelar"
+                disabled={mutation.isPending}
+                onPress={() => {
+                  mutation.reset();
+                  setDialog({
+                    kind: "edit",
+                    category: dialog.category,
+                    month: dialog.month,
+                    monthLabel: dialog.monthLabel,
+                  });
+                }}
+              />
+              <CatalogAction
+                label="Remover"
+                destructive
+                disabled={mutation.isPending}
+                onPress={() => submit(dialog)}
+              />
+            </View>
+          ) : (
+            <>
+              <View style={[styles.actions, styles.dialogActions]}>
+                <CatalogAction
+                  label="Cancelar"
+                  disabled={mutation.isPending}
+                  onPress={close}
+                />
+                <CatalogAction
+                  label={
+                    dialog.kind === "delete" ? "Confirmar exclusão" : "Salvar"
+                  }
+                  primary={dialog.kind !== "delete"}
+                  destructive={dialog.kind === "delete"}
+                  disabled={
+                    mutation.isPending ||
+                    (dialog.kind !== "delete" && !name.trim()) ||
+                    (dialog.kind === "edit" && invalidBudget)
+                  }
+                  onPress={() => submit(dialog)}
+                />
+              </View>
+              {dialog.kind === "edit" && dialog.category.budget !== null && (
+                <View style={[styles.actions, styles.dialogActions]}>
+                  <CatalogAction
+                    label="Remover orçamento"
+                    destructive
+                    disabled={mutation.isPending}
+                    onPress={() => {
+                      mutation.reset();
+                      setDialog({
+                        kind: "remove-budget",
+                        category: dialog.category,
+                        month: dialog.month,
+                        monthLabel: dialog.monthLabel,
+                      });
+                    }}
+                  />
+                </View>
+              )}
+            </>
+          )}
         </ModalSheet>
       )}
     </ScreenContainer>

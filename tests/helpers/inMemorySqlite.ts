@@ -90,6 +90,36 @@ export function createInMemorySqliteAdapter(
   const nativeDb = new DatabaseSync(location);
   let transactionDepth = 0;
 
+  /**
+   * Strict on purpose: expo-sqlite cannot nest transactions on one
+   * connection, so any overlap (nested or concurrent) fails here before the
+   * callback runs instead of silently joining the outer transaction.
+   */
+  async function runTransaction(
+    beginSql: "BEGIN" | "BEGIN IMMEDIATE",
+    task: () => Promise<void>
+  ): Promise<void> {
+    if (transactionDepth > 0) {
+      throw new Error("Nested SQLite transactions are not supported");
+    }
+
+    nativeDb.exec(beginSql);
+    transactionDepth += 1;
+    try {
+      await task();
+      nativeDb.exec("COMMIT");
+    } catch (error) {
+      try {
+        nativeDb.exec("ROLLBACK");
+      } catch {
+        // The task error explains the failure; a failed ROLLBACK must not mask it.
+      }
+      throw error;
+    } finally {
+      transactionDepth -= 1;
+    }
+  }
+
   const adapter = {
     async execAsync(source: string): Promise<void> {
       nativeDb.exec(source);
@@ -123,43 +153,15 @@ export function createInMemorySqliteAdapter(
     },
 
     async withTransactionAsync(task: () => Promise<void>): Promise<void> {
-      if (transactionDepth > 0) {
-        await task();
-        return;
-      }
-
-      transactionDepth += 1;
-      nativeDb.exec("BEGIN");
-      try {
-        await task();
-        nativeDb.exec("COMMIT");
-      } catch (error) {
-        nativeDb.exec("ROLLBACK");
-        throw error;
-      } finally {
-        transactionDepth -= 1;
-      }
+      await runTransaction("BEGIN", task);
     },
 
     async withExclusiveTransactionAsync(
       task: (txn: SQLite.SQLiteDatabase) => Promise<void>
     ): Promise<void> {
-      if (transactionDepth > 0) {
-        await task(adapter as unknown as SQLite.SQLiteDatabase);
-        return;
-      }
-
-      transactionDepth += 1;
-      nativeDb.exec("BEGIN IMMEDIATE");
-      try {
-        await task(adapter as unknown as SQLite.SQLiteDatabase);
-        nativeDb.exec("COMMIT");
-      } catch (error) {
-        nativeDb.exec("ROLLBACK");
-        throw error;
-      } finally {
-        transactionDepth -= 1;
-      }
+      await runTransaction("BEGIN IMMEDIATE", () =>
+        task(adapter as unknown as SQLite.SQLiteDatabase)
+      );
     },
 
     async closeAsync(): Promise<void> {

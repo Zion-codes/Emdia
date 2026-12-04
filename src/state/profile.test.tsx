@@ -4,7 +4,19 @@ import * as SQLite from "expo-sqlite";
 import Storage from "expo-sqlite/kv-store";
 import { type JSX, type ReactNode } from "react";
 import { createTestDatabase } from "../../tests/helpers/inMemorySqlite";
-import { getSelfOwner } from "../database/repositories/owners";
+import {
+  exportDatabaseBackup,
+  restoreDatabaseBackup,
+} from "../database/backup";
+import {
+  getAppSetting,
+  PROFILE_AVATAR_COLOR_SETTING,
+  setAppSetting,
+} from "../database/repositories/appSettings";
+import {
+  getSelfOwner,
+  updateSelfOwnerName,
+} from "../database/repositories/owners";
 import { avatarPalette } from "../theme/colors";
 import { useDatabase } from "./database";
 import { ProfileProvider, useProfile } from "./profile";
@@ -14,6 +26,7 @@ jest.mock("./database", () => ({
 }));
 
 const mockUseDatabase = jest.mocked(useDatabase);
+const LEGACY_PROFILE_KEY = "local_profile";
 
 describe("ProfileProvider", () => {
   let db: SQLite.SQLiteDatabase;
@@ -40,13 +53,20 @@ describe("ProfileProvider", () => {
     );
   }
 
-  it("loads fallback from self owner when storage is empty and updates name + SQLite + color", async () => {
-    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
-    const { result } = await renderHook(() => useProfile(), { wrapper });
-
+  async function renderLoadedProfile(): Promise<
+    Awaited<ReturnType<typeof renderHook<ReturnType<typeof useProfile>, void>>>
+  > {
+    const rendered = await renderHook(() => useProfile(), { wrapper });
     await waitFor(() => {
-      expect(result.current.isLoaded).toBe(true);
+      expect(rendered.result.current.isLoaded).toBe(true);
     });
+    return rendered;
+  }
+
+  it("should persist name on the self owner and color in app_settings without touching the kv-store", async () => {
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    const setStoredSpy = jest.spyOn(Storage, "setItemAsync");
+    const { result } = await renderLoadedProfile();
 
     expect(result.current.profile).toEqual({
       name: "Você",
@@ -64,16 +84,11 @@ describe("ProfileProvider", () => {
       name: "Maria Clara",
       avatarColor: avatarPalette[3],
     });
-
-    const selfOwner = await getSelfOwner(db);
-    expect(selfOwner?.name).toBe("Maria Clara");
+    expect((await getSelfOwner(db))?.name).toBe("Maria Clara");
+    expect(await getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING)).toBe(
+      avatarPalette[3]
+    );
     expect(invalidateSpy).toHaveBeenCalledTimes(6);
-
-    const saved = await Storage.getItemAsync("local_profile");
-    expect(JSON.parse(saved!)).toEqual({
-      name: "Maria Clara",
-      avatarColor: avatarPalette[3],
-    });
 
     await act(async () => {
       await result.current.updateProfile({ avatarColor: avatarPalette[5] });
@@ -83,6 +98,10 @@ describe("ProfileProvider", () => {
       name: "Maria Clara",
       avatarColor: avatarPalette[5],
     });
+    expect(await getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING)).toBe(
+      avatarPalette[5]
+    );
+    expect(invalidateSpy).toHaveBeenCalledTimes(6);
 
     await act(async () => {
       await result.current.updateProfile({ avatarColor: "#INVALID" });
@@ -90,120 +109,221 @@ describe("ProfileProvider", () => {
 
     expect(result.current.profile.avatarColor).toBe(avatarPalette[5]);
 
+    await act(async () => {
+      await result.current.updateProfile({ name: "Maria" });
+    });
+
+    expect(result.current.profile).toEqual({
+      name: "Maria",
+      avatarColor: avatarPalette[5],
+    });
+    expect((await getSelfOwner(db))?.name).toBe("Maria");
+
+    expect(result.current.profile.avatarColor).toBe(avatarPalette[5]);
+    expect(await getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING)).toBe(
+      avatarPalette[5]
+    );
+
     await expect(result.current.updateProfile({ name: "   " })).rejects.toThrow(
       "O nome do perfil é obrigatório."
     );
+    expect(setStoredSpy).not.toHaveBeenCalled();
+    expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBeNull();
   });
 
-  it("reconciles stored profile name with self owner and falls back cleanly on invalid JSON or missing self owner", async () => {
-    await Storage.setItemAsync(
-      "local_profile",
-      JSON.stringify({ name: "Carlos", avatarColor: avatarPalette[2] })
-    );
+  it("should keep the displayed profile when saving to the database fails", async () => {
+    const { result } = await renderLoadedProfile();
+    jest
+      .spyOn(db, "withExclusiveTransactionAsync")
+      .mockRejectedValueOnce(new Error("database is locked"));
 
-    const reconciled = await renderHook(() => useProfile(), { wrapper });
-    await waitFor(() => {
-      expect(reconciled.result.current.isLoaded).toBe(true);
-    });
-    expect(reconciled.result.current.profile).toEqual({
+    await expect(
+      result.current.updateProfile({
+        name: "Maria",
+        avatarColor: avatarPalette[2],
+      })
+    ).rejects.toThrow("database is locked");
+
+    expect(result.current.profile).toEqual({
       name: "Você",
-      avatarColor: avatarPalette[2],
-    });
-    const reconciledStored = await Storage.getItemAsync("local_profile");
-    expect(JSON.parse(reconciledStored!)).toEqual({
-      name: "Você",
-      avatarColor: avatarPalette[2],
-    });
-
-    await db.runAsync("UPDATE owners SET name = 'Carlos' WHERE is_self = 1");
-    await Storage.setItemAsync(
-      "local_profile",
-      JSON.stringify({ name: "Carlos", avatarColor: avatarPalette[2] })
-    );
-
-    const validStored = await renderHook(() => useProfile(), { wrapper });
-    await waitFor(() => {
-      expect(validStored.result.current.isLoaded).toBe(true);
-    });
-    expect(validStored.result.current.profile).toEqual({
-      name: "Carlos",
-      avatarColor: avatarPalette[2],
-    });
-
-    await Storage.setItemAsync(
-      "local_profile",
-      JSON.stringify({ name: "Carlos", avatarColor: "#INVALID" })
-    );
-
-    const first = await renderHook(() => useProfile(), { wrapper });
-    await waitFor(() => {
-      expect(first.result.current.isLoaded).toBe(true);
-    });
-    expect(first.result.current.profile).toEqual({
-      name: "Carlos",
       avatarColor: avatarPalette[0],
     });
+  });
 
-    await Storage.setItemAsync("local_profile", "{invalid-json");
+  it("should load name from the self owner and color from app_settings", async () => {
+    await updateSelfOwnerName(db, "Helena");
+    await setAppSetting(db, PROFILE_AVATAR_COLOR_SETTING, avatarPalette[4]);
+
+    const { result } = await renderLoadedProfile();
+
+    expect(result.current.profile).toEqual({
+      name: "Helena",
+      avatarColor: avatarPalette[4],
+    });
+  });
+
+  it("should fall back to defaults when the stored color is invalid or the self owner is missing", async () => {
+    await setAppSetting(db, PROFILE_AVATAR_COLOR_SETTING, "#INVALID");
     await db.runAsync(
       "UPDATE owners SET deleted_at = '2026-01-01T00:00:00.000Z'"
     );
 
-    const second = await renderHook(() => useProfile(), { wrapper });
-    await waitFor(() => {
-      expect(second.result.current.isLoaded).toBe(true);
-    });
-    expect(second.result.current.profile).toEqual({
+    const { result } = await renderLoadedProfile();
+
+    expect(result.current.profile).toEqual({
       name: "Você",
       avatarColor: avatarPalette[0],
     });
-
-    await Storage.setItemAsync(
-      "local_profile",
-      JSON.stringify("not-an-object")
-    );
-    const third = await renderHook(() => useProfile(), { wrapper });
-    await waitFor(() => {
-      expect(third.result.current.isLoaded).toBe(true);
-    });
-    expect(third.result.current.profile.name).toBe("Você");
-
-    await Storage.setItemAsync(
-      "local_profile",
-      JSON.stringify({ name: "   ", avatarColor: avatarPalette[1] })
-    );
-    const fourth = await renderHook(() => useProfile(), { wrapper });
-    await waitFor(() => {
-      expect(fourth.result.current.isLoaded).toBe(true);
-    });
-    expect(fourth.result.current.profile.name).toBe("Você");
   });
 
-  it("refreshes profile from SQLite self owner and falls back on error", async () => {
-    const { result } = await renderHook(() => useProfile(), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoaded).toBe(true);
-    });
-
-    await db.runAsync(
-      "UPDATE owners SET name = 'Helena Souza' WHERE is_self = 1"
+  it("should migrate the legacy kv-store profile into the encrypted database and remove it", async () => {
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    await Storage.setItemAsync(
+      LEGACY_PROFILE_KEY,
+      JSON.stringify({ name: "  Carlos  ", avatarColor: avatarPalette[2] })
     );
 
+    const { result } = await renderLoadedProfile();
+
+    expect(result.current.profile).toEqual({
+      name: "Carlos",
+      avatarColor: avatarPalette[2],
+    });
+    expect((await getSelfOwner(db))?.name).toBe("Carlos");
+    expect(await getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING)).toBe(
+      avatarPalette[2]
+    );
+    expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBeNull();
+    expect(invalidateSpy).toHaveBeenCalledTimes(6);
+  });
+
+  it("should not overwrite a customized self name or an existing color during migration", async () => {
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    await updateSelfOwnerName(db, "Helena");
+    await setAppSetting(db, PROFILE_AVATAR_COLOR_SETTING, avatarPalette[4]);
+    await Storage.setItemAsync(
+      LEGACY_PROFILE_KEY,
+      JSON.stringify({ name: "Carlos", avatarColor: avatarPalette[2] })
+    );
+
+    const { result } = await renderLoadedProfile();
+
+    expect(result.current.profile).toEqual({
+      name: "Helena",
+      avatarColor: avatarPalette[4],
+    });
+    expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBeNull();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["invalid JSON", "{invalid-json"],
+    ["non-object JSON", JSON.stringify("not-an-object")],
+    ["null JSON", "null"],
+    [
+      "blank name and invalid color",
+      JSON.stringify({ name: "   ", avatarColor: "#INVALID" }),
+    ],
+    ["non-string name", JSON.stringify({ name: 42 })],
+  ])(
+    "should discard an unusable legacy profile (%s) without changing the database",
+    async (_case, raw) => {
+      await Storage.setItemAsync(LEGACY_PROFILE_KEY, raw);
+
+      const { result } = await renderLoadedProfile();
+
+      expect(result.current.profile).toEqual({
+        name: "Você",
+        avatarColor: avatarPalette[0],
+      });
+      expect(await getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING)).toBeNull();
+      expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBeNull();
+    }
+  );
+
+  it("should keep the legacy profile when writing to the database fails and migrate it on the next load", async () => {
+    const legacy = JSON.stringify({
+      name: "Carlos",
+      avatarColor: avatarPalette[2],
+    });
+    await Storage.setItemAsync(LEGACY_PROFILE_KEY, legacy);
+    jest
+      .spyOn(db, "withExclusiveTransactionAsync")
+      .mockRejectedValueOnce(new Error("disk full"));
+
+    const failed = await renderLoadedProfile();
+
+    expect(failed.result.current.profile).toEqual({
+      name: "Você",
+      avatarColor: avatarPalette[0],
+    });
+    expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBe(legacy);
+    expect((await getSelfOwner(db))?.name).toBe("Você");
+
+    await act(async () => {
+      await failed.result.current.refreshProfile();
+    });
+
+    expect(failed.result.current.profile).toEqual({
+      name: "Carlos",
+      avatarColor: avatarPalette[2],
+    });
+    expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBeNull();
+  });
+
+  it("should skip the migration when the kv-store cannot be read", async () => {
+    await updateSelfOwnerName(db, "Helena");
+    jest
+      .spyOn(Storage, "getItemAsync")
+      .mockRejectedValueOnce(new Error("kv unavailable"));
+
+    const { result } = await renderLoadedProfile();
+
+    expect(result.current.profile).toEqual({
+      name: "Helena",
+      avatarColor: avatarPalette[0],
+    });
+  });
+
+  it("should show the restored name and color after restoring a backup", async () => {
+    await updateSelfOwnerName(db, "Backup Name");
+    await setAppSetting(db, PROFILE_AVATAR_COLOR_SETTING, avatarPalette[6]);
+    const payload = await exportDatabaseBackup(db);
+    expect(payload.data.app_settings).toEqual([
+      expect.objectContaining({
+        key: PROFILE_AVATAR_COLOR_SETTING,
+        value: avatarPalette[6],
+      }),
+    ]);
+    await updateSelfOwnerName(db, "Atual");
+    await setAppSetting(db, PROFILE_AVATAR_COLOR_SETTING, avatarPalette[1]);
+
+    const { result } = await renderLoadedProfile();
+    expect(result.current.profile).toEqual({
+      name: "Atual",
+      avatarColor: avatarPalette[1],
+    });
+
+    await restoreDatabaseBackup(db, payload);
     await act(async () => {
       await result.current.refreshProfile();
     });
 
     expect(result.current.profile).toEqual({
-      name: "Helena Souza",
-      avatarColor: avatarPalette[0],
+      name: "Backup Name",
+      avatarColor: avatarPalette[6],
+    });
+  });
+
+  it("should fall back to the default profile when refreshing fails", async () => {
+    const { result } = await renderLoadedProfile();
+    await updateSelfOwnerName(db, "Helena Souza");
+
+    await act(async () => {
+      await result.current.refreshProfile();
     });
 
-    const stored = await Storage.getItemAsync("local_profile");
-    expect(JSON.parse(stored!)).toEqual({
-      name: "Helena Souza",
-      avatarColor: avatarPalette[0],
-    });
+    expect(result.current.profile.name).toBe("Helena Souza");
 
     const dbSpy = jest
       .spyOn(db, "getFirstAsync")
@@ -225,10 +345,7 @@ describe("ProfileProvider", () => {
       .spyOn(db, "getFirstAsync")
       .mockRejectedValueOnce(new Error("db read failed"));
 
-    const first = await renderHook(() => useProfile(), { wrapper });
-    await waitFor(() => {
-      expect(first.result.current.isLoaded).toBe(true);
-    });
+    const first = await renderLoadedProfile();
     expect(first.result.current.profile.name).toBe("Você");
 
     dbSpy.mockRestore();
@@ -243,7 +360,9 @@ describe("ProfileProvider", () => {
     const second = await renderHook(() => useProfile(), { wrapper });
     await second.unmount();
     resolveStorage(null);
-    await Promise.resolve();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
 
     let rejectDb!: (error: Error) => void;
     jest.spyOn(db, "getFirstAsync").mockReturnValueOnce(

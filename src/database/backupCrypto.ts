@@ -320,3 +320,92 @@ export async function decryptBackupPayload(
 
   return parseAndValidateBackup(plaintextJson, maxSupportedSchemaVersion);
 }
+
+export const SAFETY_BACKUP_FORMAT = "emdia-safety-backup-encrypted" as const;
+export const SAFETY_BACKUP_VERSION = 1 as const;
+export const SAFETY_BACKUP_KEY_BYTES = AES_KEY_BYTES;
+
+const INVALID_SAFETY_BACKUP_MESSAGE =
+  "Cópia de segurança inválida ou corrompida.";
+
+export interface SafetyBackupEnvelopeV1 {
+  format: typeof SAFETY_BACKUP_FORMAT;
+  version: typeof SAFETY_BACKUP_VERSION;
+  cipher: {
+    name: typeof ENCRYPTED_BACKUP_CIPHER;
+    nonce: string;
+  };
+  ciphertext: string;
+}
+
+export function encryptSafetyBackupJson(
+  plaintextJson: string,
+  key: Uint8Array
+): SafetyBackupEnvelopeV1 {
+  const nonce = Crypto.getRandomBytes(BACKUP_NONCE_BYTES);
+  const ciphertext = gcm(key, nonce).encrypt(utf8ToBytes(plaintextJson));
+  return {
+    format: SAFETY_BACKUP_FORMAT,
+    version: SAFETY_BACKUP_VERSION,
+    cipher: {
+      name: ENCRYPTED_BACKUP_CIPHER,
+      nonce: bytesToBase64(nonce),
+    },
+    ciphertext: bytesToBase64(ciphertext),
+  };
+}
+
+interface SafetyCipherFields {
+  nonce: Uint8Array;
+  ciphertext: Uint8Array;
+}
+
+function invalidSafetyBackup(): never {
+  validationError(INVALID_SAFETY_BACKUP_MESSAGE);
+}
+
+function decodeSafetyBase64(value: unknown): Uint8Array {
+  if (typeof value !== "string") {
+    invalidSafetyBackup();
+  }
+  try {
+    return base64ToBytes(value);
+  } catch {
+    invalidSafetyBackup();
+  }
+}
+
+function readSafetyCipherFields(rawJson: string): SafetyCipherFields {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    invalidSafetyBackup();
+  }
+  if (
+    !isRecord(parsed) ||
+    parsed.format !== SAFETY_BACKUP_FORMAT ||
+    parsed.version !== SAFETY_BACKUP_VERSION ||
+    !isRecord(parsed.cipher) ||
+    parsed.cipher.name !== ENCRYPTED_BACKUP_CIPHER
+  ) {
+    invalidSafetyBackup();
+  }
+  const nonce = decodeSafetyBase64(parsed.cipher.nonce);
+  if (nonce.length !== BACKUP_NONCE_BYTES) {
+    invalidSafetyBackup();
+  }
+  return { nonce, ciphertext: decodeSafetyBase64(parsed.ciphertext) };
+}
+
+export function decryptSafetyBackupJson(
+  rawJson: string,
+  key: Uint8Array
+): string {
+  const fields = readSafetyCipherFields(rawJson);
+  try {
+    return bytesToUtf8(gcm(key, fields.nonce).decrypt(fields.ciphertext));
+  } catch {
+    invalidSafetyBackup();
+  }
+}

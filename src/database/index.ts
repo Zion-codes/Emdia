@@ -56,6 +56,7 @@ export {
   consumeUnreadableDatabaseNotice,
   DATABASE_NAME,
   openDatabase,
+  resetLocalDatabase,
 } from "./client";
 export {
   addMonthsToDateKey,

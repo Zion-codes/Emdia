@@ -24,6 +24,18 @@ const ENCRYPTED_TEMPORARY_NAME = `${DATABASE_NAME}.enc-tmp`;
 const PLAINTEXT_BACKUP_PREFIX = `${DATABASE_NAME}.plain-bak-`;
 const PLAINTEXT_BACKUP_SUFFIX_REGEX = /^\d+(?:-wal|-shm|-journal)?$/;
 const UNREADABLE_DATABASE_ERROR_REGEX = /file is not a database|malformed/i;
+const UNREADABLE_PREFIX = `${DATABASE_NAME}.unreadable-`;
+const PRESERVED_MAIN_PREFIX = `${DATABASE_NAME}.preserved-main-`;
+const PRESERVED_ENCRYPTED_PREFIX = `${DATABASE_NAME}.preserved-enc-`;
+const KEYED_ARTIFACT_PREFIXES = [
+  PLAINTEXT_BACKUP_PREFIX,
+  PRESERVED_MAIN_PREFIX,
+  PRESERVED_ENCRYPTED_PREFIX,
+] as const;
+const EPOCH_TIMESTAMP_REGEX = /^(\d+)(?:-wal|-shm|-journal)?$/;
+const UNREADABLE_TIMESTAMP_REGEX =
+  /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z(?:-wal|-shm|-journal)?$/;
+const ARTIFACT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type AuxiliarySuffix = (typeof SQLITE_AUXILIARY_SUFFIXES)[number];
 
@@ -94,7 +106,7 @@ async function ignoreFailure(operation: Promise<unknown>): Promise<void> {
   try {
     await operation;
   } catch {
-    // Limpeza best-effort: a falha original é a que importa.
+    return;
   }
 }
 
@@ -223,7 +235,50 @@ function backupTimestamp(backup: string): string {
 }
 
 function archivedTemporaryName(backup: string): string {
-  return `${DATABASE_NAME}.preserved-enc-${backupTimestamp(backup)}`;
+  return `${PRESERVED_ENCRYPTED_PREFIX}${backupTimestamp(backup)}`;
+}
+
+function previousKeyName(timestamp: string): string {
+  return `${DB_PREVIOUS_KEY_PREFIX}${timestamp}`;
+}
+
+function parseEpochTimestamp(suffix: string): number | null {
+  const match = EPOCH_TIMESTAMP_REGEX.exec(suffix);
+  if (match === null) return null;
+  const time = Number(match[1]);
+  return Number.isSafeInteger(time) ? time : null;
+}
+
+function parseUnreadableTimestamp(suffix: string): number | null {
+  const match = UNREADABLE_TIMESTAMP_REGEX.exec(suffix);
+  if (match === null) return null;
+  const iso = `${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`;
+  const time = Date.parse(iso);
+  if (Number.isNaN(time) || new Date(time).toISOString() !== iso) return null;
+  return time;
+}
+
+function expirableArtifactTimestamp(name: string): number | null {
+  if (name.startsWith(UNREADABLE_PREFIX)) {
+    return parseUnreadableTimestamp(name.slice(UNREADABLE_PREFIX.length));
+  }
+  if (name.startsWith(PRESERVED_MAIN_PREFIX)) {
+    return parseEpochTimestamp(name.slice(PRESERVED_MAIN_PREFIX.length));
+  }
+  return null;
+}
+
+function isExpiredArtifact(name: string, now: number): boolean {
+  const timestamp = expirableArtifactTimestamp(name);
+  return timestamp !== null && now - timestamp > ARTIFACT_RETENTION_MS;
+}
+
+function keyedArtifactTimestamp(name: string): string | null {
+  const prefix = KEYED_ARTIFACT_PREFIXES.find((candidate) =>
+    name.startsWith(candidate)
+  );
+  if (prefix === undefined) return null;
+  return EPOCH_TIMESTAMP_REGEX.exec(name.slice(prefix.length))?.[1] ?? null;
 }
 
 function isEncryptedTemporaryArtifact(name: string): boolean {
@@ -251,6 +306,25 @@ function deleteLeftoverFiles(
 
 function deletePlaintextBackups(dirUri: string): void {
   deleteLeftoverFiles(dirUri, isPlaintextBackupArtifact);
+}
+
+function deleteExpiredArtifacts(): void {
+  const paths = getDatabasePaths();
+  if (paths === null) return;
+  const now = Date.now();
+  deleteLeftoverFiles(paths.dirUri, (name) => isExpiredArtifact(name, now));
+}
+
+async function discardRecoveryArtifacts(
+  dirUri: string,
+  backup: string
+): Promise<void> {
+  deleteLeftoverFiles(dirUri, (name) =>
+    name.startsWith(PRESERVED_ENCRYPTED_PREFIX)
+  );
+  await ignoreFailure(
+    SecureStore.deleteItemAsync(previousKeyName(backupTimestamp(backup)))
+  );
 }
 
 function hasRecoveryFiles(paths: DatabasePaths): boolean {
@@ -300,7 +374,7 @@ function isUnreadableDatabaseError(error: unknown): boolean {
 }
 
 function preserveInterruptedMain(dirUri: string, backup: string): void {
-  const target = `${DATABASE_NAME}.preserved-main-${backupTimestamp(backup)}`;
+  const target = `${PRESERVED_MAIN_PREFIX}${backupTimestamp(backup)}`;
   for (const suffix of SIDECARS_FIRST_SUFFIXES) {
     const source = new File(dirUri, `${DATABASE_NAME}${suffix}`);
     if (source.exists) {
@@ -665,8 +739,8 @@ async function preserveRecoveryKey(
   storedKey: string | null
 ): Promise<void> {
   if (storedKey === null) return;
-  const previousKeyName = `${DB_PREVIOUS_KEY_PREFIX}${backupTimestamp(backup)}`;
-  const previousKey = await readSecureValue(previousKeyName);
+  const keyName = previousKeyName(backupTimestamp(backup));
+  const previousKey = await readSecureValue(keyName);
   if (previousKey === storedKey) return;
   if (previousKey !== null) {
     throw new DatabaseRecoveryError(
@@ -674,7 +748,7 @@ async function preserveRecoveryKey(
       "Já existe uma chave de recuperação diferente."
     );
   }
-  await SecureStore.setItemAsync(previousKeyName, storedKey);
+  await SecureStore.setItemAsync(keyName, storedKey);
 }
 
 async function resumePreparation(
@@ -779,6 +853,8 @@ async function completeRecovery(
   await restoreBackup(paths, backup, hasPreparation);
   const recovered = await migrateRecoveredDatabase(paths);
   await clearRecoveryMarker(recovered);
+  deletePlaintextBackups(paths.dirUri);
+  await discardRecoveryArtifacts(paths.dirUri, backup);
   return recovered;
 }
 
@@ -876,6 +952,9 @@ async function openWithStoredKey(
         error
       );
     }
+    if (!isUnreadableDatabaseError(error)) {
+      throw error;
+    }
     quarantineUnreadableDatabase(paths.dirUri);
     await setStored(DB_ENCRYPTION_STATE_KEY, "done");
     return { db: await openEncryptedConnection(keyHex), keyHex };
@@ -944,7 +1023,6 @@ async function openInDirectory(
     validStoredKey
   );
   if (recovered !== null) {
-    deletePlaintextBackups(paths.dirUri);
     return recovered;
   }
   return openWithoutRecovery(paths, artifacts.hasArtifacts, validStoredKey);
@@ -991,6 +1069,7 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     attachKeyedExclusiveTransactions(db, opened.keyHex);
     await runMigrations(db);
     await seedDatabase(db);
+    deleteExpiredArtifacts();
     return db;
   } catch (error) {
     if (db !== null) {
@@ -1018,4 +1097,74 @@ export async function closeDatabase(): Promise<void> {
   databasePromise = null;
   const db = await current;
   await db.closeAsync();
+}
+
+async function closeCurrentDatabase(): Promise<void> {
+  const current = databasePromise;
+  databasePromise = null;
+  if (current === null) return;
+  await ignoreFailure(current.then((db) => db.closeAsync()));
+}
+
+function recordFailure(operation: () => void, failures: unknown[]): void {
+  try {
+    operation();
+  } catch (error) {
+    failures.push(error);
+  }
+}
+
+async function recordAsyncFailure(
+  operation: Promise<void>,
+  failures: unknown[]
+): Promise<void> {
+  try {
+    await operation;
+  } catch (error) {
+    failures.push(error);
+  }
+}
+
+function deleteLocalDatabaseFiles(
+  dirUri: string,
+  failures: unknown[]
+): string[] {
+  const timestamps = new Set<string>();
+  recordFailure(() => {
+    const directory = new Directory(dirUri);
+    if (!directory.exists) return;
+    for (const entry of directory.list()) {
+      if (!(entry instanceof File) || !entry.name.startsWith(DATABASE_NAME)) {
+        continue;
+      }
+      const timestamp = keyedArtifactTimestamp(entry.name);
+      if (timestamp !== null) timestamps.add(timestamp);
+      recordFailure(() => entry.delete(), failures);
+    }
+  }, failures);
+  return [...timestamps];
+}
+
+export async function resetLocalDatabase(): Promise<void> {
+  await closeCurrentDatabase();
+  const failures: unknown[] = [];
+  const paths = getDatabasePaths();
+  const timestamps =
+    paths === null ? [] : deleteLocalDatabaseFiles(paths.dirUri, failures);
+  const secureKeys = [
+    DB_KEY_STORAGE_KEY,
+    DB_RECOVERY_MARKER,
+    DB_RECOVERY_PREPARE,
+    ...timestamps.map(previousKeyName),
+  ];
+  for (const key of secureKeys) {
+    await recordAsyncFailure(SecureStore.deleteItemAsync(key), failures);
+  }
+  if (failures.length > 0) {
+    throw new DatabaseRecoveryError(
+      "RESET_FAILED",
+      "Não foi possível apagar todos os dados locais.",
+      failures[0]
+    );
+  }
 }

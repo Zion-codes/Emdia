@@ -204,6 +204,39 @@ describe("useBackupActions guards", () => {
     expect(result.current.pendingRestore).toBeNull();
   });
 
+  it("should not restore when the encrypted safety backup cannot be created", async () => {
+    const refreshProfile = jest.fn().mockResolvedValue(undefined);
+    mockUseProfile.mockReturnValue({
+      profile: { name: "Ana", avatarColor: "#000000" },
+      isLoaded: true,
+      updateProfile: jest.fn(),
+      refreshProfile,
+    });
+    const { result } = await renderHook(() => useBackupActions());
+    mockPickBackupFile.mockResolvedValueOnce({
+      fileName: "a.json",
+      content: buildBackupJson(),
+    });
+    await act(async () => {
+      await result.current.startRestore();
+    });
+    mockCreateSafetyBackupFile.mockRejectedValueOnce(
+      new Error("keystore unavailable")
+    );
+
+    await act(async () => {
+      await result.current.confirmRestore();
+    });
+
+    expect(mockRestoreDatabaseBackup).not.toHaveBeenCalled();
+    expect(refreshProfile).not.toHaveBeenCalled();
+    expect(result.current.pendingRestore).toBeNull();
+    expect(result.current.feedback).toEqual({
+      kind: "error",
+      message: "Não foi possível restaurar o backup.",
+    });
+  });
+
   it("handles export modal open/close guards, password export, and encrypted restore lifecycle", async () => {
     const { result } = await renderHook(() => useBackupActions());
 

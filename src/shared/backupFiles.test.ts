@@ -1,5 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
+import { hexToBytes } from "@noble/ciphers/utils.js";
+import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../tests/helpers/inMemorySqlite";
@@ -8,11 +10,17 @@ import {
   MAX_BACKUP_FILE_SIZE_BYTES,
   parseEncryptedBackupEnvelope,
 } from "../database";
+import {
+  decryptSafetyBackupJson,
+  SAFETY_BACKUP_FORMAT,
+  SAFETY_BACKUP_VERSION,
+} from "../database/backupCrypto";
 import { DatabaseError } from "../database/errors";
 import {
   createSafetyBackupFile,
   exportBackupFile,
   pickBackupFile,
+  SAFETY_BACKUP_KEY_STORAGE_KEY,
 } from "./backupFiles";
 
 const mockGetDocumentAsync = jest.mocked(DocumentPicker.getDocumentAsync);
@@ -272,38 +280,151 @@ describe("backupFiles", () => {
     unknownSizeSpy.mockRestore();
   });
 
-  it("creates safety backups in documents with retention of 3 latest files and propagates errors", async () => {
-    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 10));
-    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 20));
-    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 30));
-    const fourth = await createSafetyBackupFile(
+  async function readSafetyBackup(fileUri: string): Promise<string> {
+    const keyHex = await SecureStore.getItemAsync(
+      SAFETY_BACKUP_KEY_STORAGE_KEY
+    );
+    return decryptSafetyBackupJson(
+      await new File(fileUri).text(),
+      hexToBytes(keyHex!)
+    );
+  }
+
+  function listSafetyDirectory(): string[] {
+    return new Directory(Paths.document, "safety-backups")
+      .list()
+      .map((entry) => entry.name)
+      .sort();
+  }
+
+  it("should write an encrypted safety backup that decrypts to the exported data", async () => {
+    await db.runAsync(
+      "UPDATE owners SET name = 'Maria Sigilosa' WHERE is_self = 1"
+    );
+
+    const result = await createSafetyBackupFile(
       db,
       new Date(2026, 4, 1, 8, 15, 40)
     );
 
-    expect(fourth.fileName).toBe("emdia-safety-20260501-081540.json");
-    expect(fourth.fileUri).toBe(
-      "file:///documents/safety-backups/emdia-safety-20260501-081540.json"
+    expect(result).toEqual({
+      fileName: "emdia-safety-20260501-081540.json.enc",
+      fileUri:
+        "file:///documents/safety-backups/emdia-safety-20260501-081540.json.enc",
+    });
+    const raw = await new File(result.fileUri).text();
+    expect(raw).not.toContain("Maria Sigilosa");
+    expect(raw).not.toContain('"owners"');
+    expect(JSON.parse(raw)).toMatchObject({
+      format: SAFETY_BACKUP_FORMAT,
+      version: SAFETY_BACKUP_VERSION,
+    });
+    const decrypted = JSON.parse(await readSafetyBackup(result.fileUri)) as {
+      data: { owners: { name: string }[] };
+    };
+    expect(decrypted.data.owners.map((owner) => owner.name)).toContain(
+      "Maria Sigilosa"
+    );
+  });
+
+  it("should reuse the stored key and replace an invalid stored key", async () => {
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 10));
+    const firstKey = await SecureStore.getItemAsync(
+      SAFETY_BACKUP_KEY_STORAGE_KEY
+    );
+    expect(firstKey).toMatch(/^[0-9a-f]{64}$/);
+
+    const second = await createSafetyBackupFile(
+      db,
+      new Date(2026, 4, 1, 8, 15, 20)
+    );
+    expect(await SecureStore.getItemAsync(SAFETY_BACKUP_KEY_STORAGE_KEY)).toBe(
+      firstKey
+    );
+    await expect(readSafetyBackup(second.fileUri)).resolves.toContain(
+      '"owners"'
     );
 
+    await SecureStore.setItemAsync(SAFETY_BACKUP_KEY_STORAGE_KEY, "invalid");
+    const third = await createSafetyBackupFile(
+      db,
+      new Date(2026, 4, 1, 8, 15, 30)
+    );
+    const replacedKey = await SecureStore.getItemAsync(
+      SAFETY_BACKUP_KEY_STORAGE_KEY
+    );
+    expect(replacedKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(replacedKey).not.toBe(firstKey);
+    await expect(readSafetyBackup(third.fileUri)).resolves.toContain(
+      '"owners"'
+    );
+  });
+
+  it("should delete legacy plaintext safety backups when creating a new one", async () => {
     const safetyDir = new Directory(Paths.document, "safety-backups");
-    expect(safetyDir.exists).toBe(true);
+    for (const name of [
+      "emdia-safety-20250101-000000.json",
+      "emdia-safety-20250102-000000.json",
+    ]) {
+      const legacy = new File(safetyDir, name);
+      legacy.create();
+      legacy.write('{"app":"emdia","data":{"owners":[]}}');
+    }
+    const unrelated = new File(safetyDir, "notes.txt");
+    unrelated.create();
+    unrelated.write("keep");
 
-    const remaining = safetyDir
-      .list()
-      .map((entry) => entry.name)
-      .sort();
-    expect(remaining).toEqual([
-      "emdia-safety-20260501-081520.json",
-      "emdia-safety-20260501-081530.json",
-      "emdia-safety-20260501-081540.json",
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 40));
+
+    expect(listSafetyDirectory()).toEqual([
+      "emdia-safety-20260501-081540.json.enc",
+      "notes.txt",
     ]);
+  });
 
+  it("should keep only the 3 latest encrypted safety backups", async () => {
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 10));
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 20));
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 30));
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 40));
+
+    expect(listSafetyDirectory()).toEqual([
+      "emdia-safety-20260501-081520.json.enc",
+      "emdia-safety-20260501-081530.json.enc",
+      "emdia-safety-20260501-081540.json.enc",
+    ]);
+  });
+
+  it("should not write any safety backup when the export fails", async () => {
     const dbSpy = jest
       .spyOn(db, "getAllAsync")
       .mockRejectedValueOnce(new Error("disk full"));
 
     await expect(createSafetyBackupFile(db)).rejects.toThrow("disk full");
+    expect(listSafetyDirectory()).toEqual([]);
     dbSpy.mockRestore();
   });
+
+  it.each([
+    ["reading", jest.mocked(SecureStore.getItemAsync)],
+    ["saving", jest.mocked(SecureStore.setItemAsync)],
+  ] as const)(
+    "should not write any safety backup when SecureStore fails while %s the key",
+    async (_case, secureStoreCall) => {
+      const legacy = new File(
+        new Directory(Paths.document, "safety-backups"),
+        "emdia-safety-20250101-000000.json"
+      );
+      legacy.create();
+      legacy.write("{}");
+      secureStoreCall.mockRejectedValueOnce(new Error("keystore unavailable"));
+
+      await expect(createSafetyBackupFile(db)).rejects.toThrow(
+        "keystore unavailable"
+      );
+      expect(listSafetyDirectory()).toEqual([
+        "emdia-safety-20250101-000000.json",
+      ]);
+    }
+  );
 });

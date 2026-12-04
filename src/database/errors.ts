@@ -38,7 +38,8 @@ export type DatabaseRecoveryErrorCode =
   | "PREPARATION_CONFLICT"
   | "PREPARATION_INVALID"
   | "RECOVERY_KEY_CONFLICT"
-  | "INTEGRITY_CHECK_FAILED";
+  | "INTEGRITY_CHECK_FAILED"
+  | "RESET_FAILED";
 
 export class DatabaseRecoveryError extends Error {
   readonly code: DatabaseRecoveryErrorCode;
@@ -62,4 +63,21 @@ export function isDatabaseRecoveryError(
   error: unknown
 ): error is DatabaseRecoveryError {
   return error instanceof DatabaseRecoveryError;
+}
+
+export type LocalDataResetErrorCode =
+  | "DATABASE_RESET_FAILED"
+  | "SAFETY_BACKUPS_DELETE_FAILED"
+  | "SAFETY_BACKUP_KEY_DELETE_FAILED";
+
+export class LocalDataResetError extends Error {
+  readonly code: LocalDataResetErrorCode;
+
+  constructor(code: LocalDataResetErrorCode, message: string, cause: unknown) {
+    super(message);
+    this.name = "LocalDataResetError";
+    this.code = code;
+    this.cause = cause;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
 }

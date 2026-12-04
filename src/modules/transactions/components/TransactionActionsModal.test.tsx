@@ -4,7 +4,6 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { Platform } from "react-native";
 import * as sheets from "../../../shared/components/ModalSheet";
 import * as SQLite from "expo-sqlite";
 import {
@@ -104,35 +103,25 @@ describe("TransactionActionsModal", () => {
     });
   });
 
-  it("waits for the actions sheet to dismiss before opening the editor on iOS", async () => {
-    const os = jest.replaceProperty(Platform, "OS", "ios");
-    const sheet = jest.spyOn(sheets, "ModalSheet");
+  it("runs the edit action immediately without closing the actions sheet", async () => {
     const item = createItem();
     const onEdit = jest.fn();
     const onClose = jest.fn();
-    try {
-      await render(
-        <TransactionActionsModal
-          visible
-          item={item}
-          onClose={onClose}
-          onEdit={onEdit}
-          onPay={jest.fn()}
-          onRevert={jest.fn()}
-          onMutated={jest.fn()}
-        />
-      );
-      await fireEvent.press(screen.getByTestId("action-edit-button"));
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(onEdit).not.toHaveBeenCalled();
-      sheet.mock.lastCall?.[0].onDismiss?.();
-      sheet.mock.lastCall?.[0].onDismiss?.();
-      expect(onEdit).toHaveBeenCalledTimes(1);
-      expect(onEdit).toHaveBeenCalledWith(item);
-    } finally {
-      sheet.mockRestore();
-      os.restore();
-    }
+    await render(
+      <TransactionActionsModal
+        visible
+        item={item}
+        onClose={onClose}
+        onEdit={onEdit}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+    await fireEvent.press(screen.getByTestId("action-edit-button"));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith(item);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("renders empty when item is null", async () => {

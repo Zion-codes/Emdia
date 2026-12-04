@@ -1,29 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import {
-  AccessibilityInfo,
-  Animated,
-  BackHandler,
-  Platform,
-  Text,
-} from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Text } from "react-native";
 import { ModalSheet } from "./ModalSheet";
 
 describe("ModalSheet", () => {
-  const originalOs = Platform.OS;
-
-  afterEach(() => {
-    Object.defineProperty(Platform, "OS", {
-      configurable: true,
-      value: originalOs,
-    });
-  });
-
   it("renders title, content and handles close actions on Android", async () => {
-    Object.defineProperty(Platform, "OS", {
-      configurable: true,
-      value: "android",
-    });
-
     let backCallback:
       Parameters<typeof BackHandler.addEventListener>[1] | null = null;
     const addSpy = jest
@@ -70,12 +50,7 @@ describe("ModalSheet", () => {
     addSpy.mockRestore();
   });
 
-  it("renders without title on iOS and uses padding behavior", async () => {
-    Object.defineProperty(Platform, "OS", {
-      configurable: true,
-      value: "ios",
-    });
-
+  it("renders without title", async () => {
     const onClose = jest.fn();
     await render(
       <ModalSheet visible onClose={onClose}>
@@ -89,10 +64,6 @@ describe("ModalSheet", () => {
   });
 
   it("fires onDismiss after a committed close on Android", async () => {
-    Object.defineProperty(Platform, "OS", {
-      configurable: true,
-      value: "android",
-    });
     const onDismiss = jest.fn();
     const view = await render(
       <ModalSheet
@@ -114,47 +85,10 @@ describe("ModalSheet", () => {
         <Text>Conteúdo</Text>
       </ModalSheet>
     );
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it("uses the native iOS dismiss event without a duplicate fallback", async () => {
-    Object.defineProperty(Platform, "OS", {
-      configurable: true,
-      value: "ios",
-    });
-    const onDismiss = jest.fn();
-    const view = await render(
-      <ModalSheet
-        visible
-        onClose={jest.fn()}
-        onDismiss={onDismiss}
-        testID="dismiss-sheet"
-      >
-        <Text>Conteúdo</Text>
-      </ModalSheet>
-    );
-    const nativeDismiss = view.getByTestId("dismiss-sheet").props.onDismiss;
-
-    await view.rerender(
-      <ModalSheet
-        visible={false}
-        onClose={jest.fn()}
-        onDismiss={onDismiss}
-        testID="dismiss-sheet"
-      >
-        <Text>Conteúdo</Text>
-      </ModalSheet>
-    );
-    expect(onDismiss).not.toHaveBeenCalled();
-    nativeDismiss();
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it("forwards all close requests to requestClose when supplied", async () => {
-    Object.defineProperty(Platform, "OS", {
-      configurable: true,
-      value: "android",
-    });
     let backCallback:
       Parameters<typeof BackHandler.addEventListener>[1] | null = null;
     const addSpy = jest

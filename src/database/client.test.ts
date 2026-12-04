@@ -118,8 +118,7 @@ describe("database client", () => {
     expect(getRandomBytesSpy).toHaveBeenCalledWith(32);
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
       DB_KEY_STORAGE_KEY,
-      "ab".repeat(32),
-      { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
+      "ab".repeat(32)
     );
     expect(SQLite.openDatabaseAsync).toHaveBeenCalledTimes(1);
     expect(SQLite.openDatabaseAsync).toHaveBeenCalledWith(DATABASE_NAME);
@@ -2169,7 +2168,7 @@ describe("database client", () => {
     ).toEqual([DATABASE_NAME]);
   });
   it("quarantines unreadable encrypted database when key is missing (with or without migration marker) without deleting it and opens a clean DB without looping", async () => {
-    // Case 1: migration marker set (e.g. iCloud restore to new device) and key missing
+    // Case 1: migration marker set (e.g. restore to a new device) and key missing
     await storage.setStored(DB_ENCRYPTION_STATE_KEY, "done");
     seedDiskDatabase(DATABASE_NAME, "old-encrypted-db");
     seedDiskDatabase(`${DATABASE_NAME}-wal`, "old-encrypted-wal");
@@ -2279,9 +2278,9 @@ describe("database client", () => {
       .mockResolvedValueOnce(encryptedDb);
     jest
       .mocked(SecureStore.setItemAsync)
-      .mockRejectedValueOnce(new Error("keychain unavailable"));
+      .mockRejectedValueOnce(new Error("secure store unavailable"));
 
-    await expect(openDatabase()).rejects.toThrow("keychain unavailable");
+    await expect(openDatabase()).rejects.toThrow("secure store unavailable");
     expect(encryptedDb.closeAsync).toHaveBeenCalledTimes(1);
     expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
       "original-plaintext-2"

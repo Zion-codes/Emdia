@@ -25,13 +25,6 @@ const PLAINTEXT_BACKUP_PREFIX = `${DATABASE_NAME}.plain-bak-`;
 const PLAINTEXT_BACKUP_SUFFIX_REGEX = /^\d+(?:-wal|-shm|-journal)?$/;
 const UNREADABLE_DATABASE_ERROR_REGEX = /file is not a database|malformed/i;
 
-// O app opera 100% local e em primeiro plano (sem tarefas/serviços em background),
-// portanto a chave só precisa estar acessível com o aparelho desbloqueado e nunca
-// deve ser incluída em backups do iCloud ou transferências de aparelho.
-const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-};
-
 type AuxiliarySuffix = (typeof SQLITE_AUXILIARY_SUFFIXES)[number];
 
 interface DatabasePaths {
@@ -390,20 +383,14 @@ async function createFreshEncryptedDatabase(
   paths: DatabasePaths | null
 ): Promise<DatabaseHandle> {
   const newKey = generateHexKey();
-  await SecureStore.setItemAsync(
-    DB_KEY_STORAGE_KEY,
-    newKey,
-    SECURE_STORE_OPTIONS
-  );
+  await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, newKey);
   await setStored(DB_ENCRYPTION_STATE_KEY, "done");
   try {
     const db = await openEncryptedConnection(newKey);
     return { db, keyHex: newKey };
   } catch (error) {
     if (paths !== null && !new File(paths.dirUri, DATABASE_NAME).exists) {
-      await ignoreFailure(
-        SecureStore.deleteItemAsync(DB_KEY_STORAGE_KEY, SECURE_STORE_OPTIONS)
-      );
+      await ignoreFailure(SecureStore.deleteItemAsync(DB_KEY_STORAGE_KEY));
     }
     throw error;
   }
@@ -500,11 +487,7 @@ async function encryptPlaintextDatabase(
           "Falha na verificação de integridade do banco cifrado."
         );
       }
-      await SecureStore.setItemAsync(
-        DB_KEY_STORAGE_KEY,
-        newKey,
-        SECURE_STORE_OPTIONS
-      );
+      await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, newKey);
       await setStored(DB_ENCRYPTION_STATE_KEY, "done");
     } catch (swapError) {
       if (encryptedDb !== null) {
@@ -528,7 +511,7 @@ async function encryptPlaintextDatabase(
 }
 
 async function readSecureValue(key: string): Promise<string | null> {
-  return SecureStore.getItemAsync(key, SECURE_STORE_OPTIONS);
+  return SecureStore.getItemAsync(key);
 }
 
 async function hasPendingRecovery(): Promise<boolean> {
@@ -540,8 +523,8 @@ async function hasPendingRecovery(): Promise<boolean> {
 
 async function clearOrphanRecoveryMarkers(paths: DatabasePaths): Promise<void> {
   if (!(await hasPendingRecovery()) || hasRecoveryFiles(paths)) return;
-  await SecureStore.deleteItemAsync(DB_RECOVERY_PREPARE, SECURE_STORE_OPTIONS);
-  await SecureStore.deleteItemAsync(DB_RECOVERY_MARKER, SECURE_STORE_OPTIONS);
+  await SecureStore.deleteItemAsync(DB_RECOVERY_PREPARE);
+  await SecureStore.deleteItemAsync(DB_RECOVERY_MARKER);
 }
 
 function isAuxiliarySuffix(value: unknown): value is AuxiliarySuffix {
@@ -691,11 +674,7 @@ async function preserveRecoveryKey(
       "Já existe uma chave de recuperação diferente."
     );
   }
-  await SecureStore.setItemAsync(
-    previousKeyName,
-    storedKey,
-    SECURE_STORE_OPTIONS
-  );
+  await SecureStore.setItemAsync(previousKeyName, storedKey);
 }
 
 async function resumePreparation(
@@ -730,8 +709,7 @@ async function startPreparation(
   if (recorded) {
     await SecureStore.setItemAsync(
       DB_RECOVERY_PREPARE,
-      JSON.stringify(preparation),
-      SECURE_STORE_OPTIONS
+      JSON.stringify(preparation)
     );
   }
   return { preparation, recorded };
@@ -778,10 +756,7 @@ async function restoreBackup(
 ): Promise<void> {
   assertBackupAvailable(paths, backup);
   if (hasPreparation) {
-    await SecureStore.deleteItemAsync(
-      DB_RECOVERY_PREPARE,
-      SECURE_STORE_OPTIONS
-    );
+    await SecureStore.deleteItemAsync(DB_RECOVERY_PREPARE);
   }
   deleteDatabaseFiles(paths.dirUri, DATABASE_NAME);
   copyDatabaseFiles(paths.dirUri, backup, DATABASE_NAME, true);
@@ -789,7 +764,7 @@ async function restoreBackup(
 
 async function clearRecoveryMarker(recovered: DatabaseHandle): Promise<void> {
   try {
-    await SecureStore.deleteItemAsync(DB_RECOVERY_MARKER, SECURE_STORE_OPTIONS);
+    await SecureStore.deleteItemAsync(DB_RECOVERY_MARKER);
   } catch (error) {
     await ignoreFailure(recovered.db.closeAsync());
     throw error;
@@ -827,8 +802,7 @@ async function recoverMissingDatabase(
   archiveInterruptedFiles(paths, prepared.preparation);
   await SecureStore.setItemAsync(
     DB_RECOVERY_MARKER,
-    prepared.preparation.backup,
-    SECURE_STORE_OPTIONS
+    prepared.preparation.backup
   );
   return completeRecovery(
     paths,

@@ -171,13 +171,6 @@ jest.mock("expo-crypto", () => ({
 }));
 
 jest.mock("expo-secure-store", () => ({
-  AFTER_FIRST_UNLOCK: 0,
-  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
-  ALWAYS: 2,
-  WHEN_PASSCODE_SET_THIS_DEVICE_ONLY: 3,
-  ALWAYS_THIS_DEVICE_ONLY: 4,
-  WHEN_UNLOCKED: 5,
-  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
   getItemAsync: jest.fn(
     async (key: string) => mockSecureStore.get(key) ?? null
   ),

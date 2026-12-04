@@ -1,9 +1,4 @@
-import {
-  AccessibilityInfo,
-  AppState,
-  Platform,
-  type AppStateStatus,
-} from "react-native";
+import { AccessibilityInfo, AppState, type AppStateStatus } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -58,7 +53,6 @@ export function SnackbarProvider({
   const deadline = useRef(0);
   const remainingRef = useRef(LIFETIME_MS);
   const undoLock = useRef(false);
-  const announced = useRef<number | null>(null);
   const appState = useRef<AppStateStatus>(AppState.currentState);
   const insets = useSafeAreaInsets();
   const { isLocked, isObscured } = useAppLock();
@@ -191,18 +185,6 @@ export function SnackbarProvider({
       }
     };
   }, [activeId, dismiss, isLocked, isObscured, isScreenReaderEnabled, paused]);
-
-  useEffect(() => {
-    if (
-      !active ||
-      announced.current === active.id ||
-      Platform.OS === "web" ||
-      Platform.OS === "android"
-    )
-      return;
-    announced.current = active.id;
-    AccessibilityInfo.announceForAccessibility(active.message);
-  }, [active]);
 
   const value: SnackbarContextValue = { showSuccess, clear };
   return (

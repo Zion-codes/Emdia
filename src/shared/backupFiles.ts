@@ -2,7 +2,6 @@ import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import * as SQLite from "expo-sqlite";
-import { Platform } from "react-native";
 import {
   exportDatabaseBackup,
   getUtf8ByteLength,
@@ -181,8 +180,7 @@ export async function createSafetyBackupFile(
   now: Date = new Date()
 ): Promise<SafetyBackupFileResult> {
   const payload = await exportDatabaseBackup(db);
-  const safetyBaseDir = Platform.OS === "ios" ? Paths.cache : Paths.document;
-  const safetyDir = new Directory(safetyBaseDir, "safety-backups");
+  const safetyDir = new Directory(Paths.document, "safety-backups");
   if (!safetyDir.exists) {
     safetyDir.create({ intermediates: true, idempotent: true });
   }

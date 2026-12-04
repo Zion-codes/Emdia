@@ -5,18 +5,10 @@
     "scheme": "emdia",
     "version": "2.0.0",
     "orientation": "portrait",
-    "platforms": ["android", "ios"],
+    "platforms": ["android"],
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#05070D",
     "icon": "./assets/icon.png",
-    "ios": {
-      "bundleIdentifier": "app.zioncodes.emdia",
-      "buildNumber": "1",
-      "infoPlist": {
-        "NSFaceIDUsageDescription": "Permita o uso do Face ID para bloquear e desbloquear seus dados financeiros com segurança.",
-        "ITSAppUsesNonExemptEncryption": false
-      }
-    },
     "android": {
       "package": "app.zioncodes.emdia",
       "versionCode": 1,
@@ -62,13 +54,6 @@
                   }
                 ]
               }
-            ]
-          },
-          "ios": {
-            "fonts": [
-              "./node_modules/@expo-google-fonts/manrope/400Regular/Manrope_400Regular.ttf",
-              "./node_modules/@expo-google-fonts/manrope/600SemiBold/Manrope_600SemiBold.ttf",
-              "./node_modules/@expo-google-fonts/manrope/700Bold/Manrope_700Bold.ttf"
             ]
           }
         }

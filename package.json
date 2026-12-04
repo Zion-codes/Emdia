@@ -10,13 +10,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "jest --coverage",
-    "eas:build:dev": "npx eas-cli build --profile development --platform all",
-    "eas:build:preview": "npx eas-cli build --profile preview --platform all",
+    "eas:build:dev": "npx eas-cli build --profile development --platform android",
+    "eas:build:preview": "npx eas-cli build --profile preview --platform android",
     "eas:build:prod": "npm run eas:build:prod:android",
     "eas:build:prod:android": "npx eas-cli build --profile production --platform android",
-    "eas:build:prod:ios": "npx eas-cli build --profile production --platform ios",
-    "eas:submit:android": "npx eas-cli submit --profile production --platform android",
-    "eas:submit:ios": "npx eas-cli submit --profile production --platform ios"
+    "eas:submit:android": "npx eas-cli submit --profile production --platform android"
   },
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.3",

@@ -190,6 +190,11 @@ function TransactionFormContent({
   const [installmentsInput, setInstallmentsInput] = useState(
     editingItem ? String(editingItem.installmentsCount) : "1"
   );
+  // Contagem real de parcelas ativas: excluir parcelas abertas não atualiza o
+  // total gravado na compra, então ela é recarregada ao abrir a edição.
+  const [installmentsBaseline, setInstallmentsBaseline] = useState(
+    editingItem?.installmentsCount ?? 1
+  );
   const [amountMode, setAmountMode] = useState<AmountMode>("total");
   const [remainderDistribution, setRemainderDistribution] =
     useState<RemainderDistribution>("last");
@@ -257,7 +262,7 @@ function TransactionFormContent({
   const isPaidSingle =
     editingItem !== null &&
     !editingItem.recurrence &&
-    editingItem.installmentsCount === 1 &&
+    installmentsBaseline === 1 &&
     editingItem.status === "PAID";
   const isSplitEntry = editingItem !== null && editingItem.groupId !== null;
   const isProjectedEntry = editingItem?.isProjected === true;
@@ -435,6 +440,15 @@ function TransactionFormContent({
           setPaidInstallmentCount(summary.paidInstallments);
           setPartiallyPaidInstallmentCount(summary.partiallyPaidInstallments);
           if (transaction && !editingItem.recurrence) {
+            const activeCount = String(transaction.installmentsCount);
+            setInstallmentsBaseline(transaction.installmentsCount);
+            if (!touchedFields.current.has("installments")) {
+              setInstallmentsInput(activeCount);
+              setInitialSnapshot((current) => ({
+                ...current,
+                installmentsInput: activeCount,
+              }));
+            }
             const hydratedAmount = formatAmountInput(transaction.amount);
             if (!touchedFields.current.has("amount")) {
               setAmountInput(hydratedAmount);
@@ -631,8 +645,7 @@ function TransactionFormContent({
         const ownerChanged = ownerId !== editingItem.ownerId;
         const invoiceChanged = invoiceId !== editingItem.invoiceId;
         const notesChanged = normalizedNotes !== (editingItem.notes ?? null);
-        const nextRecurrence =
-          editingItem.installmentsCount > 1 ? false : recurrence;
+        const nextRecurrence = installmentsBaseline > 1 ? false : recurrence;
         const recurrenceChanged = nextRecurrence !== editingItem.recurrence;
         const scopedFieldChanged =
           nameChanged ||
@@ -640,8 +653,7 @@ function TransactionFormContent({
           ownerChanged ||
           amountChanged ||
           dateChanged;
-        const countChanged =
-          parsedInstallments !== editingItem.installmentsCount;
+        const countChanged = parsedInstallments !== installmentsBaseline;
         await updateTransaction(db, editingItem.transactionId, {
           name: nameChanged ? trimmedName : undefined,
           type: typeChanged ? type : undefined,
@@ -937,7 +949,9 @@ function TransactionFormContent({
                   style={styles.helperText}
                   testID="tx-form-min-installments"
                 >
-                  {`${paidInstallmentCount} parcela${paidInstallmentCount === 1 ? " já paga" : "s já pagas"}: mínimo ${paidInstallmentCount + 1}.`}
+                  {paidInstallmentCount >= installmentsBaseline
+                    ? `Todas as parcelas restantes já foram pagas: para alterar o valor, use no mínimo ${paidInstallmentCount + 1} parcelas.`
+                    : `${paidInstallmentCount} parcela${paidInstallmentCount === 1 ? " já paga" : "s já pagas"}: mínimo ${paidInstallmentCount + 1}.`}
                 </Text>
               ) : null}
               {isEditing && editingItem?.recurrence ? (

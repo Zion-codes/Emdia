@@ -107,4 +107,26 @@ describe("installment purchase details", () => {
     );
     expect(await getInstallmentPurchaseDetail(db, purchase.id)).toBeNull();
   });
+
+  it("usa a contagem de parcelas ativas depois de excluir as abertas (ZIO-74)", async () => {
+    const self = (await getSelfOwner(db))!;
+    const purchase = await createTransaction(db, {
+      name: "Geladeira",
+      type: "EXPENSE",
+      amount: 400,
+      ownerId: self.id,
+      installmentsCount: 4,
+      dueDate: "2026-12-01",
+    });
+    for (const installment of purchase.installments.slice(0, 2)) {
+      await settleInstallment(db, installment.id, { confirmed: true });
+    }
+    await deleteTransaction(db, purchase.id);
+
+    const detail = await getInstallmentPurchaseDetail(db, purchase.id);
+
+    expect(detail?.transaction.installmentsCount).toBe(2);
+    expect(detail?.settledCount).toBe(2);
+    expect(detail?.transaction.installments).toHaveLength(2);
+  });
 });

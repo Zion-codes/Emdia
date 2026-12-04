@@ -18,6 +18,7 @@ import {
   getSelfOwner,
 } from "./owners";
 import { getRecurringExpensesOverview } from "./recurringExpenses";
+import { undoDeletion, type UndoReceipt } from "./undo";
 import { getMonthlySummary, listSummaryMonths } from "./summary";
 import {
   type AmountMode,
@@ -25,6 +26,7 @@ import {
   createTransaction,
   deleteTransaction,
   deleteTransactionGroup,
+  deleteTransactionWithUndo,
   findDuplicateTransactions,
   getTransactionDeletionSummary,
   getTransactionById,
@@ -2429,6 +2431,242 @@ describe("transactions repository", () => {
       });
       expect(afterTurnOffRecurrence.recurrence).toBe(false);
       expect(afterTurnOffRecurrence.templateAmount).toBeNull();
+    });
+  });
+
+  describe("installments_count após excluir parcelas abertas (ZIO-74)", () => {
+    const storedCount = async (id: string): Promise<number> =>
+      (await db.getFirstAsync<{ installments_count: number }>(
+        "SELECT installments_count FROM transactions WHERE id = ?",
+        id
+      ))!.installments_count;
+
+    /** Compra de 4 parcelas com as 2 primeiras pagas e as abertas excluídas. */
+    const createPartiallyDeletedPurchase = async (): Promise<{
+      id: string;
+      paidIds: string[];
+      receipt: UndoReceipt;
+    }> => {
+      const owner = (await getSelfOwner(db))!;
+      const purchase = await createTransaction(db, {
+        name: "Geladeira",
+        type: "EXPENSE",
+        amount: 400,
+        dueDate: "2026-01-10",
+        ownerId: owner.id,
+        installmentsCount: 4,
+      });
+      const paid = purchase.installments.slice(0, 2);
+      for (const installment of paid) {
+        await settleInstallment(db, installment.id, { confirmed: true });
+      }
+      const receipt = await deleteTransactionWithUndo(db, purchase.id);
+      return { id: purchase.id, paidIds: paid.map((item) => item.id), receipt };
+    };
+
+    const activeInstallments = async (
+      id: string
+    ): Promise<{ id: string; number: number; status: string }[]> =>
+      db.getAllAsync<{ id: string; number: number; status: string }>(
+        "SELECT id, number, status FROM installments WHERE transaction_id = ? AND deleted_at IS NULL ORDER BY number",
+        id
+      );
+
+    it("expõe a contagem real de parcelas ativas sem reescrever o valor gravado", async () => {
+      const { id } = await createPartiallyDeletedPurchase();
+
+      expect(await storedCount(id)).toBe(4);
+      const loaded = await getTransactionById(db, id);
+      expect(loaded?.installmentsCount).toBe(2);
+      expect(loaded?.installments).toHaveLength(2);
+    });
+
+    it("expõe a contagem real também no grupo de uma divisão", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const friend = await createOwner(db, { name: "Carla" });
+      const split = await createSplitTransaction(db, {
+        name: "Rateio parcelado",
+        type: "EXPENSE",
+        totalAmount: 400,
+        dueDate: "2026-01-10",
+        parts: [
+          { ownerId: owner.id, amount: 200, installmentsCount: 2 },
+          { ownerId: friend.id, amount: 200, installmentsCount: 2 },
+        ],
+      });
+      await settleInstallment(db, split[0].installments[0].id, {
+        confirmed: true,
+      });
+      await deleteTransaction(db, split[0].id);
+
+      const group = await getTransactionGroup(db, split[0].groupId!);
+      const mine = group.find((item) => item.id === split[0].id)!;
+      const other = group.find((item) => item.id === split[1].id)!;
+      expect(mine.installmentsCount).toBe(1);
+      expect(other.installmentsCount).toBe(2);
+      expect(await storedCount(split[0].id)).toBe(2);
+    });
+
+    it("salvar a edição de data não recria as parcelas excluídas", async () => {
+      const { id, paidIds } = await createPartiallyDeletedPurchase();
+
+      const edited = await updateTransaction(db, id, {
+        dueDate: "2026-03-20",
+        installmentsCount: 2,
+      });
+
+      expect(edited.installmentsCount).toBe(2);
+      expect(edited.installments.map((item) => item.id)).toEqual(paidIds);
+      expect(await activeInstallments(id)).toHaveLength(2);
+      expect(await storedCount(id)).toBe(2);
+    });
+
+    it("salvar a edição sem informar parcelas mantém só as ativas e acerta a contagem", async () => {
+      const { id } = await createPartiallyDeletedPurchase();
+
+      const edited = await updateTransaction(db, id, {
+        name: "Geladeira nova",
+      });
+
+      expect(edited.name).toBe("Geladeira nova");
+      expect(edited.installmentsCount).toBe(2);
+      expect(await activeInstallments(id)).toHaveLength(2);
+      expect(await storedCount(id)).toBe(2);
+    });
+
+    it("exige aumentar as parcelas para alterar o valor e só então cria as abertas", async () => {
+      const { id } = await createPartiallyDeletedPurchase();
+
+      await expect(
+        updateTransaction(db, id, { amount: 500, installmentsCount: 2 })
+      ).rejects.toThrow("O número de parcelas precisa ser maior que 2");
+      expect(await activeInstallments(id)).toHaveLength(2);
+
+      const expanded = await updateTransaction(db, id, {
+        amount: 500,
+        installmentsCount: 3,
+      });
+      expect(expanded.installmentsCount).toBe(3);
+      expect(expanded.installments).toHaveLength(3);
+      expect(expanded.installments[2].amount).toBe(300);
+    });
+
+    it("desfazer a exclusão restaura as parcelas e a contagem original", async () => {
+      const { id, receipt } = await createPartiallyDeletedPurchase();
+      expect((await getTransactionById(db, id))?.installmentsCount).toBe(2);
+
+      await undoDeletion(db, receipt);
+
+      const restored = await getTransactionById(db, id);
+      expect(restored?.installmentsCount).toBe(4);
+      expect(restored?.installments).toHaveLength(4);
+      expect(await storedCount(id)).toBe(4);
+    });
+
+    it("trata como parcela única paga quando só resta uma parcela paga", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const purchase = await createTransaction(db, {
+        name: "Duas vezes",
+        type: "EXPENSE",
+        amount: 100,
+        dueDate: "2026-01-10",
+        ownerId: owner.id,
+        installmentsCount: 2,
+      });
+      await settleInstallment(db, purchase.installments[0].id, {
+        confirmed: true,
+      });
+      await deleteTransaction(db, purchase.id);
+
+      expect(
+        (await getTransactionById(db, purchase.id))?.installmentsCount
+      ).toBe(1);
+      await expect(
+        updateTransaction(db, purchase.id, { dueDate: "2026-02-10" })
+      ).rejects.toThrow("Estorne o pagamento para alterar valor ou data.");
+    });
+
+    it("permite salvar sem mudar parcelas em uma divisão cujas parcelas abertas foram excluídas", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const friend = await createOwner(db, { name: "Davi" });
+      const split = await createSplitTransaction(db, {
+        name: "Rateio",
+        type: "EXPENSE",
+        totalAmount: 400,
+        dueDate: "2026-01-10",
+        parts: [
+          { ownerId: owner.id, amount: 200, installmentsCount: 2 },
+          { ownerId: friend.id, amount: 200, installmentsCount: 2 },
+        ],
+      });
+      await settleInstallment(db, split[0].installments[0].id, {
+        confirmed: true,
+      });
+      await deleteTransaction(db, split[0].id);
+
+      const edited = await updateTransaction(db, split[0].id, {
+        notes: "Observação",
+        installmentsCount: 1,
+      });
+
+      expect(edited.installmentsCount).toBe(1);
+      expect(edited.installments).toHaveLength(1);
+    });
+
+    it("mantém compra totalmente aberta e totalmente paga como antes", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const open = await createTransaction(db, {
+        name: "Aberta",
+        type: "EXPENSE",
+        amount: 90,
+        dueDate: "2026-01-10",
+        ownerId: owner.id,
+        installmentsCount: 3,
+      });
+      const paid = await createTransaction(db, {
+        name: "Quitada",
+        type: "EXPENSE",
+        amount: 60,
+        dueDate: "2026-01-11",
+        ownerId: owner.id,
+        installmentsCount: 2,
+      });
+      for (const installment of paid.installments) {
+        await settleInstallment(db, installment.id, { confirmed: true });
+      }
+
+      expect((await getTransactionById(db, open.id))?.installmentsCount).toBe(
+        3
+      );
+      expect((await getTransactionById(db, paid.id))?.installmentsCount).toBe(
+        2
+      );
+      const grown = await updateTransaction(db, open.id, {
+        installmentsCount: 4,
+      });
+      expect(grown.installments).toHaveLength(4);
+      expect(await storedCount(open.id)).toBe(4);
+    });
+
+    it("usa a contagem gravada quando não há parcelas ativas", async () => {
+      const owner = (await getSelfOwner(db))!;
+      const purchase = await createTransaction(db, {
+        name: "Sem parcelas ativas",
+        type: "EXPENSE",
+        amount: 50,
+        dueDate: "2026-01-10",
+        ownerId: owner.id,
+        installmentsCount: 2,
+      });
+      await db.runAsync(
+        "UPDATE installments SET deleted_at = ? WHERE transaction_id = ?",
+        nowIsoUtc(),
+        purchase.id
+      );
+
+      expect(
+        (await getTransactionById(db, purchase.id))?.installmentsCount
+      ).toBe(2);
     });
   });
 });

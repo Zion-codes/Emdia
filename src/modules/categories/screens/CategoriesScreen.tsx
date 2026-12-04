@@ -93,7 +93,7 @@ export function CategoriesScreen({
         } else {
           await removeCategoryBudget(db, action.category.id, action.month);
         }
-      } else await deleteCategory(db, action.category.id);
+      } else await deleteCategory(db, action.category.id, { month });
     },
     onSuccess: async () => {
       await invalidateFinance(client);
@@ -264,10 +264,24 @@ export function CategoriesScreen({
           }
         >
           {dialog.kind === "delete" ? (
-            <Text style={styles.body}>
-              Excluir a categoria {dialog.category.name}? Os lançamentos
-              vinculados ficarão sem categoria.
-            </Text>
+            <>
+              <Text style={styles.body}>
+                Excluir a categoria {dialog.category.name}? Ela deixa de ser
+                oferecida para novos lançamentos.
+              </Text>
+              <Text style={styles.body}>
+                {dialog.category.transactionsCount === 0
+                  ? "Nenhum lançamento usa esta categoria."
+                  : dialog.category.transactionsCount === 1
+                    ? "1 lançamento mantém a categoria no histórico."
+                    : `${dialog.category.transactionsCount} lançamentos mantêm a categoria no histórico.`}
+              </Text>
+              {dialog.category.budget !== null && (
+                <Text style={styles.body}>
+                  {`O orçamento deixa de valer a partir de ${formatMonthYear(today)}; os meses anteriores continuam nos relatórios.`}
+                </Text>
+              )}
+            </>
           ) : dialog.kind === "remove-budget" ? (
             <Text style={styles.body}>
               Remover o orçamento de {dialog.category.name} a partir de{" "}

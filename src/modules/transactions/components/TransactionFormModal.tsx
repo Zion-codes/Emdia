@@ -1277,6 +1277,12 @@ function TransactionFormContent({
               testID="tx-form-category"
               value={categoryId ?? ""}
               options={[{ id: "", name: "Sem categoria" }, ...categories]}
+              fallbackLabel={
+                editingItem?.categoryName &&
+                categoryId === editingItem.categoryId
+                  ? `${editingItem.categoryName} (excluída)`
+                  : undefined
+              }
               onChange={(id) => setCategoryId(id || null)}
             />
             <View style={styles.fieldGroup}>

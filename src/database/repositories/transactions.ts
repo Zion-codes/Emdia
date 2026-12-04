@@ -494,7 +494,8 @@ async function assertForeignKeysExist(
   txn: SQLite.SQLiteDatabase,
   ownerId: string,
   categoryId: string | null,
-  invoiceId: string | null
+  invoiceId: string | null,
+  keptCategoryIds: ReadonlyArray<string | null> = []
 ): Promise<void> {
   const owner = await txn.getFirstAsync<{ id: string }>(
     `SELECT id FROM owners WHERE id = ? AND deleted_at IS NULL`,
@@ -504,7 +505,9 @@ async function assertForeignKeysExist(
     throw new DatabaseError("NOT_FOUND", "Responsável não encontrado.");
   }
 
-  if (categoryId !== null) {
+  // Categoria excluída segue válida para quem já a tinha (histórico); só
+  // vínculos novos exigem categoria ativa.
+  if (categoryId !== null && !keptCategoryIds.includes(categoryId)) {
     const category = await txn.getFirstAsync<{ id: string }>(
       `SELECT id FROM categories WHERE id = ? AND deleted_at IS NULL`,
       categoryId
@@ -1521,7 +1524,8 @@ export async function updateTransaction(
       txn,
       nextOwnerId,
       nextCategoryId,
-      nextInvoiceId
+      nextInvoiceId,
+      [existing.category_id, currentEffectiveCategoryId]
     );
 
     const timestamp = nowIsoUtc();
@@ -2159,7 +2163,7 @@ export async function listTransactions(
      FROM installments i
      INNER JOIN transactions t ON t.id = i.transaction_id
      INNER JOIN owners o ON o.id = (${EFFECTIVE_SQL.ownerId})
-     LEFT JOIN categories c ON c.id = (${EFFECTIVE_SQL.categoryId}) AND c.deleted_at IS NULL
+     LEFT JOIN categories c ON c.id = (${EFFECTIVE_SQL.categoryId})
      LEFT JOIN invoices inv ON inv.id = t.invoice_id AND inv.deleted_at IS NULL
      WHERE ${whereClauses.join(" AND ")}
      ORDER BY ${orderBySql}`,
@@ -2233,7 +2237,7 @@ export async function listTransactions(
          COALESCE(t.template_amount, t.amount) AS template_amount
        FROM transactions t
        INNER JOIN owners o ON o.id = t.owner_id
-       LEFT JOIN categories c ON c.id = t.category_id AND c.deleted_at IS NULL
+       LEFT JOIN categories c ON c.id = t.category_id
        LEFT JOIN invoices inv ON inv.id = t.invoice_id AND inv.deleted_at IS NULL
        WHERE t.recurrence = 1
          AND t.active = 1

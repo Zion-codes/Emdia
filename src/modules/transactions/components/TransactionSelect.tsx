@@ -25,6 +25,7 @@ export function TransactionSelect({
   testID,
   ref,
   errorMessage,
+  fallbackLabel,
 }: {
   label: string;
   options: Option[];
@@ -33,13 +34,17 @@ export function TransactionSelect({
   testID: string;
   ref?: Ref<ElementRef<typeof TouchableOpacity>>;
   errorMessage?: string;
+  /** Rótulo do valor atual quando ele não está mais entre as opções. */
+  fallbackLabel?: string;
 }): JSX.Element {
   const styles = useThemedStyles(themedStyles);
   const colors = useColors();
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState("");
   const selected =
-    options.find((option) => option.id === value)?.name ?? "Escolher";
+    options.find((option) => option.id === value)?.name ??
+    fallbackLabel ??
+    "Escolher";
   const matches = options.filter((option) =>
     option.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   );

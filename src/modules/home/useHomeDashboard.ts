@@ -7,6 +7,7 @@ import {
   getMonthlySummaryWithTransactions,
   getSelfOwner,
   listCategories,
+  listCategoryColors,
   listOwners,
   listSummaryMonths,
 } from "../../database";
@@ -32,21 +33,26 @@ export async function loadHomeDashboard(
   // Sem filtro (ou com responsável removido) a Início soma todos, como as faturas.
   const selected = owners.find((item) => item.id === ownerFilter);
   const ownerId = selected?.id;
-  const [{ summary, transactions }, categories, monthRows, firstUse] =
-    await Promise.all([
-      getMonthlySummaryWithTransactions(db, {
-        month,
-        ownerId,
-        categoryId: categoryId ?? undefined,
-        referenceDate,
-      }),
-      listCategories(db),
-      listSummaryMonths(db, ownerId),
-      getFirstUseProgress(db),
-    ]);
-  const colors = new Map(
-    categories.map((category) => [category.id, category.color])
-  );
+  const [
+    { summary, transactions },
+    categories,
+    categoryColors,
+    monthRows,
+    firstUse,
+  ] = await Promise.all([
+    getMonthlySummaryWithTransactions(db, {
+      month,
+      ownerId,
+      categoryId: categoryId ?? undefined,
+      referenceDate,
+    }),
+    listCategories(db),
+    listCategoryColors(db),
+    listSummaryMonths(db, ownerId),
+    getFirstUseProgress(db),
+  ]);
+  // Cores incluem categorias excluídas: o histórico mantém a cor do período.
+  const colors = categoryColors;
   const amounts = new Map<
     string,
     { id: string; name: string; color: string; cents: number }

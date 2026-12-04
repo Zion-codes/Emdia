@@ -138,6 +138,10 @@ describe("App", () => {
 
       await fireEvent.press(screen.getByTestId("tab-responsibles"));
       expect(await screen.findByText("Novo responsável")).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId("tab-settings"));
+      expect(await screen.findByTestId("settings-screen")).toBeTruthy();
+      expect(screen.queryByTestId("desktop-actions")).toBeNull();
     } finally {
       backSpy.mockRestore();
       spy.mockRestore();
@@ -295,6 +299,16 @@ describe("App", () => {
         expect(
           screen.queryByRole("button", { name: "Novo lançamento" })
         ).toBeNull();
+
+        // Settings has no contextual create action, so the desktop action remains available.
+        await fireEvent.press(screen.getByTestId("tab-settings"));
+        expect(await screen.findByTestId("settings-screen")).toBeTruthy();
+        expectActiveTab("Configurações");
+        expect(
+          within(screen.getByTestId("desktop-actions")).getByRole("button", {
+            name: "Novo lançamento",
+          })
+        ).toBeTruthy();
 
         // Back to Home and open create modal directly from desktop button
         await fireEvent.press(screen.getByTestId("tab-home"));

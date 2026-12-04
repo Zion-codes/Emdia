@@ -43,7 +43,7 @@ it("opens an installment purchase from Transactions and navigates between its sh
     await fireEvent.press(
       await screen.findByRole("button", { name: "Voltar" })
     );
-    await screen.findByText("Beatriz");
+    await screen.findByText("Despesa · Você");
     await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
     expect(
       await screen.findByTestId("transactions-screen", {}, { timeout: 5000 })

@@ -182,11 +182,13 @@ export default function MainTabs({
         component={ResponsiblesScreen}
         options={{ title: "Responsáveis" }}
       />
-      <Tab.Screen
-        name="Settings"
-        component={SettingsScreen}
-        options={{ title: "Configurações" }}
-      />
+      <Tab.Screen name="Settings" options={{ title: "Configurações" }}>
+        {({ navigation }) => (
+          <SettingsScreen
+            desktopAction={wide ? renderDesktopAction(navigation) : undefined}
+          />
+        )}
+      </Tab.Screen>
     </Tab.Navigator>
   );
 }

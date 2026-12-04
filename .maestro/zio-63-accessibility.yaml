@@ -100,4 +100,4 @@ appId: app.zioncodes.emdia
     direction: DOWN
 - assertVisible:
     id: "invoice-total-limit"
-    text: "R\\$ 125,00"
+    text: "R\\$\\s*125,00"

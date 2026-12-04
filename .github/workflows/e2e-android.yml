@@ -1,6 +1,8 @@
 name: E2E Android
 
 on:
+  push:
+    branches: [zefernandodev/zio-57-navegacao-duplicado-e-menu-misturando]
   pull_request:
     branches: [main]
   workflow_dispatch:

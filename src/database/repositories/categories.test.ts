@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import { DatabaseError } from "../errors";
 import {
+  type Category,
   createCategory,
   deleteCategory,
   getCategoryBudgetForMonth,
@@ -14,12 +15,13 @@ import {
   updateCategory,
 } from "./categories";
 import { createInvoice, getInvoiceMonthSummary } from "./invoices";
-import { createOwner, getOwnerStatement, getSelfOwner } from "./owners";
+import { createOwner, getOwnerStatement, type Owner } from "./owners";
 import { getMonthlySummary } from "./summary";
 import {
   createTransaction,
   getTransactionById,
   listTransactions,
+  type TransactionWithInstallments,
   updateTransaction,
 } from "./transactions";
 
@@ -133,7 +135,12 @@ describe("categories repository", () => {
       jest.setSystemTime(NOW);
     });
 
-    async function seedHistory() {
+    async function seedHistory(): Promise<{
+      owner: Owner;
+      category: Category;
+      past: TransactionWithInstallments;
+      future: TransactionWithInstallments;
+    }> {
       const owner = await createOwner(db, { name: "Bia" });
       const category = await createCategory(db, {
         name: "Educação",
@@ -141,7 +148,10 @@ describe("categories repository", () => {
         budget: 400,
         month: "2026-08",
       });
-      const create = (name: string, dueDate: string) =>
+      const create = (
+        name: string,
+        dueDate: string
+      ): Promise<TransactionWithInstallments> =>
         createTransaction(db, {
           name,
           type: "EXPENSE",

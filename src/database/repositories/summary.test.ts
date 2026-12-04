@@ -437,7 +437,8 @@ describe("summary repository", () => {
       budget: 300,
       month: "2026-01",
     });
-    await deleteCategory(db, catDeleted.id);
+    // Excluída em abril: o orçamento vale só até março, sem aparecer em abril.
+    await deleteCategory(db, catDeleted.id, { month: "2026-04" });
     await setCategoryBudget(db, catAlpha.id, "2026-05", 999);
 
     await createTransaction(db, {

@@ -495,7 +495,7 @@ async function assertForeignKeysExist(
   ownerId: string,
   categoryId: string | null,
   invoiceId: string | null,
-  keptCategoryIds: ReadonlyArray<string | null> = []
+  keptCategoryIds: readonly (string | null)[] = []
 ): Promise<void> {
   const owner = await txn.getFirstAsync<{ id: string }>(
     `SELECT id FROM owners WHERE id = ? AND deleted_at IS NULL`,

@@ -1,6 +1,7 @@
 import { createTestDatabase } from "../../../tests/helpers/inMemorySqlite";
 import {
   createCategory,
+  deleteCategory,
   createInvoice,
   getInvoiceMonthSummary,
   createOwner,
@@ -213,6 +214,40 @@ it("uses injected referenceDate for current month, keeps charts/budgets/bills mo
     expect(may.summary.previousMonthsOverdueCount).toBe(0);
     expect(may.summary.previousMonthsOverdueAmount).toBe(0);
     expect(may.firstUse.hasTransaction).toBe(true);
+  } finally {
+    await db.closeAsync();
+  }
+});
+
+it("keeps the name and color of a deleted category in the month history", async () => {
+  const db = await createTestDatabase();
+  try {
+    const owner = (await getSelfOwner(db))!;
+    const food = await createCategory(db, {
+      name: "Mercado",
+      color: "#227755",
+    });
+    await createTransaction(db, {
+      name: "Feira",
+      type: "EXPENSE",
+      amount: 40,
+      dueDate: "2026-10-10",
+      ownerId: owner.id,
+      categoryId: food.id,
+    });
+    await deleteCategory(db, food.id, { month: "2026-11" });
+
+    const history = await loadHomeDashboard(db, "2026-10", null, owner.id);
+
+    expect(history.expenses).toEqual([
+      {
+        id: food.id,
+        name: "Mercado",
+        color: "#227755",
+        amount: 40,
+      },
+    ]);
+    expect(history.categories).toEqual([]);
   } finally {
     await db.closeAsync();
   }

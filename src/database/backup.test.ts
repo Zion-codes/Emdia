@@ -162,9 +162,10 @@ describe("database backup", () => {
 
     const restoreSpy = jest.spyOn(db, "withExclusiveTransactionAsync");
     for (const count of [361, 0, -1, 1.5, null, "2"]) {
-      expect(() => parseAndValidateBackup(withCount(count))).toThrow(
-        /transactions\[0\]\.installments_count/
-      );
+      await expect(async () => {
+        const payload = parseAndValidateBackup(withCount(count));
+        await restoreDatabaseBackup(db, payload);
+      }).rejects.toThrow(/transactions\[0\]\.installments_count/);
     }
     expect(restoreSpy).not.toHaveBeenCalled();
     expect((await exportDatabaseBackup(db)).data).toEqual(original.data);

@@ -1,6 +1,8 @@
 name: E2E Android
 
 on:
+  push:
+    branches: [zefernandodev/zio-65-centralizar-query-keys-e-invalidacao-do]
   pull_request:
     branches: [main]
   workflow_dispatch:

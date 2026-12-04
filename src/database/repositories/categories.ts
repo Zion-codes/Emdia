@@ -12,6 +12,7 @@ export interface Category {
   icon: string | null;
   budget: number | null;
   transactionsCount: number;
+  budgetsEndingCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -52,6 +53,7 @@ interface CategoryRow {
   icon: string | null;
   budget_cents: number | null;
   transactions_count: number;
+  future_budgets_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -78,6 +80,7 @@ function mapCategoryRow(row: CategoryRow): Category {
     icon: row.icon,
     budget,
     transactionsCount: row.transactions_count,
+    budgetsEndingCount: row.future_budgets_count + Number(budget !== null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -93,6 +96,36 @@ function mapCategoryBudgetRow(row: CategoryBudgetRow): CategoryBudget {
     updatedAt: row.updated_at,
   };
 }
+
+/**
+ * Lançamentos que apontam para a categoria, direto ou por ocorrência com
+ * categoria própria. Mantidos mesmo depois da exclusão (histórico).
+ */
+const CATEGORY_TRANSACTIONS_COUNT_SQL = `(
+         SELECT COUNT(*)
+         FROM (
+           SELECT t.id
+           FROM transactions t
+           WHERE t.category_id = c.id AND t.deleted_at IS NULL
+           UNION
+           SELECT t.id
+           FROM installments i
+           INNER JOIN transactions t ON t.id = i.transaction_id
+           WHERE i.override_category_id = c.id
+             AND i.override_category_set = 1
+             AND i.deleted_at IS NULL
+             AND t.deleted_at IS NULL
+         )
+       )`;
+
+const FUTURE_BUDGETS_COUNT_SQL = `(
+         SELECT COUNT(*)
+         FROM category_budgets cb
+         WHERE cb.category_id = c.id
+           AND cb.month > ?
+           AND cb.amount > 0
+           AND cb.deleted_at IS NULL
+       )`;
 
 function resolveTargetMonth(options?: CategoryQueryOptions): string {
   if (options?.month !== undefined) {
@@ -159,11 +192,8 @@ export async function listCategories(
        c.icon,
        c.created_at,
        c.updated_at,
-       (
-         SELECT COUNT(*)
-         FROM transactions t
-         WHERE t.category_id = c.id AND t.deleted_at IS NULL
-       ) AS transactions_count,
+       ${CATEGORY_TRANSACTIONS_COUNT_SQL} AS transactions_count,
+       ${FUTURE_BUDGETS_COUNT_SQL} AS future_budgets_count,
        (
          SELECT cb.amount
          FROM category_budgets cb
@@ -176,6 +206,7 @@ export async function listCategories(
      FROM categories c
      WHERE c.deleted_at IS NULL
      ORDER BY c.name COLLATE NOCASE ASC`,
+    month,
     month
   );
 
@@ -196,11 +227,8 @@ export async function getCategoryById(
        c.icon,
        c.created_at,
        c.updated_at,
-       (
-         SELECT COUNT(*)
-         FROM transactions t
-         WHERE t.category_id = c.id AND t.deleted_at IS NULL
-       ) AS transactions_count,
+       ${CATEGORY_TRANSACTIONS_COUNT_SQL} AS transactions_count,
+       ${FUTURE_BUDGETS_COUNT_SQL} AS future_budgets_count,
        (
          SELECT cb.amount
          FROM category_budgets cb
@@ -212,6 +240,7 @@ export async function getCategoryById(
        ) AS budget_cents
      FROM categories c
      WHERE c.id = ? AND c.deleted_at IS NULL`,
+    month,
     month,
     id
   );
@@ -269,6 +298,7 @@ export async function createCategory(
     budget:
       budgetCents !== null && budgetCents > 0 ? fromCents(budgetCents) : null,
     transactionsCount: 0,
+    budgetsEndingCount: Number(budgetCents !== null && budgetCents > 0),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -320,38 +350,34 @@ export async function updateCategory(
   return updated;
 }
 
+/** Cores de todas as categorias, inclusive excluídas, para o histórico. */
+export async function listCategoryColors(
+  db: SQLite.SQLiteDatabase
+): Promise<Map<string, string | null>> {
+  const rows = await db.getAllAsync<{ id: string; color: string | null }>(
+    `SELECT id, color FROM categories`
+  );
+
+  return new Map(rows.map((row) => [row.id, row.color]));
+}
+
+/**
+ * Exclusão lógica: a categoria sai das listas de escolha, dos novos
+ * lançamentos e dos orçamentos do mês atual em diante. O vínculo dos
+ * lançamentos e os orçamentos dos meses anteriores continuam intactos,
+ * para o histórico seguir resolvendo nome, cor e ícone.
+ */
 export async function deleteCategory(
   db: SQLite.SQLiteDatabase,
-  id: string
+  id: string,
+  options?: CategoryQueryOptions
 ): Promise<void> {
+  const month = resolveTargetMonth(options);
   await db.withExclusiveTransactionAsync(async (txn) => {
     await assertCategoryExists(txn, id);
     const timestamp = nowIsoUtc();
 
-    await txn.runAsync(
-      `UPDATE transactions
-       SET category_id = NULL, updated_at = ?
-       WHERE category_id = ? AND deleted_at IS NULL`,
-      timestamp,
-      id
-    );
-
-    await txn.runAsync(
-      `UPDATE installments
-       SET override_category_id = NULL, updated_at = ?
-       WHERE override_category_id = ? AND deleted_at IS NULL`,
-      timestamp,
-      id
-    );
-
-    await txn.runAsync(
-      `UPDATE category_budgets
-       SET deleted_at = ?, updated_at = ?
-       WHERE category_id = ? AND deleted_at IS NULL`,
-      timestamp,
-      timestamp,
-      id
-    );
+    await removeCategoryBudgetInTxn(txn, id, month, timestamp);
 
     await txn.runAsync(
       `UPDATE categories

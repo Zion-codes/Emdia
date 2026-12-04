@@ -557,7 +557,7 @@ export async function getInvoiceMonthSummary(
      FROM installments i
      INNER JOIN transactions t ON t.id = i.transaction_id
      INNER JOIN owners o ON o.id = (${effective.ownerId})
-     LEFT JOIN categories c ON c.id = (${effective.categoryId}) AND c.deleted_at IS NULL
+     LEFT JOIN categories c ON c.id = (${effective.categoryId})
      WHERE t.invoice_id = ?
        AND t.type = 'EXPENSE'
        AND t.deleted_at IS NULL

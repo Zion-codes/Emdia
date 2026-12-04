@@ -15,6 +15,11 @@ import {
 } from "../../../database/repositories/categories";
 import * as categories from "../../../database/repositories/categories";
 import { DatabaseError } from "../../../database/errors";
+import { createOwner } from "../../../database/repositories/owners";
+import {
+  createTransaction,
+  listTransactions,
+} from "../../../database/repositories/transactions";
 import { formatMonthYear, toMonthKey } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
 import { CategoriesScreen } from "./CategoriesScreen";
@@ -366,6 +371,83 @@ it("confirms budget removal from the explicit button, invalidates queries, and p
     ).toBeNull();
   } finally {
     jest.restoreAllMocks();
+    await db.closeAsync();
+  }
+});
+
+it("tells how many transactions keep the category and what happens to the budget before deleting", async () => {
+  jest.setSystemTime(new Date(2026, 10, 15, 12));
+  const db = await createTestDatabase();
+  try {
+    jest.mocked(useDatabase).mockReturnValue(db);
+    const owner = await createOwner(db, { name: "Bia" });
+    const many = await categories.createCategory(db, {
+      name: "Mercado",
+      budget: 400,
+      month: "2026-10",
+    });
+    await categories.setCategoryBudget(db, many.id, "2026-12", 500);
+    const one = await categories.createCategory(db, {
+      name: "Lazer",
+      budget: 200,
+      month: "2027-01",
+    });
+    await categories.createCategory(db, { name: "Viagem" });
+    const add = (name: string, categoryId: string, dueDate: string) =>
+      createTransaction(db, {
+        name,
+        type: "EXPENSE",
+        amount: 10,
+        ownerId: owner.id,
+        categoryId,
+        dueDate,
+      });
+    await add("Feira", many.id, "2026-09-10");
+    await add("Compras", many.id, "2026-11-10");
+    await add("Cinema", one.id, "2026-10-10");
+
+    await openScreen();
+
+    await press("Excluir Mercado");
+    expect(
+      screen.getByText(/Ela deixa de ser oferecida para novos lançamentos\./)
+    ).toBeTruthy();
+    expect(
+      screen.getByText("2 lançamentos mantêm a categoria no histórico.")
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "2 orçamentos serão encerrados a partir de novembro de 2026. Os meses anteriores continuam nos relatórios."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/ficarão sem categoria/)).toBeNull();
+    await press("Cancelar");
+
+    await press("Excluir Lazer");
+    expect(
+      screen.getByText("1 lançamento mantém a categoria no histórico.")
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "1 orçamento será encerrado a partir de novembro de 2026. Os meses anteriores continuam nos relatórios."
+      )
+    ).toBeTruthy();
+    await press("Cancelar");
+
+    await press("Excluir Viagem");
+    expect(
+      screen.getByText("Nenhum lançamento usa esta categoria.")
+    ).toBeTruthy();
+    expect(screen.getByText("Nenhum orçamento será encerrado.")).toBeTruthy();
+    await press("Confirmar exclusão");
+    await waitFor(() => expect(screen.queryByText("Viagem")).toBeNull());
+
+    await press("Excluir Mercado");
+    await press("Confirmar exclusão");
+    await waitFor(() => expect(screen.queryByText("Mercado")).toBeNull());
+    const [feira] = await listTransactions(db, { month: "2026-09" });
+    expect(feira).toMatchObject({ categoryName: "Mercado" });
+  } finally {
     await db.closeAsync();
   }
 });

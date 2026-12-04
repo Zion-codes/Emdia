@@ -477,7 +477,7 @@ export async function getOwnerStatement(
        inv.name AS invoice_name
      FROM installments i
      INNER JOIN transactions t ON t.id = i.transaction_id
-     LEFT JOIN categories c ON c.id = (${effective.categoryId}) AND c.deleted_at IS NULL
+     LEFT JOIN categories c ON c.id = (${effective.categoryId})
      LEFT JOIN invoices inv ON inv.id = t.invoice_id AND inv.deleted_at IS NULL
      WHERE ${whereSql}
      ORDER BY is_overdue DESC, i.due_date ASC, i.number ASC

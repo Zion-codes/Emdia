@@ -1517,10 +1517,15 @@ export async function updateTransaction(
       );
     }
 
+    // Uma alteração em série pode propagar a categoria da ocorrência
+    // selecionada para outras. Só vínculos efetivamente preservados podem
+    // continuar usando uma categoria excluída.
+    const writesCategory =
+      applyRecurringCategory || txCategoryId !== existing.category_id;
     await assertForeignKeysExist(
       txn,
       nextOwnerId,
-      nextCategoryId,
+      writesCategory ? nextCategoryId : null,
       nextInvoiceId
     );
 
@@ -2159,7 +2164,7 @@ export async function listTransactions(
      FROM installments i
      INNER JOIN transactions t ON t.id = i.transaction_id
      INNER JOIN owners o ON o.id = (${EFFECTIVE_SQL.ownerId})
-     LEFT JOIN categories c ON c.id = (${EFFECTIVE_SQL.categoryId}) AND c.deleted_at IS NULL
+     LEFT JOIN categories c ON c.id = (${EFFECTIVE_SQL.categoryId})
      LEFT JOIN invoices inv ON inv.id = t.invoice_id AND inv.deleted_at IS NULL
      WHERE ${whereClauses.join(" AND ")}
      ORDER BY ${orderBySql}`,
@@ -2233,7 +2238,7 @@ export async function listTransactions(
          COALESCE(t.template_amount, t.amount) AS template_amount
        FROM transactions t
        INNER JOIN owners o ON o.id = t.owner_id
-       LEFT JOIN categories c ON c.id = t.category_id AND c.deleted_at IS NULL
+       LEFT JOIN categories c ON c.id = t.category_id
        LEFT JOIN invoices inv ON inv.id = t.invoice_id AND inv.deleted_at IS NULL
        WHERE t.recurrence = 1
          AND t.active = 1

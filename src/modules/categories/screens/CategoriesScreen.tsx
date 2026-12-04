@@ -42,7 +42,7 @@ type Dialog =
       monthLabel: string;
       nextName?: string;
     }
-  | { kind: "delete"; category: Category };
+  | { kind: "delete"; category: Category; month: string; monthLabel: string };
 
 export function CategoriesScreen({
   creating = false,
@@ -93,7 +93,8 @@ export function CategoriesScreen({
         } else {
           await removeCategoryBudget(db, action.category.id, action.month);
         }
-      } else await deleteCategory(db, action.category.id);
+      } else
+        await deleteCategory(db, action.category.id, { month: action.month });
     },
     onSuccess: async () => {
       await invalidateFinance(client);
@@ -245,7 +246,14 @@ export function CategoriesScreen({
               label="Excluir"
               destructive
               accessibilityLabel={`Excluir ${category.name}`}
-              onPress={() => open({ kind: "delete", category })}
+              onPress={() =>
+                open({
+                  kind: "delete",
+                  category,
+                  month,
+                  monthLabel: formatMonthYear(today),
+                })
+              }
             />
           </View>
         </View>
@@ -264,10 +272,26 @@ export function CategoriesScreen({
           }
         >
           {dialog.kind === "delete" ? (
-            <Text style={styles.body}>
-              Excluir a categoria {dialog.category.name}? Os lançamentos
-              vinculados ficarão sem categoria.
-            </Text>
+            <>
+              <Text style={styles.body}>
+                Excluir a categoria {dialog.category.name}? Ela deixa de ser
+                oferecida para novos lançamentos.
+              </Text>
+              <Text style={styles.body}>
+                {dialog.category.transactionsCount === 0
+                  ? "Nenhum lançamento usa esta categoria."
+                  : dialog.category.transactionsCount === 1
+                    ? "1 lançamento mantém a categoria no histórico."
+                    : `${dialog.category.transactionsCount} lançamentos mantêm a categoria no histórico.`}
+              </Text>
+              <Text style={styles.body}>
+                {dialog.category.budgetsEndingCount === 0
+                  ? "Nenhum orçamento será encerrado."
+                  : dialog.category.budgetsEndingCount === 1
+                    ? `1 orçamento será encerrado a partir de ${dialog.monthLabel}. Os meses anteriores continuam nos relatórios.`
+                    : `${dialog.category.budgetsEndingCount} orçamentos serão encerrados a partir de ${dialog.monthLabel}. Os meses anteriores continuam nos relatórios.`}
+              </Text>
+            </>
           ) : dialog.kind === "remove-budget" ? (
             <Text style={styles.body}>
               Remover o orçamento de {dialog.category.name} a partir de{" "}

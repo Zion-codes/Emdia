@@ -17,6 +17,17 @@ import {
   summarizeBackup,
 } from "./backup";
 import { DatabaseError } from "./errors";
+import {
+  createCategory,
+  deleteCategory,
+  listCategories,
+} from "./repositories/categories";
+import { createOwner } from "./repositories/owners";
+import { getMonthlySummary } from "./repositories/summary";
+import {
+  createTransaction,
+  listTransactions,
+} from "./repositories/transactions";
 import * as recurrenceModule from "./recurrence";
 
 async function seedFullSample(db: SQLite.SQLiteDatabase): Promise<void> {
@@ -1057,5 +1068,55 @@ describe("database backup", () => {
     expect(() =>
       parseAndValidateBackup(JSON.stringify(missingRecTemplate))
     ).toThrow("sem template_amount");
+  });
+
+  it("exports and restores a category deleted with history, keeping transactions and past budgets", async () => {
+    jest.setSystemTime(new Date(2026, 10, 15, 12));
+    const owner = await createOwner(db, { name: "Bia" });
+    const category = await createCategory(db, {
+      name: "Educação",
+      color: "#112233",
+      budget: 400,
+      month: "2026-08",
+    });
+    await createTransaction(db, {
+      name: "Curso",
+      type: "EXPENSE",
+      amount: 100,
+      ownerId: owner.id,
+      categoryId: category.id,
+      dueDate: "2026-09-10",
+    });
+    await deleteCategory(db, category.id);
+
+    const exported = await exportDatabaseBackup(db);
+    const parsed = parseAndValidateBackup(JSON.stringify(exported));
+    expect(parsed.data.categories).toMatchObject([
+      { id: category.id, deleted_at: expect.any(String) },
+    ]);
+    expect(parsed.data.transactions[0].category_id).toBe(category.id);
+
+    const target = await createTestDatabase();
+    try {
+      await restoreDatabaseBackup(target, parsed, {
+        referenceDate: new Date(2026, 10, 15, 12),
+      });
+
+      expect(await listCategories(target)).toEqual([]);
+      const [item] = await listTransactions(target, { month: "2026-09" });
+      expect(item).toMatchObject({
+        categoryId: category.id,
+        categoryName: "Educação",
+      });
+      const september = await getMonthlySummary(target, { month: "2026-09" });
+      expect(september.categoryBudgets).toMatchObject([
+        { categoryId: category.id, budgetAmount: 400 },
+      ]);
+      expect(
+        (await getMonthlySummary(target, { month: "2026-11" })).categoryBudgets
+      ).toEqual([]);
+    } finally {
+      await target.closeAsync();
+    }
   });
 });

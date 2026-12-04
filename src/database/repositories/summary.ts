@@ -260,8 +260,7 @@ function getCategoryBudgets(
          ORDER BY cb.month DESC
          LIMIT 1
        ) AS budget_cents
-     FROM categories c
-     WHERE c.deleted_at IS NULL`,
+     FROM categories c`,
     month
   );
 }

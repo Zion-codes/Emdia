@@ -2390,7 +2390,7 @@ describe("transactions repository", () => {
         "Não é possível excluir um responsável com lançamentos vinculados."
       );
 
-      // Excluir categoria moradia limpa também override_category_id
+      // Excluir categoria moradia preserva também override_category_id (histórico)
       await updateTransaction(db, tx.id, {
         categoryId: moradia.id,
         recurrenceScope: "this",
@@ -2400,7 +2400,8 @@ describe("transactions repository", () => {
       const febAfterCatDelete = await listTransactions(db, {
         month: "2026-02",
       });
-      expect(febAfterCatDelete[0].categoryId).toBeNull();
+      expect(febAfterCatDelete[0].categoryId).toBe(moradia.id);
+      expect(febAfterCatDelete[0].categoryName).toBe("Moradia");
 
       // Visão geral de recorrências usa valores efetivos e template_amount
       const overview = await getRecurringExpensesOverview(

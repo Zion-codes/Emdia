@@ -499,6 +499,47 @@ describe("database client", () => {
     expect(SQLite.openDatabaseAsync).not.toHaveBeenCalled();
   });
 
+  it("repete o arquivamento após falha ao copiar temporário", async () => {
+    const backup = `${DATABASE_NAME}.plain-bak-20`;
+    seedDiskDatabase(backup, "original");
+    seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário íntegro");
+    const copySpy = jest
+      .spyOn(File.prototype, "copySync")
+      .mockImplementationOnce(() => {
+        throw new Error("cópia interrompida");
+      });
+    await expect(openDatabase()).rejects.toThrow("cópia interrompida");
+    expect(
+      await SecureStore.getItemAsync("emdia_sqlite_recovery_prepare_v1")
+    ).toBe(backup);
+    expect(
+      await new File(TEST_DB_DIR_URI, `${DATABASE_NAME}.enc-tmp`).text()
+    ).toBe("temporário íntegro");
+    copySpy.mockRestore();
+    const plainDb = createMockDb({
+      getFirstAsync: jest
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ user_version: 0 }),
+      runAsync: jest.fn(async () => {
+        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "cifrado novo");
+        return { changes: 0, lastInsertRowId: 0 };
+      }),
+    });
+    jest
+      .mocked(SQLite.openDatabaseAsync)
+      .mockResolvedValueOnce(plainDb)
+      .mockResolvedValueOnce(createMockDb());
+    await openDatabase();
+    expect(
+      await new File(
+        TEST_DB_DIR_URI,
+        `${DATABASE_NAME}.preserved-enc-20`
+      ).text()
+    ).toBe("temporário íntegro");
+    expect(await new File(TEST_DB_DIR_URI, backup).text()).toBe("original");
+  });
+
   it("retoma o arquivamento do temporário interrompido", async () => {
     const backup = `${DATABASE_NAME}.plain-bak-20`;
     seedDiskDatabase(backup, "original");

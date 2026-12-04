@@ -23,8 +23,7 @@ const SIDECARS_FIRST_SUFFIXES = [...SQLITE_AUXILIARY_SUFFIXES, ""];
 const ENCRYPTED_TEMPORARY_NAME = `${DATABASE_NAME}.enc-tmp`;
 const PLAINTEXT_BACKUP_PREFIX = `${DATABASE_NAME}.plain-bak-`;
 const PLAINTEXT_BACKUP_SUFFIX_REGEX = /^\d+(?:-wal|-shm|-journal)?$/;
-const UNREADABLE_DATABASE_ERROR_REGEX =
-  /file is not a database|SQLITE_NOTADB|database disk image is malformed|SQLITE_CORRUPT/i;
+const UNREADABLE_DATABASE_ERROR_REGEX = /file is not a database|malformed/i;
 
 // O app opera 100% local e em primeiro plano (sem tarefas/serviços em background),
 // portanto a chave só precisa estar acessível com o aparelho desbloqueado e nunca

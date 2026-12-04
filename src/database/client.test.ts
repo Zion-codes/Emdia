@@ -336,7 +336,9 @@ describe("database client", () => {
       {
         getFirstAsync: jest
           .fn()
-          .mockRejectedValue(new Error("file is not a database")),
+          .mockRejectedValue(
+            new Error("Error code 26: file is not a database")
+          ),
       },
     ],
     ["vazio", { getFirstAsync: jest.fn().mockResolvedValue({ count: 0 }) }],
@@ -405,7 +407,9 @@ describe("database client", () => {
       createMockDb({
         getFirstAsync: jest
           .fn()
-          .mockRejectedValue(new Error("file is not a database")),
+          .mockRejectedValue(
+            new Error("Error code 26: file is not a database")
+          ),
       });
     const freshDb = createMockDb();
     jest
@@ -440,7 +444,9 @@ describe("database client", () => {
       createMockDb({
         getFirstAsync: jest
           .fn()
-          .mockRejectedValue(new Error("file is not a database")),
+          .mockRejectedValue(
+            new Error("Error code 26: file is not a database")
+          ),
       })
     );
 
@@ -458,65 +464,67 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
-  it("restaura o backup quando o principal em texto puro está truncado", async () => {
-    const backup = `${DATABASE_NAME}.plain-bak-20`;
-    seedDiskDatabase(backup, "original completo");
-    seedDiskDatabase(DATABASE_NAME, "original trunc");
-    const probeDb = createMockDb({
-      getFirstAsync: jest
-        .fn()
-        .mockRejectedValue(
-          new Error("Error code 11: database disk image is malformed")
-        ),
-    });
-    const plainDb = createMockDb({
-      getFirstAsync: jest
-        .fn()
-        .mockResolvedValueOnce({ count: 1 })
-        .mockResolvedValueOnce({ user_version: 0 }),
-      runAsync: jest.fn(async () => {
-        expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
-          "original completo"
-        );
-        seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "novo cifrado");
-        return { changes: 0, lastInsertRowId: 0 };
-      }),
-    });
-    jest
-      .mocked(SQLite.openDatabaseAsync)
-      .mockResolvedValueOnce(probeDb)
-      .mockResolvedValueOnce(plainDb)
-      .mockResolvedValueOnce(createMockDb());
+  it.each([
+    "Error code 11: database disk image is malformed",
+    "Error code 11: malformed database schema (x)",
+  ])(
+    "restaura o backup quando a sondagem do principal em texto puro falha com %s",
+    async (message) => {
+      const backup = `${DATABASE_NAME}.plain-bak-20`;
+      seedDiskDatabase(backup, "original completo");
+      seedDiskDatabase(DATABASE_NAME, "original trunc");
+      const probeDb = createMockDb({
+        getFirstAsync: jest.fn().mockRejectedValue(new Error(message)),
+      });
+      const plainDb = createMockDb({
+        getFirstAsync: jest
+          .fn()
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ user_version: 0 }),
+        runAsync: jest.fn(async () => {
+          expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+            "original completo"
+          );
+          seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "novo cifrado");
+          return { changes: 0, lastInsertRowId: 0 };
+        }),
+      });
+      jest
+        .mocked(SQLite.openDatabaseAsync)
+        .mockResolvedValueOnce(probeDb)
+        .mockResolvedValueOnce(plainDb)
+        .mockResolvedValueOnce(createMockDb());
 
-    await openDatabase();
+      await openDatabase();
 
-    expect(probeDb.closeAsync).toHaveBeenCalledTimes(1);
-    expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
-      "novo cifrado"
-    );
-    expect(
-      await new File(
-        TEST_DB_DIR_URI,
-        `${DATABASE_NAME}.preserved-main-20`
-      ).text()
-    ).toBe("original trunc");
-    expect(
-      new Directory(TEST_DB_DIR_URI)
-        .list()
-        .some((entry) => entry.name.includes(".plain-bak-"))
-    ).toBe(false);
-    expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).not.toBeNull();
-    expect(
-      await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
-    ).toBeNull();
-    expect(consumeUnreadableDatabaseNotice()).toBe(false);
-  });
+      expect(probeDb.closeAsync).toHaveBeenCalledTimes(1);
+      expect(await new File(TEST_DB_DIR_URI, DATABASE_NAME).text()).toBe(
+        "novo cifrado"
+      );
+      expect(
+        await new File(
+          TEST_DB_DIR_URI,
+          `${DATABASE_NAME}.preserved-main-20`
+        ).text()
+      ).toBe("original trunc");
+      expect(
+        new Directory(TEST_DB_DIR_URI)
+          .list()
+          .some((entry) => entry.name.includes(".plain-bak-"))
+      ).toBe(false);
+      expect(await SecureStore.getItemAsync(DB_KEY_STORAGE_KEY)).not.toBeNull();
+      expect(
+        await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
+      ).toBeNull();
+      expect(consumeUnreadableDatabaseNotice()).toBe(false);
+    }
+  );
 
   it.each([
-    "database is locked",
-    "SQLITE_BUSY: database is busy",
-    "Error code 10: disk I/O error (SQLITE_IOERR)",
-    "SQLITE_CANTOPEN: unable to open database file",
+    "Error code 5: database is locked",
+    "Error code 5: database is busy",
+    "Error code 10: disk I/O error",
+    "Error code 14: unable to open database file",
   ])(
     "não move arquivos quando a sondagem do principal falha com %s",
     async (message) => {
@@ -553,7 +561,7 @@ describe("database client", () => {
     const probeDb = createMockDb({
       getFirstAsync: jest
         .fn()
-        .mockRejectedValue(new Error("file is not a database")),
+        .mockRejectedValue(new Error("Error code 26: file is not a database")),
     });
     const plainDb = createMockDb({
       getFirstAsync: jest
@@ -652,7 +660,9 @@ describe("database client", () => {
       const probeDb = createMockDb({
         getFirstAsync: jest
           .fn()
-          .mockRejectedValue(new Error("file is not a database")),
+          .mockRejectedValue(
+            new Error("Error code 26: file is not a database")
+          ),
       });
       const freshDb = createMockDb();
       jest
@@ -805,7 +815,7 @@ describe("database client", () => {
   it("preserva o backup se a leitura do banco recuperado falhar", async () => {
     const backupName = `${DATABASE_NAME}.plain-bak-20`;
     seedDiskDatabase(backupName, "backup ilegível");
-    const unreadable = new Error("file is not a database");
+    const unreadable = new Error("Error code 26: file is not a database");
     jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(
       createMockDb({
         getFirstAsync: jest.fn().mockRejectedValueOnce(unreadable),
@@ -836,7 +846,7 @@ describe("database client", () => {
     const recoveredDb = createMockDb({
       getFirstAsync: jest
         .fn()
-        .mockRejectedValueOnce(new Error("database is locked")),
+        .mockRejectedValueOnce(new Error("Error code 5: database is locked")),
     });
     jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(recoveredDb);
 
@@ -846,7 +856,7 @@ describe("database client", () => {
     );
 
     expect(isDatabaseRecoveryError(error)).toBe(false);
-    expect(error).toEqual(new Error("database is locked"));
+    expect(error).toEqual(new Error("Error code 5: database is locked"));
     expect(recoveredDb.closeAsync).toHaveBeenCalledTimes(1);
     expect(await new File(TEST_DB_DIR_URI, backupName).text()).toBe(
       "dados recuperáveis"
@@ -864,12 +874,12 @@ describe("database client", () => {
     const plainDb = createMockDb({
       getFirstAsync: jest
         .fn()
-        .mockRejectedValueOnce(new Error("SQLITE_IOERR: disk I/O error")),
+        .mockRejectedValueOnce(new Error("Error code 10: disk I/O error")),
     });
     jest.mocked(SQLite.openDatabaseAsync).mockResolvedValueOnce(plainDb);
 
     await expect(openDatabase()).rejects.toThrow(
-      "SQLITE_IOERR: disk I/O error"
+      "Error code 10: disk I/O error"
     );
 
     expect(plainDb.closeAsync).toHaveBeenCalledTimes(1);
@@ -890,32 +900,36 @@ describe("database client", () => {
     expect(consumeUnreadableDatabaseNotice()).toBe(false);
   });
 
-  it("coloca em quarentena o banco sem chave quando a leitura acusa imagem corrompida", async () => {
-    seedDiskDatabase(DATABASE_NAME, "banco corrompido");
-    const corruptDb = createMockDb({
-      getFirstAsync: jest
-        .fn()
-        .mockRejectedValueOnce(new Error("SQLITE_CORRUPT")),
-    });
-    const freshDb = createMockDb();
-    jest
-      .mocked(SQLite.openDatabaseAsync)
-      .mockResolvedValueOnce(corruptDb)
-      .mockResolvedValueOnce(freshDb);
+  it.each([
+    "Error code 11: database disk image is malformed",
+    "Error code 11: malformed database schema (x)",
+  ])(
+    "coloca em quarentena o banco sem chave quando a leitura falha com %s",
+    async (message) => {
+      seedDiskDatabase(DATABASE_NAME, "banco corrompido");
+      const corruptDb = createMockDb({
+        getFirstAsync: jest.fn().mockRejectedValueOnce(new Error(message)),
+      });
+      const freshDb = createMockDb();
+      jest
+        .mocked(SQLite.openDatabaseAsync)
+        .mockResolvedValueOnce(corruptDb)
+        .mockResolvedValueOnce(freshDb);
 
-    const db = await openDatabase();
+      const db = await openDatabase();
 
-    expect(db).toBe(freshDb);
-    expect(corruptDb.closeAsync).toHaveBeenCalledTimes(1);
-    const quarantined = new Directory(TEST_DB_DIR_URI)
-      .list()
-      .map((entry) => entry.name)
-      .find((name) => /^emdia\.db\.unreadable-[^/]+$/.test(name));
-    expect(await new File(TEST_DB_DIR_URI, quarantined!).text()).toBe(
-      "banco corrompido"
-    );
-    expect(consumeUnreadableDatabaseNotice()).toBe(true);
-  });
+      expect(db).toBe(freshDb);
+      expect(corruptDb.closeAsync).toHaveBeenCalledTimes(1);
+      const quarantined = new Directory(TEST_DB_DIR_URI)
+        .list()
+        .map((entry) => entry.name)
+        .find((name) => /^emdia\.db\.unreadable-[^/]+$/.test(name));
+      expect(await new File(TEST_DB_DIR_URI, quarantined!).text()).toBe(
+        "banco corrompido"
+      );
+      expect(consumeUnreadableDatabaseNotice()).toBe(true);
+    }
+  );
 
   it("guarda a chave anterior antes de iniciar a recuperação", async () => {
     const backupName = `${DATABASE_NAME}.plain-bak-20`;
@@ -2192,7 +2206,9 @@ describe("database client", () => {
     const unreadablePlainProbe = createMockDb({
       getFirstAsync: jest
         .fn()
-        .mockRejectedValueOnce(new Error("file is not a database")),
+        .mockRejectedValueOnce(
+          new Error("Error code 26: file is not a database")
+        ),
     });
     const freshDb = createMockDb();
 
@@ -2214,7 +2230,9 @@ describe("database client", () => {
     const failedDb = createMockDb({
       getFirstAsync: jest
         .fn()
-        .mockRejectedValueOnce(new Error("file is not a database")),
+        .mockRejectedValueOnce(
+          new Error("Error code 26: file is not a database")
+        ),
     });
     const freshDb = createMockDb();
 

@@ -14,6 +14,10 @@ const mockSecureStore = new Map<string, string>();
 const mockFileContents = new Map<string, string>();
 const mockCreatedDirectories = new Set<string>();
 
+function mockByteLength(content: string): number {
+  return new TextEncoder().encode(content).length;
+}
+
 function joinMockUri(...parts: (string | { uri: string })[]): string {
   const segments = parts.map((part) =>
     typeof part === "string" ? part : part.uri
@@ -72,7 +76,7 @@ class MockFile {
 
   get size(): number {
     const content = mockFileContents.get(this.uri);
-    return content ? content.length : 0;
+    return content ? mockByteLength(content) : 0;
   }
 
   get exists(): boolean {
@@ -91,7 +95,7 @@ class MockFile {
     const md5 = options?.md5
       ? createHash("md5").update(content).digest("hex")
       : undefined;
-    return { exists: true, size: content.length, md5 };
+    return { exists: true, size: mockByteLength(content), md5 };
   }
 
   create(): void {

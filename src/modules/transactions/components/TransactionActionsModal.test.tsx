@@ -417,6 +417,36 @@ describe("TransactionActionsModal", () => {
     expect(screen.getByTestId("actions-confirm-execute-button")).toBeTruthy();
   });
 
+  it("offers undo after deleting open installments with partial history", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
+    mockGetDeletionSummary.mockResolvedValueOnce({
+      paidInstallments: 0,
+      partiallyPaidInstallments: 1,
+      unpaidInstallments: 2,
+      totalInstallments: 3,
+    });
+    mockDeleteTransaction.mockResolvedValueOnce({} as never);
+    await render(
+      <TransactionActionsModal
+        visible
+        item={createItem({ installmentsCount: 3 })}
+        onClose={jest.fn()}
+        onPay={jest.fn()}
+        onRevert={jest.fn()}
+        onEdit={jest.fn()}
+        onMutated={jest.fn()}
+      />
+    );
+    await fireEvent.press(screen.getByTestId("action-delete-button"));
+    await fireEvent.press(screen.getByTestId("actions-confirm-execute-button"));
+    await waitFor(() => expect(mockDeleteTransaction).toHaveBeenCalledTimes(1));
+    sheet.mock.lastCall?.[0].onDismiss?.();
+    expect(mockShowSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Parcelas em aberto excluídas" })
+    );
+    sheet.mockRestore();
+  });
+
   it("explains that fully paid transactions must be reverted before deletion", async () => {
     mockGetDeletionSummary.mockResolvedValueOnce({
       paidInstallments: 10,

@@ -25,6 +25,24 @@ describe("undo repository", () => {
 
   it("restores the same unpaid installments and transaction after deletion", async () => {
     const owner = await getSelfOwner(db);
+    const deleted = await createTransaction(db, {
+      name: "Alterado após exclusão",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+    });
+    const deletedReceipt = await deleteTransactionWithUndo(db, deleted.id);
+    await db.runAsync(
+      "UPDATE transactions SET name = ?, updated_at = ? WHERE id = ?",
+      "Edição posterior",
+      "2026-02-01T00:00:00.000Z",
+      deleted.id
+    );
+    await expect(undoDeletion(db, deletedReceipt)).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+
     const tx = await createTransaction(db, {
       name: "Casa",
       type: "EXPENSE",
@@ -315,6 +333,67 @@ describe("undo repository", () => {
       installmentId
     );
     expect(activePayments).toEqual([{ amount: 2000 }]);
+  });
+
+  it("rejects reversal undo when its installment or ledger snapshot changed", async () => {
+    const owner = await getSelfOwner(db);
+    const installmentChanged = await createTransaction(db, {
+      name: "Parcela alterada após estorno",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+    });
+    await registerInstallmentPayment(db, {
+      installmentId: installmentChanged.installments[0].id,
+      amount: 30,
+      paidAt: "2026-01-11",
+    });
+    const installmentReceipt = await revertInstallmentPaymentWithUndo(
+      db,
+      installmentChanged.installments[0].id,
+      { confirmed: true }
+    );
+    await db.runAsync(
+      "UPDATE installments SET due_date = ?, updated_at = ? WHERE id = ?",
+      "2026-02-01",
+      "2026-02-01T00:00:00.000Z",
+      installmentChanged.installments[0].id
+    );
+    await expect(
+      undoPaymentReversal(db, installmentReceipt.receipt)
+    ).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
+
+    const paymentChanged = await createTransaction(db, {
+      name: "Ledger alterado após estorno",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+    });
+    await registerInstallmentPayment(db, {
+      installmentId: paymentChanged.installments[0].id,
+      amount: 30,
+      paidAt: "2026-01-11",
+    });
+    const paymentReceipt = await revertInstallmentPaymentWithUndo(
+      db,
+      paymentChanged.installments[0].id,
+      { confirmed: true }
+    );
+    await db.runAsync(
+      "UPDATE installment_payments SET amount = ?, updated_at = ? WHERE installment_id = ?",
+      2500,
+      "2026-02-01T00:00:00.000Z",
+      paymentChanged.installments[0].id
+    );
+    await expect(
+      undoPaymentReversal(db, paymentReceipt.receipt)
+    ).rejects.toThrow(
+      "Não foi possível desfazer esta ação porque os dados foram alterados"
+    );
   });
 
   it("rejects restoring payments when the transaction changed or the limit would be exceeded", async () => {

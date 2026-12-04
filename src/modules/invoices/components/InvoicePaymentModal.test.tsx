@@ -5,6 +5,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import * as SQLite from "expo-sqlite";
+import * as sheets from "../../../shared/components/ModalSheet";
 import { DatabaseError, type Invoice, payInvoice } from "../../../database";
 import { useDatabase } from "../../../state/database";
 import { useMoney, usePrivacy } from "../../../state/privacy";
@@ -67,6 +68,26 @@ describe("InvoicePaymentModal", () => {
       isHidden: false,
       toggle: jest.fn(),
     });
+  });
+
+  it("ignores native dismissal when no payment was committed", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
+    await render(
+      <InvoicePaymentModal
+        visible
+        invoice={createMockInvoice()}
+        month="2026-11"
+        pendingAmount={800}
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+    expect(() =>
+      sheet.mock.calls
+        .findLast(([props]) => props.testID === "invoice-payment-modal")?.[0]
+        .onDismiss?.()
+    ).not.toThrow();
+    sheet.mockRestore();
   });
 
   it("renders nothing inside when invoice is null or hidden", async () => {

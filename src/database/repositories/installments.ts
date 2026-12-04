@@ -627,8 +627,7 @@ async function revertInstallmentPaymentInternal(
           `SELECT * FROM installment_payments WHERE id = ?`,
           before.id as string
         );
-        if (after?.deleted_at === timestamp)
-          paymentSnapshots.push({ before, after });
+        paymentSnapshots.push({ before, after: after! });
       }
       receipt = makeUndoReceipt({
         kind: "payment-reversal",

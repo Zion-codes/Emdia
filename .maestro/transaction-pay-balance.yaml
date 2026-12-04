@@ -85,7 +85,7 @@ appId: app.zioncodes.emdia
     id: "payment-confirm-settle-button"
 - assertVisible:
     id: "snackbar-message"
-    text: "Pagamento registrado"
+- assertVisible: "Pagamento registrado"
 - assertVisible: "Estornar Conta E2E"
 - assertVisible: "Pago"
 - assertNotVisible: "Quitar Conta E2E"

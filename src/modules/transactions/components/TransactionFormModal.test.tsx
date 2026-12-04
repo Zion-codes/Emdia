@@ -20,6 +20,7 @@ import {
 } from "../../../database";
 import { useDatabase } from "../../../state/database";
 import { useMoney } from "../../../state/privacy";
+import * as sheets from "../../../shared/components/ModalSheet";
 import { TransactionFormModal } from "./TransactionFormModal";
 
 jest.mock("../../../database", () => {
@@ -38,8 +39,9 @@ let mockIsHidden = false;
 jest.mock("../../../state/database", () => ({
   useDatabase: jest.fn(),
 }));
+const mockShowSuccess = jest.fn();
 jest.mock("../../../state/snackbar", () => ({
-  useSnackbar: () => ({ showSuccess: jest.fn(), clear: jest.fn() }),
+  useSnackbar: () => ({ showSuccess: mockShowSuccess, clear: jest.fn() }),
 }));
 jest.mock("../../../state/privacy", () => ({
   useMoney: jest.fn(),
@@ -700,6 +702,11 @@ describe("TransactionFormModal", () => {
     const onClose = jest.fn();
     const onSuccess = jest.fn();
 
+    const sheet = jest.spyOn(sheets, "ModalSheet");
+    const dismiss = (): void =>
+      sheet.mock.calls
+        .findLast(([props]) => props.testID === "transaction-form-modal")?.[0]
+        .onDismiss?.();
     mockCreateTransaction
       .mockRejectedValueOnce(
         new DatabaseError("CONFLICT", "Lançamento duplicado detectado.")
@@ -718,6 +725,8 @@ describe("TransactionFormModal", () => {
       />
     );
 
+    dismiss();
+    expect(mockShowSuccess).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId("tx-form-type-income"));
     await fireEvent.press(screen.getByTestId("tx-form-type-expense"));
     await fireEvent.changeText(
@@ -774,6 +783,11 @@ describe("TransactionFormModal", () => {
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+    dismiss();
+    expect(mockShowSuccess).toHaveBeenCalledWith({
+      message: "Lançamento criado",
+    });
+    sheet.mockRestore();
   });
 
   it("edits transaction metadata and displays generic error on failure", async () => {

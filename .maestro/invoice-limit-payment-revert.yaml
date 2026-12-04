@@ -188,7 +188,7 @@ appId: app.zioncodes.emdia
 - assertVisible:
     id: "snackbar-message"
 - assertVisible: "Estorno desfeito"
-- assertVisible: "Quitar Notebook E2E"
+- assertVisible: "Estornar Notebook E2E"
 - tapOn:
     id: "tab-home"
 - tapOn:

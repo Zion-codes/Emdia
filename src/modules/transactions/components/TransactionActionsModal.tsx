@@ -267,8 +267,8 @@ function TransactionActionsContent({
     try {
       const receipt = await deleteTransactionWithUndo(db, item.transactionId);
       onCommitted(
-        (deletionSummary?.paidInstallments ?? 0) > 0 ||
-          (deletionSummary?.partiallyPaidInstallments ?? 0) > 0
+        deletionSummary!.paidInstallments > 0 ||
+          deletionSummary!.partiallyPaidInstallments > 0
           ? "Parcelas em aberto excluídas"
           : "Lançamento excluído",
         { kind: "deletion", run: () => undoDeletion(db, receipt) }

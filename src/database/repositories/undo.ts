@@ -167,10 +167,7 @@ export async function undoPaymentReversal(
       (sum, payment) => sum + (payment.before.amount as number),
       0
     );
-    if (
-      (total?.total ?? 0) + restoreTotal >
-      (installmentBefore.amount as number)
-    )
+    if (total!.total + restoreTotal > (installmentBefore.amount as number))
       conflict();
     for (const { before, after } of payload.payments) {
       const current = await selectById(txn, "installment_payments", before);

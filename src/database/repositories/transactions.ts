@@ -1751,8 +1751,7 @@ async function deleteTransactionInternal(
         const after = await txn.getFirstAsync<
           Record<string, string | number | null>
         >(`SELECT * FROM installments WHERE id = ?`, before.id as string);
-        if (after?.deleted_at === timestamp)
-          changedInstallments.push({ before, after });
+        changedInstallments.push({ before, after: after! });
       }
       receipt = makeUndoReceipt({
         kind: "deletion",

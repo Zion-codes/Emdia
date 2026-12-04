@@ -312,6 +312,58 @@ describe("PaymentModal", () => {
     await mockShowSuccess.mock.calls[0][0].undo.run().catch(() => undefined);
     sheet.mockRestore();
   });
+  it("announces income messages and ignores dismissal without a success", async () => {
+    const sheet = jest.spyOn(sheets, "ModalSheet");
+    const dismiss = (): void =>
+      sheet.mock.calls
+        .findLast(([props]) => props.testID === "payment-modal")?.[0]
+        .onDismiss?.();
+    mockSettleInstallment.mockResolvedValue({} as never);
+    mockRevertPayment.mockResolvedValue({} as never);
+    const income = { type: "INCOME" as const };
+
+    await render(
+      <PaymentModal
+        visible
+        item={createItem(income)}
+        mode="pay"
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+    dismiss();
+    expect(mockShowSuccess).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("payment-settle-button"));
+    await fireEvent.press(screen.getByTestId("payment-confirm-settle-button"));
+    await waitFor(() => expect(mockSettleInstallment).toHaveBeenCalled());
+    dismiss();
+    expect(mockShowSuccess).toHaveBeenLastCalledWith({
+      message: "Recebimento registrado",
+    });
+
+    await render(
+      <PaymentModal
+        visible
+        item={createItem({
+          ...income,
+          status: "PAID",
+          paidAmount: 1000,
+          remainingAmount: 0,
+        })}
+        mode="revert"
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+    await fireEvent.press(screen.getByTestId("payment-confirm-revert-button"));
+    await waitFor(() => expect(mockRevertPayment).toHaveBeenCalled());
+    dismiss();
+    expect(mockShowSuccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Recebimento estornado" })
+    );
+    sheet.mockRestore();
+  });
+
   it("starts partial payments empty and opens direct settlement at confirmation", async () => {
     mockUsePrivacy.mockReturnValue({ isHidden: false, toggle: jest.fn() });
     mockUseMoney.mockReturnValue((value) => String(value));

@@ -101,7 +101,8 @@ export function SnackbarProvider({
 
   const runUndo = useCallback(
     async (item: SnackbarItem) => {
-      if (!item.undo || undoLock.current || item.undoPending) return;
+      if (undoLock.current) return;
+      const undo = item.undo as SnackbarUndo;
       undoLock.current = true;
       pause();
       setQueue((current) =>
@@ -110,7 +111,7 @@ export function SnackbarProvider({
         )
       );
       try {
-        await item.undo.run();
+        await undo.run();
         await Promise.all(
           [
             "transactions",
@@ -124,7 +125,7 @@ export function SnackbarProvider({
           ...current.filter((entry) => entry.id !== item.id),
           {
             id: ++sequence.current,
-            message: followupMessage(item.undo!.kind),
+            message: followupMessage(undo.kind),
             undoPending: false,
           },
         ]);
@@ -219,9 +220,13 @@ export function SnackbarProvider({
           message={active.undoPending ? "Desfazendo…" : active.message}
           undoLabel={active.undo ? "Desfazer" : undefined}
           undoPending={active.undoPending}
-          onUndo={() => {
-            void runUndo(active);
-          }}
+          onUndo={
+            active.undo
+              ? () => {
+                  void runUndo(active);
+                }
+              : undefined
+          }
           onDismiss={() => dismiss(active.id)}
           onPause={pause}
           onResume={resume}

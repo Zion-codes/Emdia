@@ -53,7 +53,8 @@ appId: app.zioncodes.emdia
     id: "transaction-actions-modal"
 - tapOn:
     id: "action-delete-button"
-- assertVisible: "Excluir"
+- assertVisible:
+    id: "actions-confirm-box"
 - tapOn:
     id: "actions-confirm-execute-button"
 - assertVisible:

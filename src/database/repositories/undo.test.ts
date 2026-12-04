@@ -14,6 +14,45 @@ import {
 import { getSelfOwner } from "./owners";
 import { createTransaction, deleteTransactionWithUndo } from "./transactions";
 
+async function undoWithReportedZeroChanges(
+  db: SQLite.SQLiteDatabase,
+  sqlPrefix: string,
+  undo: () => Promise<void>
+): Promise<void> {
+  const realExclusive = db.withExclusiveTransactionAsync.bind(db);
+  const exclusiveSpy = jest
+    .spyOn(db, "withExclusiveTransactionAsync")
+    .mockImplementation((task) =>
+      realExclusive((txn) => {
+        const wrapped = new Proxy(txn, {
+          get(target, property) {
+            const original = Reflect.get(target, property, target);
+            if (property === "runAsync" && typeof original === "function") {
+              return async (source: string, ...params: unknown[]) => {
+                const result = (await Reflect.apply(original, target, [
+                  source,
+                  ...params,
+                ])) as SQLite.SQLiteRunResult;
+                return source.startsWith(sqlPrefix)
+                  ? { ...result, changes: 0 }
+                  : result;
+              };
+            }
+            return typeof original === "function"
+              ? original.bind(target)
+              : original;
+          },
+        });
+        return task(wrapped);
+      })
+    );
+  try {
+    await undo();
+  } finally {
+    exclusiveSpy.mockRestore();
+  }
+}
+
 describe("undo repository", () => {
   let db: SQLite.SQLiteDatabase;
   beforeEach(async () => {
@@ -107,6 +146,55 @@ describe("undo repository", () => {
       await db.getFirstAsync(
         "SELECT id FROM installments WHERE id = ? AND deleted_at IS NOT NULL",
         tx.installments[0].id
+      )
+    ).not.toBeNull();
+  });
+
+  it("rolls back deletion restoration when a compare-and-set changes no rows", async () => {
+    const owner = await getSelfOwner(db);
+    const tx = await createTransaction(db, {
+      name: "CAS transaction",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+      installmentsCount: 2,
+    });
+    const receipt = await deleteTransactionWithUndo(db, tx.id);
+    await expect(
+      undoWithReportedZeroChanges(
+        db,
+        "UPDATE transactions SET deleted_at = NULL",
+        () => undoDeletion(db, receipt)
+      )
+    ).rejects.toThrow("Não foi possível desfazer");
+    expect(
+      await db.getFirstAsync(
+        "SELECT id FROM transactions WHERE id = ? AND deleted_at IS NOT NULL",
+        tx.id
+      )
+    ).not.toBeNull();
+
+    const second = await createTransaction(db, {
+      name: "CAS installment",
+      type: "EXPENSE",
+      amount: 200,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+      installmentsCount: 2,
+    });
+    const secondReceipt = await deleteTransactionWithUndo(db, second.id);
+    await expect(
+      undoWithReportedZeroChanges(
+        db,
+        "UPDATE installments SET deleted_at = NULL",
+        () => undoDeletion(db, secondReceipt)
+      )
+    ).rejects.toThrow("Não foi possível desfazer");
+    expect(
+      await db.getFirstAsync(
+        "SELECT id FROM transactions WHERE id = ? AND deleted_at IS NOT NULL",
+        second.id
       )
     ).not.toBeNull();
   });
@@ -394,6 +482,51 @@ describe("undo repository", () => {
     ).rejects.toThrow(
       "Não foi possível desfazer esta ação porque os dados foram alterados"
     );
+  });
+
+  it("rolls back payment restoration when a compare-and-set changes no rows", async () => {
+    const owner = await getSelfOwner(db);
+    const tx = await createTransaction(db, {
+      name: "CAS payment",
+      type: "EXPENSE",
+      amount: 100,
+      dueDate: "2026-01-01",
+      ownerId: owner!.id,
+    });
+    const installmentId = tx.installments[0].id;
+    await registerInstallmentPayment(db, {
+      installmentId,
+      amount: 30,
+      paidAt: "2026-01-11",
+    });
+    const { receipt } = await revertInstallmentPaymentWithUndo(
+      db,
+      installmentId,
+      {
+        confirmed: true,
+      }
+    );
+    await expect(
+      undoWithReportedZeroChanges(
+        db,
+        "UPDATE installment_payments SET deleted_at = NULL",
+        () => undoPaymentReversal(db, receipt)
+      )
+    ).rejects.toThrow("Não foi possível desfazer");
+    expect(
+      await db.getFirstAsync(
+        "SELECT id FROM installment_payments WHERE installment_id = ? AND deleted_at IS NOT NULL",
+        installmentId
+      )
+    ).not.toBeNull();
+    expect(
+      (
+        await db.getFirstAsync<{ paid_amount: number }>(
+          "SELECT paid_amount FROM installments WHERE id = ?",
+          installmentId
+        )
+      )?.paid_amount
+    ).toBe(0);
   });
 
   it("rejects restoring payments when the transaction changed or the limit would be exceeded", async () => {

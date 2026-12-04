@@ -161,6 +161,25 @@ describe("Snackbar lifecycle", () => {
     reader.mockRestore();
   });
 
+  it("ignores a reader status that resolves after unmount", async () => {
+    let resolve!: (value: boolean) => void;
+    const reader = jest
+      .spyOn(AccessibilityInfo, "isScreenReaderEnabled")
+      .mockReturnValue(
+        new Promise<boolean>((done) => {
+          resolve = done;
+        })
+      );
+    const view = await render(
+      <SnackbarProvider>
+        <Harness />
+      </SnackbarProvider>
+    );
+    await view.unmount();
+    await act(async () => resolve(true));
+    reader.mockRestore();
+  });
+
   it("uses a polite live region on web", async () => {
     const platform = jest.replaceProperty(Platform, "OS", "web");
     try {

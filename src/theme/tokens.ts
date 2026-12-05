@@ -77,6 +77,7 @@ export const controlHeight = {
   input: 50,
   inputFloating: 54,
   target: 44,
+  touch: 48,
 } as const;
 
 export const motion = {

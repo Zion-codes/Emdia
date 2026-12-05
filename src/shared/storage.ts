@@ -1,5 +1,7 @@
 import Storage from "expo-sqlite/kv-store";
 
+export const LEGACY_PROFILE_STORAGE_KEY = "local_profile";
+
 export type StoredReadResult =
   { ok: true; value: string | null } | { ok: false };
 

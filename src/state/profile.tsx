@@ -8,17 +8,25 @@ import {
   useEffect,
   useState,
 } from "react";
+import * as SQLite from "expo-sqlite";
+import {
+  getAppSetting,
+  PROFILE_AVATAR_COLOR_SETTING,
+  setAppSetting,
+} from "../database/repositories/appSettings";
 import {
   getSelfOwner,
   updateSelfOwnerName,
 } from "../database/repositories/owners";
 import { DEFAULT_SELF_OWNER_NAME } from "../database/seed";
-import { getStored, setStored } from "../shared/storage";
+import {
+  LEGACY_PROFILE_STORAGE_KEY,
+  readStored,
+  removeStored,
+} from "../shared/storage";
 import { avatarPalette } from "../theme/colors";
 import { useDatabase } from "./database";
 import { invalidateFinance } from "../shared/query/invalidateFinance";
-
-const LOCAL_PROFILE_KEY = "local_profile";
 
 export interface LocalProfile {
   name: string;
@@ -44,6 +52,16 @@ const DEFAULT_PROFILE: LocalProfile = {
 
 const ProfileContext = createContext<ProfileContextValue | null>(null);
 
+interface LegacyProfile {
+  name: string | null;
+  avatarColor: string | null;
+}
+
+interface ProfileChanges {
+  name: string | null;
+  avatarColor: string | null;
+}
+
 function isValidAvatarColor(color: unknown): color is string {
   return (
     typeof color === "string" &&
@@ -51,34 +69,95 @@ function isValidAvatarColor(color: unknown): color is string {
   );
 }
 
-function parseStoredProfile(raw: string | null): LocalProfile | null {
-  if (!raw) {
-    return null;
-  }
-
+function parseJsonObject(raw: string): Record<string, unknown> | null {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) {
-      return null;
-    }
-
-    const candidate = parsed as Record<string, unknown>;
-    if (
-      typeof candidate.name !== "string" ||
-      candidate.name.trim().length === 0
-    ) {
-      return null;
-    }
-
-    return {
-      name: candidate.name.trim(),
-      avatarColor: isValidAvatarColor(candidate.avatarColor)
-        ? candidate.avatarColor
-        : avatarPalette[0],
-    };
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
+}
+
+function parseLegacyProfile(raw: string): LegacyProfile {
+  const candidate = parseJsonObject(raw) ?? {};
+  const name = typeof candidate.name === "string" ? candidate.name.trim() : "";
+  return {
+    name: name.length > 0 ? name : null,
+    avatarColor: isValidAvatarColor(candidate.avatarColor)
+      ? candidate.avatarColor
+      : null,
+  };
+}
+
+async function applyLegacyProfile(
+  db: SQLite.SQLiteDatabase,
+  legacy: LegacyProfile
+): Promise<boolean> {
+  let nameApplied = false;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const storedColor = await getAppSetting(txn, PROFILE_AVATAR_COLOR_SETTING);
+    if (legacy.avatarColor !== null && storedColor === null) {
+      await setAppSetting(
+        txn,
+        PROFILE_AVATAR_COLOR_SETTING,
+        legacy.avatarColor
+      );
+    }
+    const selfOwner = await getSelfOwner(txn);
+    if (legacy.name !== null && selfOwner?.name === DEFAULT_SELF_OWNER_NAME) {
+      await updateSelfOwnerName(txn, legacy.name);
+      nameApplied = true;
+    }
+  });
+  return nameApplied;
+}
+
+async function migrateLegacyProfile(
+  db: SQLite.SQLiteDatabase
+): Promise<boolean> {
+  const stored = await readStored(LEGACY_PROFILE_STORAGE_KEY);
+  if (!stored.ok || stored.value === null) {
+    return false;
+  }
+  const nameApplied = await applyLegacyProfile(
+    db,
+    parseLegacyProfile(stored.value)
+  );
+  await removeStored(LEGACY_PROFILE_STORAGE_KEY);
+  return nameApplied;
+}
+
+async function tryMigrateLegacyProfile(
+  db: SQLite.SQLiteDatabase
+): Promise<boolean> {
+  try {
+    return await migrateLegacyProfile(db);
+  } catch {
+    return false;
+  }
+}
+
+async function saveProfile(
+  db: SQLite.SQLiteDatabase,
+  changes: ProfileChanges
+): Promise<void> {
+  if (changes.name === null && changes.avatarColor === null) {
+    return;
+  }
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    if (changes.name !== null) {
+      await updateSelfOwnerName(txn, changes.name);
+    }
+    if (changes.avatarColor !== null) {
+      await setAppSetting(
+        txn,
+        PROFILE_AVATAR_COLOR_SETTING,
+        changes.avatarColor
+      );
+    }
+  });
 }
 
 export function ProfileProvider({
@@ -92,37 +171,22 @@ export function ProfileProvider({
   const [isLoaded, setIsLoaded] = useState(false);
 
   const resolveProfile = useCallback(async (): Promise<LocalProfile> => {
-    const [raw, selfOwner] = await Promise.all([
-      getStored(LOCAL_PROFILE_KEY),
+    if (await tryMigrateLegacyProfile(db)) {
+      await invalidateFinance(queryClient);
+    }
+
+    const [selfOwner, storedColor] = await Promise.all([
       getSelfOwner(db),
+      getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING),
     ]);
 
-    const storedProfile = parseStoredProfile(raw);
-    const selfName = selfOwner?.name.trim() ?? "";
-
-    if (storedProfile) {
-      if (selfName.length > 0 && selfName !== storedProfile.name) {
-        const reconciled: LocalProfile = {
-          name: selfName,
-          avatarColor: storedProfile.avatarColor,
-        };
-        await setStored(LOCAL_PROFILE_KEY, JSON.stringify(reconciled));
-        return reconciled;
-      }
-      return storedProfile;
-    }
-
-    if (selfName.length > 0) {
-      const nextProfile: LocalProfile = {
-        name: selfName,
-        avatarColor: avatarPalette[0],
-      };
-      await setStored(LOCAL_PROFILE_KEY, JSON.stringify(nextProfile));
-      return nextProfile;
-    }
-
-    return DEFAULT_PROFILE;
-  }, [db]);
+    return {
+      name: selfOwner?.name ?? DEFAULT_PROFILE.name,
+      avatarColor: isValidAvatarColor(storedColor)
+        ? storedColor
+        : DEFAULT_PROFILE.avatarColor,
+    };
+  }, [db, queryClient]);
 
   useEffect(() => {
     let cancelled = false;
@@ -166,22 +230,23 @@ export function ProfileProvider({
         throw new Error("O nome do perfil é obrigatório.");
       }
 
-      const nextColor = isValidAvatarColor(input.avatarColor)
-        ? input.avatarColor
-        : profile.avatarColor;
+      const changes: ProfileChanges = {
+        name: input.name !== undefined ? nextName : null,
+        avatarColor: isValidAvatarColor(input.avatarColor)
+          ? input.avatarColor
+          : null,
+      };
 
-      if (input.name !== undefined) {
-        await updateSelfOwnerName(db, nextName);
+      await saveProfile(db, changes);
+
+      if (changes.name !== null) {
         await invalidateFinance(queryClient);
       }
 
-      const nextProfile: LocalProfile = {
+      setProfile({
         name: nextName,
-        avatarColor: nextColor,
-      };
-
-      setProfile(nextProfile);
-      await setStored(LOCAL_PROFILE_KEY, JSON.stringify(nextProfile));
+        avatarColor: changes.avatarColor ?? profile.avatarColor,
+      });
     },
     [db, profile.avatarColor, profile.name, queryClient]
   );

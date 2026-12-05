@@ -10,13 +10,18 @@ import {
   base64ToBytes,
   bytesToBase64,
   decryptBackupPayload,
+  decryptSafetyBackupJson,
   ENCRYPTED_BACKUP_CIPHER,
   ENCRYPTED_BACKUP_FORMAT,
   ENCRYPTED_BACKUP_KDF,
   ENCRYPTED_BACKUP_VERSION,
   encryptBackupJson,
+  encryptSafetyBackupJson,
   MIN_BACKUP_PBKDF2_ITERATIONS,
   parseEncryptedBackupEnvelope,
+  SAFETY_BACKUP_FORMAT,
+  SAFETY_BACKUP_KEY_BYTES,
+  SAFETY_BACKUP_VERSION,
 } from "./backupCrypto";
 import { DatabaseError } from "./errors";
 
@@ -279,6 +284,100 @@ describe("backupCrypto", () => {
 
     await expect(decryptBackupPayload(base as never, "")).rejects.toThrow(
       "Informe a senha do backup."
+    );
+  });
+});
+
+describe("safety backup encryption", () => {
+  const key = new Uint8Array(SAFETY_BACKUP_KEY_BYTES).fill(7);
+  const plaintext = JSON.stringify({ app: "emdia", secret: "Maria" });
+
+  function encryptedEnvelope(): Record<string, unknown> {
+    return JSON.parse(
+      JSON.stringify(encryptSafetyBackupJson(plaintext, key))
+    ) as Record<string, unknown>;
+  }
+
+  function expectSafetyValidationError(raw: string): void {
+    const error = (() => {
+      try {
+        decryptSafetyBackupJson(raw, key);
+        return null;
+      } catch (failure) {
+        return failure;
+      }
+    })();
+    expect(error).toBeInstanceOf(DatabaseError);
+    expect(error).toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "Cópia de segurança inválida ou corrompida.",
+    });
+  }
+
+  it("should encrypt with AES-256-GCM without exposing the plaintext and decrypt back", () => {
+    const envelope = encryptSafetyBackupJson(plaintext, key);
+
+    expect(envelope).toEqual({
+      format: SAFETY_BACKUP_FORMAT,
+      version: SAFETY_BACKUP_VERSION,
+      cipher: { name: ENCRYPTED_BACKUP_CIPHER, nonce: expect.any(String) },
+      ciphertext: expect.any(String),
+    });
+    expect(base64ToBytes(envelope.cipher.nonce)).toHaveLength(12);
+    const serialized = JSON.stringify(envelope);
+    expect(serialized).not.toContain("Maria");
+    expect(serialized).not.toContain('"app"');
+    expect(decryptSafetyBackupJson(serialized, key)).toBe(plaintext);
+  });
+
+  it("should reject decryption with a different key", () => {
+    const serialized = JSON.stringify(encryptSafetyBackupJson(plaintext, key));
+    const otherKey = new Uint8Array(SAFETY_BACKUP_KEY_BYTES).fill(9);
+
+    expect(() => decryptSafetyBackupJson(serialized, otherKey)).toThrow(
+      "Cópia de segurança inválida ou corrompida."
+    );
+  });
+
+  it.each<[string, (envelope: Record<string, unknown>) => unknown]>([
+    ["invalid JSON", () => "{"],
+    ["non-object", () => [1]],
+    ["wrong format", (envelope) => ({ ...envelope, format: "other" })],
+    ["wrong version", (envelope) => ({ ...envelope, version: 2 })],
+    ["missing cipher", (envelope) => ({ ...envelope, cipher: null })],
+    [
+      "wrong cipher",
+      (envelope) => ({
+        ...envelope,
+        cipher: {
+          name: "AES-128-CBC",
+          nonce: bytesToBase64(new Uint8Array(12)),
+        },
+      }),
+    ],
+    [
+      "short nonce",
+      (envelope) => ({
+        ...envelope,
+        cipher: {
+          name: ENCRYPTED_BACKUP_CIPHER,
+          nonce: bytesToBase64(new Uint8Array(8)),
+        },
+      }),
+    ],
+    [
+      "non-string nonce",
+      (envelope) => ({
+        ...envelope,
+        cipher: { name: ENCRYPTED_BACKUP_CIPHER, nonce: 12 },
+      }),
+    ],
+    ["non-string ciphertext", (envelope) => ({ ...envelope, ciphertext: 1 })],
+    ["invalid ciphertext", (envelope) => ({ ...envelope, ciphertext: "@@" })],
+  ])("should reject %s", (_case, mutate) => {
+    const mutated = mutate(encryptedEnvelope());
+    expectSafetyValidationError(
+      typeof mutated === "string" ? mutated : JSON.stringify(mutated)
     );
   });
 });

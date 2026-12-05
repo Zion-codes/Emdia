@@ -5,15 +5,17 @@ import {
   ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { openDatabase } from "../database";
 import { consumeUnreadableDatabaseNotice } from "../database/client";
+import { purgeLegacySafetyBackups } from "../shared/backupFiles";
+import { DatabaseErrorScreen } from "../shared/components/DatabaseErrorScreen";
 import { ModalSheet } from "../shared/components/ModalSheet";
 import { Text } from "../shared/components/Text";
+import { resetLocalData } from "../shared/resetLocalData";
 import { createThemedStyles, useThemedStyles } from "../shared/theme";
-import { layout } from "../theme/layout";
 import {
   controlHeight,
   opacity,
@@ -37,6 +39,8 @@ export function DatabaseProvider({
 }): JSX.Element | null {
   const [state, setState] = useState<DatabaseState>({ status: "loading" });
   const [showUnreadableNotice, setShowUnreadableNotice] = useState(false);
+  const [showResetNotice, setShowResetNotice] = useState(false);
+  const resetNoticePending = useRef(false);
   const styles = useThemedStyles(themedStyles);
 
   useEffect(() => {
@@ -45,6 +49,7 @@ export function DatabaseProvider({
     void openDatabase()
       .then((db) => {
         if (!cancelled) {
+          purgeLegacySafetyBackups();
           if (consumeUnreadableDatabaseNotice()) {
             setShowUnreadableNotice(true);
           }
@@ -67,14 +72,25 @@ export function DatabaseProvider({
   }
 
   if (state.status === "error") {
-    return (
-      <SafeAreaView style={styles.container}>
-        <Text style={styles.title}>Erro ao abrir o banco de dados</Text>
-        <Text style={styles.message}>
-          Não foi possível inicializar os dados locais do aplicativo.
-        </Text>
-      </SafeAreaView>
-    );
+    const retryOpen = async (): Promise<void> => {
+      const db = await openDatabase();
+      purgeLegacySafetyBackups();
+      if (consumeUnreadableDatabaseNotice()) {
+        setShowUnreadableNotice(true);
+      }
+      if (resetNoticePending.current) {
+        resetNoticePending.current = false;
+        setShowResetNotice(true);
+      }
+      setState({ status: "ready", db });
+    };
+
+    const resetData = async (): Promise<void> => {
+      await resetLocalData();
+      resetNoticePending.current = true;
+    };
+
+    return <DatabaseErrorScreen onRetry={retryOpen} onReset={resetData} />;
   }
 
   return (
@@ -89,7 +105,7 @@ export function DatabaseProvider({
         <View style={styles.noticeBody}>
           <Text style={styles.noticeMessage} testID="unreadable-db-message">
             Não foi possível abrir os dados deste aparelho. Se você tem um
-            backup exportado, restaure em Configurações &gt; Backup.
+            backup exportado, restaure em Ajustes &gt; Backup.
           </Text>
           <TouchableOpacity
             onPress={() => setShowUnreadableNotice(false)}
@@ -97,6 +113,29 @@ export function DatabaseProvider({
             accessibilityRole="button"
             accessibilityLabel="Entendi"
             testID="unreadable-db-dismiss-button"
+            style={styles.noticeButton}
+          >
+            <Text style={styles.noticeButtonText}>Entendi</Text>
+          </TouchableOpacity>
+        </View>
+      </ModalSheet>
+      <ModalSheet
+        visible={showResetNotice}
+        onClose={() => setShowResetNotice(false)}
+        title="Dados locais redefinidos"
+        testID="reset-db-modal"
+      >
+        <View style={styles.noticeBody}>
+          <Text style={styles.noticeMessage} testID="reset-db-message">
+            O Em dia começou do zero neste aparelho. Se você tem um backup
+            exportado, restaure em Ajustes &gt; Backup.
+          </Text>
+          <TouchableOpacity
+            onPress={() => setShowResetNotice(false)}
+            activeOpacity={opacity.pressed}
+            accessibilityRole="button"
+            accessibilityLabel="Entendi"
+            testID="reset-db-dismiss-button"
             style={styles.noticeButton}
           >
             <Text style={styles.noticeButtonText}>Entendi</Text>
@@ -118,24 +157,6 @@ export function useDatabase(): SQLite.SQLiteDatabase {
 }
 
 const themedStyles = createThemedStyles((colors) => ({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-    paddingHorizontal: layout.screenPadding,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: spacing.s12,
-  },
-  title: {
-    ...typography.headline,
-    color: colors.text,
-    textAlign: "center",
-  },
-  message: {
-    ...typography.body,
-    color: colors.textMuted,
-    textAlign: "center",
-  },
   noticeBody: {
     gap: spacing.s16,
   },
@@ -144,7 +165,8 @@ const themedStyles = createThemedStyles((colors) => ({
     color: colors.textMuted,
   },
   noticeButton: {
-    height: controlHeight.dialogButton,
+    minHeight: controlHeight.touch,
+    paddingVertical: spacing.s10,
     borderRadius: radii.button,
     backgroundColor: colors.primary,
     alignItems: "center",

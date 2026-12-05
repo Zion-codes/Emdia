@@ -39,3 +39,16 @@ describe("switch track contrast tokens", () => {
     }
   );
 });
+
+describe("destructive solid button tokens", () => {
+  it.each(["light", "dark"] as const)(
+    "meets 4.5:1 contrast between textOnPrimary and dangerSolid in %s mode",
+    (scheme) => {
+      const colors = palettes[scheme];
+      expect(colors.dangerSolid).toBe("#B91C1C");
+      expect(
+        contrastRatio(colors.textOnPrimary, colors.dangerSolid)
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  );
+});

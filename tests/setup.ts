@@ -51,6 +51,16 @@ class MockDirectory {
     mockCreatedDirectories.add(this.uri);
   });
 
+  delete(): void {
+    const prefix = `${this.uri}/`;
+    for (const uri of [...mockFileContents.keys()]) {
+      if (uri.startsWith(prefix)) {
+        mockFileContents.delete(uri);
+      }
+    }
+    mockCreatedDirectories.delete(this.uri);
+  }
+
   list = jest.fn((): MockFile[] => {
     const prefix = `${this.uri}/`;
     const files: MockFile[] = [];

@@ -147,8 +147,9 @@ describe("SettingsScreen", () => {
     });
     mockPickBackupFile.mockResolvedValue(null);
     mockCreateSafetyBackupFile.mockResolvedValue({
-      fileName: "emdia-safety-20260110-100000.json",
-      fileUri: "file:///cache/safety-backups/emdia-safety-20260110-100000.json",
+      fileName: "emdia-safety-20260110-100000.json.enc",
+      fileUri:
+        "file:///documents/safety-backups/emdia-safety-20260110-100000.json.enc",
     });
     mockRestoreDatabaseBackup.mockResolvedValue({
       schemaVersion: 1,

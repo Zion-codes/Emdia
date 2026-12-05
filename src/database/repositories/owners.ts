@@ -96,6 +96,14 @@ export interface OwnerStatement {
 export interface BuildOwnerShareSummaryOptions {
   mode: "total" | "detailed";
   periodLabel: string;
+  type?: OwnerStatementTypeFilter;
+  formatMoney?: (value: number) => string;
+}
+
+export const MAX_SHARE_DETAIL_ITEMS = 200;
+
+export function ownerShareTitle(owner: Owner): string {
+  return owner.isSelf ? "Seu extrato" : `Extrato de ${owner.name}`;
 }
 
 interface OwnerRow {
@@ -541,39 +549,49 @@ function getItemStatusLabel(item: OwnerStatementItem): string {
   return "Pendente";
 }
 
-function formatDayMonthFromDateKey(dueDate: string): string {
-  const [, month, day] = normalizeDateKey(dueDate).split("-");
-  return `${day}/${month}`;
+function formatDueDate(dueDate: string, withYear: boolean): string {
+  const [year, month, day] = normalizeDateKey(dueDate).split("-");
+  return withYear ? `${day}/${month}/${year}` : `${day}/${month}`;
+}
+
+function spansMultipleYears(items: OwnerStatementItem[]): boolean {
+  return (
+    new Set(items.map((item) => normalizeDateKey(item.dueDate).slice(0, 4)))
+      .size > 1
+  );
 }
 
 export function buildOwnerShareSummary(
   statement: OwnerStatement,
   options: BuildOwnerShareSummaryOptions
 ): string {
+  const formatMoney = options.formatMoney ?? formatCurrency;
   const lines: string[] = [
-    `Resumo de ${statement.owner.name} (${options.periodLabel})`,
+    `${ownerShareTitle(statement.owner)} (${options.periodLabel})`,
     "",
   ];
 
   const { totals } = statement;
 
   if (totals.incomeTotal > 0) {
-    lines.push(`Entradas: ${formatCurrency(totals.incomeTotal)}`);
-    lines.push(`  Recebido: ${formatCurrency(totals.incomePaidTotal)}`);
-    lines.push(`  A receber: ${formatCurrency(totals.incomePendingTotal)}`);
+    lines.push(`Entradas: ${formatMoney(totals.incomeTotal)}`);
+    lines.push(`  Recebido: ${formatMoney(totals.incomePaidTotal)}`);
+    lines.push(`  A receber: ${formatMoney(totals.incomePendingTotal)}`);
   }
 
   if (totals.expenseTotal > 0) {
-    lines.push(`Saídas: ${formatCurrency(totals.expenseTotal)}`);
-    lines.push(`  Pago: ${formatCurrency(totals.expensePaidTotal)}`);
-    lines.push(`  Pendente: ${formatCurrency(totals.expensePendingTotal)}`);
+    lines.push(`Saídas: ${formatMoney(totals.expenseTotal)}`);
+    lines.push(`  Pago: ${formatMoney(totals.expensePaidTotal)}`);
+    lines.push(`  Pendente: ${formatMoney(totals.expensePendingTotal)}`);
 
     if (totals.expenseOverdueTotal > 0) {
-      lines.push(`  Em atraso: ${formatCurrency(totals.expenseOverdueTotal)}`);
+      lines.push(`  Em atraso: ${formatMoney(totals.expenseOverdueTotal)}`);
     }
   }
 
-  lines.push(`Saldo líquido: ${formatCurrency(totals.netTotal)}`);
+  if (options.type === undefined) {
+    lines.push(`Saldo líquido: ${formatMoney(totals.netTotal)}`);
+  }
 
   if (options.mode === "detailed") {
     lines.push("");
@@ -581,7 +599,9 @@ export function buildOwnerShareSummary(
       lines.push("Nenhum lançamento no período.");
     } else {
       lines.push("Lançamentos:");
-      for (const item of statement.items) {
+      const shown = statement.items.slice(0, MAX_SHARE_DETAIL_ITEMS);
+      const withYear = statement.period === "all" || spansMultipleYears(shown);
+      for (const item of shown) {
         const installmentLabel =
           item.installmentsCount > 1
             ? ` (${item.number}/${item.installmentsCount})`
@@ -589,7 +609,15 @@ export function buildOwnerShareSummary(
         const sign = item.type === "INCOME" ? "+" : "-";
         const statusLabel = getItemStatusLabel(item);
         lines.push(
-          `• ${formatDayMonthFromDateKey(item.dueDate)} - ${item.transactionName}${installmentLabel}: ${sign}${formatCurrency(item.amount)} (${statusLabel})`
+          `• ${formatDueDate(item.dueDate, withYear)} - ${item.transactionName}${installmentLabel}: ${sign}${formatMoney(item.amount)} (${statusLabel})`
+        );
+      }
+      const remaining = totals.totalCount - shown.length;
+      if (remaining > 0) {
+        lines.push(
+          remaining === 1
+            ? "… e mais 1 lançamento."
+            : `… e mais ${remaining} lançamentos.`
         );
       }
     }

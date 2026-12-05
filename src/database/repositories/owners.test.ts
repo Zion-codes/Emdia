@@ -213,7 +213,7 @@ describe("owners repository", () => {
       mode: "total",
       periodLabel: "Março/2026",
     });
-    expect(totalSummary).toContain("Resumo de Carlos (Março/2026)");
+    expect(totalSummary).toContain("Extrato de Carlos (Março/2026)");
     expect(totalSummary).toContain("Entradas: R$");
     expect(totalSummary).toContain("  Recebido:");
     expect(totalSummary).toContain("  A receber:");
@@ -228,8 +228,10 @@ describe("owners repository", () => {
       periodLabel: "Todos",
     });
     expect(detailedSummary).toContain("Lançamentos:");
-    expect(detailedSummary).toContain("• 20/02 - Compra Supermercado (1/2):");
-    expect(detailedSummary).toContain("• 10/03 - Reembolso:");
+    expect(detailedSummary).toContain(
+      "• 20/02/2026 - Compra Supermercado (1/2):"
+    );
+    expect(detailedSummary).toContain("• 10/03/2026 - Reembolso:");
     expect(detailedSummary).toContain("(1/2)");
     expect(detailedSummary).toContain("(Em atraso)");
     expect(detailedSummary).toContain("(Pago)");

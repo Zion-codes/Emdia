@@ -1,6 +1,7 @@
 import { Share } from "react-native";
 import {
   buildOwnerShareSummary,
+  ownerShareTitle,
   type BuildOwnerShareSummaryOptions,
   type OwnerStatement,
 } from "../database/repositories/owners";
@@ -13,7 +14,7 @@ export async function shareOwnerStatementSummary(
 ): Promise<ShareResult> {
   try {
     const message = buildOwnerShareSummary(statement, options);
-    const title = `Resumo de ${statement.owner.name}`;
+    const title = ownerShareTitle(statement.owner);
     const result = await Share.share({ message, title });
 
     if (result.action === Share.sharedAction) {

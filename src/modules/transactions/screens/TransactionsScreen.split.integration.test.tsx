@@ -53,7 +53,18 @@ describe("dividir compra na criação com SQLite real em memória", () => {
     );
     await fireEvent.press(screen.getByTestId("tx-form-invoice"));
     await fireEvent.press(screen.getByTestId(`tx-form-invoice-${card.id}`));
+    await fireEvent.press(screen.getByTestId("tx-form-due-date"));
+    await fireEvent(
+      screen.getByTestId("native-date-time-picker"),
+      "onChange",
+      { type: "set", nativeEvent: {} },
+      new Date(2026, 10, 12)
+    );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-notes-input"),
+      "Dividida com Maria"
+    );
     await fireEvent(
       screen.getByTestId("tx-form-split-switch"),
       "valueChange",
@@ -61,7 +72,7 @@ describe("dividir compra na criação com SQLite real em memória", () => {
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(screen.getByTestId("tx-form-split-remainder")).toHaveTextContent(
-      "1 centavo a mais para Você."
+      "1 centavo a mais para você."
     );
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
 
@@ -72,10 +83,18 @@ describe("dividir compra na criação com SQLite real em memória", () => {
         )
       ).toBeTruthy()
     );
-    const rows = await env.db.getAllAsync<{ group_id: string | null }>(
-      "SELECT group_id FROM transactions WHERE deleted_at IS NULL"
+    const rows = await env.db.getAllAsync<{
+      group_id: string | null;
+      notes: string | null;
+      purchase_date: string | null;
+    }>(
+      "SELECT group_id, notes, purchase_date FROM transactions WHERE deleted_at IS NULL"
     );
     expect(rows).toHaveLength(2);
+    expect(rows.map((row) => [row.notes, row.purchase_date])).toEqual([
+      ["Dividida com Maria", "2026-11-12"],
+      ["Dividida com Maria", "2026-11-12"],
+    ]);
     expect(rows[0].group_id).not.toBeNull();
     const group = await getTransactionGroup(env.db, rows[0].group_id!);
     const byOwner = Object.fromEntries(
@@ -148,4 +167,69 @@ describe("dividir compra na criação com SQLite real em memória", () => {
     );
     await waitFor(async () => expect(await count()).toBe(4));
   });
+
+  it.each([
+    ["1000", 1000],
+    ["1001", 1001],
+  ])(
+    "divide %s por parcela igualmente e cada mês soma exatamente o valor da parcela",
+    async (typed, perInstallmentCents) => {
+      await createOwner(env.db, { name: "Maria" });
+      await env.renderScreens(<TransactionsScreen />);
+
+      await fireEvent.press(
+        await screen.findByTestId("add-transaction-button")
+      );
+      await fireEvent.changeText(
+        await screen.findByTestId("tx-form-name-input"),
+        "Academia"
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+      await fireEvent.changeText(
+        screen.getByTestId("tx-form-installments-input"),
+        "3"
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-amount-mode-per"));
+      await fireEvent.changeText(
+        screen.getByTestId("tx-form-amount-input"),
+        typed
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+      await fireEvent(
+        screen.getByTestId("tx-form-split-switch"),
+        "valueChange",
+        true
+      );
+      await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+
+      await waitFor(() =>
+        expect(
+          within(screen.getByTestId("snackbar")).getByText(
+            "Lançamento criado e dividido"
+          )
+        ).toBeTruthy()
+      );
+      const months = await env.db.getAllAsync<{
+        number: number;
+        total: number;
+      }>(
+        `SELECT i.number, SUM(i.amount) AS total
+         FROM installments i
+         INNER JOIN transactions t ON t.id = i.transaction_id
+         WHERE t.deleted_at IS NULL AND i.deleted_at IS NULL
+         GROUP BY i.number
+         ORDER BY i.number`
+      );
+      expect(months.map((month) => month.total)).toEqual([
+        perInstallmentCents,
+        perInstallmentCents,
+        perInstallmentCents,
+      ]);
+      const total = await env.db.getFirstAsync<{ total: number }>(
+        "SELECT SUM(amount) AS total FROM transactions WHERE deleted_at IS NULL"
+      );
+      expect(total?.total).toBe(perInstallmentCents * 3);
+    }
+  );
 });

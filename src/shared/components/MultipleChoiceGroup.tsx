@@ -26,6 +26,7 @@ export function MultipleChoiceGroup<Id extends string>({
   helperText,
   errorMessage,
   firstOptionRef,
+  accessibilityHint,
   testID,
 }: {
   label: string;
@@ -35,6 +36,7 @@ export function MultipleChoiceGroup<Id extends string>({
   helperText?: string;
   errorMessage?: string;
   firstOptionRef?: Ref<View>;
+  accessibilityHint?: string;
   testID: string;
 }): JSX.Element {
   const styles = useThemedStyles(themedStyles);
@@ -53,6 +55,7 @@ export function MultipleChoiceGroup<Id extends string>({
               ref={index === 0 ? firstOptionRef : undefined}
               accessibilityRole="checkbox"
               accessibilityLabel={option.label}
+              accessibilityHint={accessibilityHint}
               accessibilityState={{ checked, disabled }}
               {...invalid(Boolean(errorMessage))}
               {...describedBy(errorMessage ? errorID : undefined)}
@@ -65,9 +68,18 @@ export function MultipleChoiceGroup<Id extends string>({
                 (pressed || disabled) && styles.dimmed,
               ]}
             >
-              {checked && (
-                <Icon name="checkmark" size={16} color={colors.accent} />
-              )}
+              <View
+                style={styles.checkSlot}
+                testID={`${testID}-${option.id}-check`}
+              >
+                {checked && (
+                  <Icon
+                    name="checkmark"
+                    size={CHECK_ICON_SIZE}
+                    color={colors.accent}
+                  />
+                )}
+              </View>
               <Text style={styles.choiceLabel}>{option.label}</Text>
             </Pressable>
           );
@@ -92,6 +104,8 @@ export function MultipleChoiceGroup<Id extends string>({
   );
 }
 
+const CHECK_ICON_SIZE = 16;
+
 const themedStyles = createThemedStyles((colors) => ({
   group: { gap: spacing.s6 },
   label: { ...typography.label, color: colors.text },
@@ -100,6 +114,7 @@ const themedStyles = createThemedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.s4,
+    maxWidth: "100%",
     minHeight: controlHeight.touch,
     paddingHorizontal: spacing.s12,
     borderRadius: radii.control,
@@ -111,7 +126,8 @@ const themedStyles = createThemedStyles((colors) => ({
     backgroundColor: colors.accentMuted,
     borderColor: colors.accent,
   },
-  choiceLabel: { ...typography.label, color: colors.text },
+  checkSlot: { width: CHECK_ICON_SIZE, height: CHECK_ICON_SIZE },
+  choiceLabel: { ...typography.label, color: colors.text, flexShrink: 1 },
   dimmed: { opacity: opacity.disabled },
   helper: { ...typography.meta, color: colors.textMuted },
   error: { ...typography.meta, color: colors.danger },

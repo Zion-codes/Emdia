@@ -10,7 +10,7 @@ export const MAX_SPLIT_OWNERS = 10;
 
 export type SplitMode = "equal" | "custom";
 
-export type SplitOwner = { id: string; name: string };
+export type SplitOwner = { id: string; name: string; isSelf: boolean };
 
 export type SplitErrors = {
   owners?: string;
@@ -19,6 +19,8 @@ export type SplitErrors = {
 };
 
 export const SPLIT_OWNERS_FOCUS_KEY = "split-owners";
+
+export const SPLIT_SUM_FOCUS_KEY = "split-sum";
 
 export function splitPartFocusKey(ownerId: string): string {
   return `split-part-${ownerId}`;
@@ -31,7 +33,20 @@ export function orderSplitOwners(owners: Owner[]): SplitOwner[] {
   ].map((owner) => ({
     id: owner.id,
     name: owner.isSelf ? "Você" : owner.name,
+    isSelf: owner.isSelf,
   }));
+}
+
+function partReference(owner: SplitOwner): string {
+  return owner.isSelf ? "sua parte" : `parte de ${owner.name}`;
+}
+
+export function partLabel(owner: SplitOwner): string {
+  return owner.isSelf ? "Sua parte" : `Parte de ${owner.name}`;
+}
+
+export function remainderName(owner: SplitOwner): string {
+  return owner.isSelf ? "você" : owner.name;
 }
 
 export function defaultSplitOwnerIds(
@@ -58,8 +73,30 @@ export function formatNameList(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
 }
 
-export function remainderMessage(names: string[]): string {
-  return `1 centavo a mais para ${formatNameList(names)}.`;
+export function remainderMessage(
+  names: string[],
+  perInstallment: boolean
+): string {
+  const scope = perInstallment ? " por parcela" : "";
+  return `1 centavo a mais${scope} para ${formatNameList(names)}.`;
+}
+
+export function partInstallmentsText(
+  cents: number,
+  installmentsCount: number,
+  remainderDistribution: RemainderDistribution,
+  formatMoney: (value: number) => string
+): string {
+  if (cents < installmentsCount) {
+    return `${installmentsCount}x de ${formatMoney(0)}`;
+  }
+  const baseCents = Math.floor(cents / installmentsCount);
+  const remainder = cents % installmentsCount;
+  const regular = `${installmentsCount}x de ${formatMoney(baseCents / 100)}`;
+  if (remainder === 0) return regular;
+  const edge = remainderDistribution === "first" ? "primeira" : "última";
+  const position = remainder === 1 ? edge : `${edge}s ${remainder}`;
+  return `${regular}, ${position} de ${formatMoney((baseCents + 1) / 100)}`;
 }
 
 export function parseInputCents(value: string): number {
@@ -86,10 +123,10 @@ export function validateSplit({
   }
   owners.forEach((owner, index) => {
     if (mode === "custom" && cents[index] === 0) {
-      errors.parts[owner.id] = `Informe a parte de ${owner.name}.`;
+      errors.parts[owner.id] = `Informe a ${partReference(owner)}.`;
     } else if (cents[index] < installmentsCount) {
       errors.parts[owner.id] =
-        `A parte de ${owner.name} precisa ter pelo menos 1 centavo por parcela.`;
+        `A ${partReference(owner)} precisa ter pelo menos 1 centavo por parcela. Reduza as parcelas ou aumente o total.`;
     }
   });
   const sum = cents.reduce((total, value) => total + value, 0);
@@ -106,21 +143,28 @@ export function firstSplitFocusKey(
   if (errors.owners) return SPLIT_OWNERS_FOCUS_KEY;
   const invalidOwner = owners.find((owner) => errors.parts[owner.id]);
   if (invalidOwner) return splitPartFocusKey(invalidOwner.id);
-  if (errors.sum) return splitPartFocusKey(owners[0].id);
+  if (errors.sum) return SPLIT_SUM_FOCUS_KEY;
   return null;
 }
 
-export function buildSplitParts(
-  owners: SplitOwner[],
-  cents: number[],
-  installmentsCount: number,
-  remainderDistribution: RemainderDistribution
-): SplitPartInput[] {
+export function buildSplitParts({
+  owners,
+  cents,
+  installmentsCount,
+  remainderDistribution,
+  perInstallmentCents,
+}: {
+  owners: SplitOwner[];
+  cents: number[];
+  installmentsCount: number;
+  remainderDistribution: RemainderDistribution;
+  perInstallmentCents: number[] | null;
+}): SplitPartInput[] {
   return owners.map((owner, index) => ({
     ownerId: owner.id,
-    amount: cents[index] / 100,
+    amount: (perInstallmentCents?.[index] ?? cents[index]) / 100,
     installmentsCount,
-    amountMode: "total",
+    amountMode: perInstallmentCents ? "per_installment" : "total",
     remainderDistribution,
   }));
 }

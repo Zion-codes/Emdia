@@ -1,5 +1,10 @@
-import { type JSX, type Ref } from "react";
-import { TextInput, TouchableOpacity, View } from "react-native";
+import { type ComponentRef, type JSX, type Ref } from "react";
+import {
+  Text as NativeText,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { MoneyInput } from "../../../shared/components/MoneyInput";
 import { MultipleChoiceGroup } from "../../../shared/components/MultipleChoiceGroup";
 import { Text } from "../../../shared/components/Text";
@@ -7,8 +12,9 @@ import { useThemedStyles } from "../../../shared/theme";
 import { opacity } from "../../../theme/tokens";
 import {
   MAX_SPLIT_OWNERS,
-  remainderMessage,
+  partLabel,
   SPLIT_OWNERS_FOCUS_KEY,
+  SPLIT_SUM_FOCUS_KEY,
   type SplitMode,
   type SplitOwner,
   splitPartFocusKey,
@@ -33,13 +39,17 @@ type SplitPurchaseStepProps = {
   onModeChange: (mode: SplitMode) => void;
   parts: SplitPartRow[];
   onPartChange: (ownerId: string, value: string) => void;
-  remainderNames: string[];
+  remainderText: string | null;
   totalCents: number;
   sumError?: string;
   isHidden: boolean;
   formatMoney: (value: number) => string;
   firstOwnerRef: Ref<View>;
   registerPartRef: (ownerId: string, node: TextInput | null) => void;
+  registerAlertRef: (
+    key: string,
+    node: ComponentRef<typeof NativeText> | null
+  ) => void;
   onFieldLayout: (key: string, y: number) => void;
 };
 
@@ -58,13 +68,14 @@ export function SplitPurchaseStep({
   onModeChange,
   parts,
   onPartChange,
-  remainderNames,
+  remainderText,
   totalCents,
   sumError,
   isHidden,
   formatMoney,
   firstOwnerRef,
   registerPartRef,
+  registerAlertRef,
   onFieldLayout,
 }: SplitPurchaseStepProps): JSX.Element {
   const styles = useThemedStyles(transactionFormStyles);
@@ -113,6 +124,7 @@ export function SplitPurchaseStep({
           }
           errorMessage={ownersError}
           firstOptionRef={firstOwnerRef}
+          accessibilityHint="Marque para incluir na divisão"
           testID="tx-form-split-owner"
         />
       </View>
@@ -168,6 +180,11 @@ export function SplitPurchaseStep({
               <Text style={styles.helperText}>{part.meta}</Text>
               {part.error ? (
                 <Text
+                  ref={(node) =>
+                    registerAlertRef(splitPartFocusKey(part.owner.id), node)
+                  }
+                  accessible
+                  accessibilityRole="alert"
                   accessibilityLiveRegion="polite"
                   style={styles.fieldErrorText}
                   testID={`tx-form-split-part-${part.owner.id}-error`}
@@ -183,21 +200,30 @@ export function SplitPurchaseStep({
                 value={part.value}
                 ref={(node) => registerPartRef(part.owner.id, node)}
                 onChangeValue={(value) => onPartChange(part.owner.id, value)}
-                accessibilityLabel={`Parte de ${part.owner.name}`}
+                accessibilityLabel={partLabel(part.owner)}
                 errorMessage={part.error}
                 testID={`tx-form-split-part-${part.owner.id}`}
               />
+              {part.error ? null : (
+                <Text style={styles.helperText}>{part.meta}</Text>
+              )}
             </>
           )}
         </View>
       ))}
-      {mode === "equal" && remainderNames.length > 0 ? (
+      {mode === "equal" && remainderText ? (
         <Text style={styles.helperText} testID="tx-form-split-remainder">
-          {remainderMessage(remainderNames)}
+          {remainderText}
         </Text>
       ) : null}
       {mode === "custom" ? (
-        <View style={styles.previewBox} testID="tx-form-split-sum">
+        <View
+          style={styles.previewBox}
+          onLayout={(event) =>
+            onFieldLayout(SPLIT_SUM_FOCUS_KEY, event.nativeEvent.layout.y)
+          }
+          testID="tx-form-split-sum"
+        >
           <Text
             accessibilityLiveRegion="polite"
             style={sumStatus.style}
@@ -214,6 +240,9 @@ export function SplitPurchaseStep({
           )}
           {sumError ? (
             <Text
+              ref={(node) => registerAlertRef(SPLIT_SUM_FOCUS_KEY, node)}
+              accessible
+              accessibilityRole="alert"
               accessibilityLiveRegion="polite"
               style={styles.fieldErrorText}
               testID="tx-form-split-sum-error"

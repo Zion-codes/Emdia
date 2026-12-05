@@ -8,6 +8,7 @@ import {
 } from "react";
 import { getSwitchTrackColors } from "../../../theme/colors";
 import {
+  AccessibilityInfo,
   Alert,
   ScrollView,
   Switch,
@@ -63,6 +64,9 @@ import {
   firstSplitFocusKey,
   orderSplitOwners,
   parseInputCents,
+  partInstallmentsText,
+  remainderMessage,
+  remainderName,
   SPLIT_OWNERS_FOCUS_KEY,
   type SplitErrors,
   type SplitMode,
@@ -243,6 +247,7 @@ function TransactionFormContent({
   const [splitMode, setSplitMode] = useState<SplitMode>("equal");
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>({});
   const [splitErrors, setSplitErrors] = useState<SplitErrors>({ parts: {} });
+  const [splitOffSnapshot, setSplitOffSnapshot] = useState<string | null>(null);
 
   const [initialSnapshot, setInitialSnapshot] =
     useState<TransactionDraftSnapshot>(() => ({
@@ -367,8 +372,12 @@ function TransactionFormContent({
         }
       : null,
   };
-  const isDirty =
-    JSON.stringify(currentSnapshot) !== JSON.stringify(initialSnapshot);
+  const currentSnapshotKey = JSON.stringify(currentSnapshot);
+  const isDirty = currentSnapshotKey !== JSON.stringify(initialSnapshot);
+  const showsSplitOffNotice = splitOffSnapshot === currentSnapshotKey;
+  if (splitOffSnapshot !== null && !showsSplitOffNotice) {
+    setSplitOffSnapshot(null);
+  }
 
   useEffect(() => {
     if (
@@ -409,7 +418,10 @@ function TransactionFormContent({
             : field === "owner"
               ? ownerRef.current
               : (splitFocusRefs.current[field] ?? null);
-    if (!input) return;
+    if (!input) {
+      pendingFocus.current = null;
+      return;
+    }
     focusFrame.current = requestAnimationFrame(() => {
       if (pendingFocus.current !== field) return;
       scrollRef.current?.scrollTo({
@@ -611,11 +623,31 @@ function TransactionFormContent({
   const handleRecurrenceToggle = (nextValue: boolean): void => {
     setRecurrence(nextValue);
     if (nextValue) setSplitEnabled(false);
+    setSplitOffSnapshot(
+      nextValue && splitEnabled
+        ? JSON.stringify({ ...currentSnapshot, recurrence: true, split: null })
+        : null
+    );
   };
 
   const splitInstallments = isInstallmentsMultiple ? parsedInstallments : 1;
   const splitTotalCents = Math.round(preview.totalAmount * 100);
-  const equalShares = computeEqualShares(splitTotalCents, splitSelected.length);
+  const splitsPerInstallment =
+    isInstallmentsMultiple && amountMode === "per_installment";
+  const splitRemainderDistribution: RemainderDistribution = splitsPerInstallment
+    ? "last"
+    : remainderDistribution;
+  const splitBaseCents = splitsPerInstallment
+    ? Math.round(preview.firstAmount * 100)
+    : splitTotalCents;
+  const baseShares = computeEqualShares(splitBaseCents, splitSelected.length);
+  const perInstallmentShares = splitsPerInstallment ? baseShares : null;
+  const equalShares = baseShares.map((cents) =>
+    splitsPerInstallment ? cents * splitInstallments : cents
+  );
+  const remainderNames = splitSelected
+    .slice(0, splitBaseCents % splitSelected.length)
+    .map(remainderName);
   const splitValues = splitSelected.map(
     (owner, index) =>
       splitAmounts[owner.id] ?? formatAmountInput(equalShares[index] / 100)
@@ -626,14 +658,12 @@ function TransactionFormContent({
     owner,
     cents: splitCents[index],
     value: splitValues[index],
-    meta: `${splitInstallments}x de ${formatMoney(
-      getInstallmentPreview({
-        amount: splitCents[index] / 100,
-        installmentsCount: splitInstallments,
-        amountMode: "total",
-        remainderDistribution,
-      }).firstAmount
-    )}`,
+    meta: partInstallmentsText(
+      splitCents[index],
+      splitInstallments,
+      splitRemainderDistribution,
+      formatMoney
+    ),
     error: splitErrors.parts[owner.id],
   }));
 
@@ -651,6 +681,7 @@ function TransactionFormContent({
   const handleSplitModeChange = (mode: SplitMode): void => {
     setSplitMode(mode);
     setSplitErrors((current) => ({ ...current, parts: {}, sum: undefined }));
+    setDuplicateConflict(false);
   };
 
   const handleSplitPartChange = (id: string, value: string): void => {
@@ -695,6 +726,16 @@ function TransactionFormContent({
   }
 
   const submitForm = async (allowDuplicate: boolean): Promise<void> => {
+    if (submitInProgress.current) return;
+    submitInProgress.current = true;
+    try {
+      await saveForm(allowDuplicate);
+    } finally {
+      submitInProgress.current = false;
+    }
+  };
+
+  const saveForm = async (allowDuplicate: boolean): Promise<void> => {
     const validationErrors = validateTransactionForm({
       name,
       amount: amountInput,
@@ -739,7 +780,6 @@ function TransactionFormContent({
     const trimmedName = name.trim();
 
     setErrorMessage(null);
-    submitInProgress.current = true;
     setIsSubmitting(true);
 
     try {
@@ -801,12 +841,14 @@ function TransactionFormContent({
           invoiceId,
           notes: normalizedNotes,
           allowDuplicate,
-          parts: buildSplitParts(
-            splitSelected,
-            splitCents,
-            splitInstallments,
-            remainderDistribution
-          ),
+          parts: buildSplitParts({
+            owners: splitSelected,
+            cents: splitCents,
+            installmentsCount: splitInstallments,
+            remainderDistribution: splitRemainderDistribution,
+            perInstallmentCents:
+              splitMode === "equal" ? perInstallmentShares : null,
+          }),
         });
       } else {
         await createTransaction(db, {
@@ -845,7 +887,6 @@ function TransactionFormContent({
         );
       }
     } finally {
-      submitInProgress.current = false;
       setIsSubmitting(false);
     }
   };
@@ -1048,6 +1089,16 @@ function TransactionFormContent({
                 />
               </View>
             )}
+            {showsSplitOffNotice ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.helperText}
+                testID="tx-form-split-off-notice"
+              >
+                A divisão foi desligada porque lançamentos recorrentes não podem
+                ser divididos.
+              </Text>
+            ) : null}
             <View
               style={styles.fieldGroup}
               onLayout={(event) => {
@@ -1483,9 +1534,11 @@ function TransactionFormContent({
             onModeChange={handleSplitModeChange}
             parts={splitParts}
             onPartChange={handleSplitPartChange}
-            remainderNames={splitSelected
-              .slice(0, splitTotalCents % splitSelected.length)
-              .map((owner) => owner.name)}
+            remainderText={
+              remainderNames.length > 0
+                ? remainderMessage(remainderNames, splitsPerInstallment)
+                : null
+            }
             totalCents={splitTotalCents}
             sumError={splitErrors.sum}
             isHidden={isHidden}
@@ -1495,6 +1548,14 @@ function TransactionFormContent({
             }}
             registerPartRef={(ownerId, node) => {
               splitFocusRefs.current[splitPartFocusKey(ownerId)] = node;
+            }}
+            registerAlertRef={(key, node) => {
+              splitFocusRefs.current[key] = node
+                ? {
+                    focus: () =>
+                      AccessibilityInfo.sendAccessibilityEvent(node, "focus"),
+                  }
+                : null;
             }}
             onFieldLayout={(key, y) => {
               fieldPositions.current[key] = y;

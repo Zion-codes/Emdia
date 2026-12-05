@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { createRef } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { MultipleChoiceGroup } from "./MultipleChoiceGroup";
 
 const options = [
@@ -57,5 +57,35 @@ describe("MultipleChoiceGroup", () => {
       "Selecione mais."
     );
     expect(screen.getByRole("checkbox", { name: "Ana" })).not.toBeChecked();
+  });
+
+  it("should let long labels wrap and keep the pill width when checked", async () => {
+    await render(
+      <MultipleChoiceGroup
+        label="Quem divide"
+        options={options}
+        values={["a"]}
+        onToggle={jest.fn()}
+        accessibilityHint="Marque para incluir na divisão"
+        testID="choices"
+      />
+    );
+
+    const ana = screen.getByRole("checkbox", { name: "Ana" });
+    const bia = screen.getByRole("checkbox", { name: "Bia" });
+    expect(ana).toHaveStyle({ maxWidth: "100%" });
+    expect(ana.props.accessibilityHint).toBe("Marque para incluir na divisão");
+    expect(screen.getByText("Ana")).toHaveStyle({ flexShrink: 1 });
+    const checkedSlot = StyleSheet.flatten(
+      screen.getByTestId("choices-a-check").props.style
+    );
+    const emptySlot = StyleSheet.flatten(
+      screen.getByTestId("choices-b-check").props.style
+    );
+    expect(checkedSlot).toEqual(emptySlot);
+    expect(emptySlot).toEqual(expect.objectContaining({ width: 16 }));
+    expect(screen.getByTestId("choices-a-check").children).toHaveLength(1);
+    expect(screen.getByTestId("choices-b-check").children).toHaveLength(0);
+    expect(bia.props.accessibilityHint).toBe("Marque para incluir na divisão");
   });
 });

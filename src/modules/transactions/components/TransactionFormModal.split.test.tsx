@@ -7,8 +7,15 @@ import {
   within,
 } from "@testing-library/react-native";
 import * as SQLite from "expo-sqlite";
-import { Alert, ScrollView, TextInput, View } from "react-native";
 import {
+  AccessibilityInfo,
+  Alert,
+  ScrollView,
+  TextInput,
+  View,
+} from "react-native";
+import {
+  type Category,
   createSplitTransaction,
   createTransaction,
   DatabaseError,
@@ -73,7 +80,8 @@ const cardInvoice: Invoice = {
 async function renderForm(
   owners: Owner[],
   props: { onClose?: () => void; onSuccess?: () => void } = {},
-  invoices: Invoice[] = []
+  invoices: Invoice[] = [],
+  categories: Category[] = []
 ): Promise<void> {
   await render(
     <TransactionFormModal
@@ -81,7 +89,7 @@ async function renderForm(
       onClose={props.onClose ?? jest.fn()}
       onSuccess={props.onSuccess ?? jest.fn()}
       editingItem={null}
-      categories={[]}
+      categories={categories}
       owners={owners}
       invoices={invoices}
     />
@@ -120,6 +128,43 @@ async function openSplitStep(amount: string, installments = "1") {
   await fillFirstSteps(amount, installments);
   await enableSplit();
   await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+}
+
+async function fillAmountStep(
+  amount: string,
+  installments: string,
+  options: { perInstallment?: boolean; remainderFirst?: boolean } = {}
+): Promise<void> {
+  await fireEvent.changeText(
+    screen.getByTestId("tx-form-name-input"),
+    "Mercado"
+  );
+  await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+  await fireEvent.changeText(
+    screen.getByTestId("tx-form-installments-input"),
+    installments
+  );
+  if (options.remainderFirst) {
+    await fireEvent.press(screen.getByTestId("tx-form-remainder-first"));
+  }
+  if (options.perInstallment) {
+    await fireEvent.press(screen.getByTestId("tx-form-amount-mode-per"));
+  }
+  await fireEvent.changeText(
+    screen.getByTestId("tx-form-amount-input"),
+    amount
+  );
+  await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+  await enableSplit();
+  await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+}
+
+async function pressTwice(testID: string): Promise<void> {
+  const button = screen.getByTestId(testID);
+  await act(async () => {
+    button.props.onClick({ nativeEvent: {} });
+    button.props.onClick({ nativeEvent: {} });
+  });
 }
 
 const pill = (name: string) => screen.getByRole("checkbox", { name });
@@ -187,11 +232,17 @@ describe("TransactionFormModal split purchase", () => {
     expect(screen.getByText("Passo 3 de 4")).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    expect(screen.queryByTestId("tx-form-split-off-notice")).toBeNull();
     await fireEvent(
       screen.getByTestId("tx-form-recurrence-switch"),
       "valueChange",
       true
     );
+    const notice = screen.getByTestId("tx-form-split-off-notice");
+    expect(notice).toHaveTextContent(
+      "A divisão foi desligada porque lançamentos recorrentes não podem ser divididos."
+    );
+    expect(notice.props.accessibilityLiveRegion).toBe("polite");
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
 
     expect(screen.getByText("Passo 3 de 3")).toBeTruthy();
@@ -201,6 +252,19 @@ describe("TransactionFormModal split purchase", () => {
     );
 
     await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    expect(screen.getByTestId("tx-form-split-off-notice")).toBeTruthy();
+    await fireEvent(
+      screen.getByTestId("tx-form-recurrence-switch"),
+      "valueChange",
+      false
+    );
+    expect(screen.queryByTestId("tx-form-split-off-notice")).toBeNull();
+    await fireEvent(
+      screen.getByTestId("tx-form-recurrence-switch"),
+      "valueChange",
+      true
+    );
+    expect(screen.queryByTestId("tx-form-split-off-notice")).toBeNull();
     await fireEvent(
       screen.getByTestId("tx-form-recurrence-switch"),
       "valueChange",
@@ -208,6 +272,30 @@ describe("TransactionFormModal split purchase", () => {
     );
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     expect(screen.getByTestId("tx-form-split-switch")).toBeEnabled();
+  });
+
+  it("hides the split off notice as soon as something else changes", async () => {
+    await renderForm(twoOwners);
+    await fillFirstSteps("100");
+    await enableSplit();
+    await fireEvent.press(screen.getByTestId("tx-form-cancel-button"));
+    await fireEvent(
+      screen.getByTestId("tx-form-recurrence-switch"),
+      "valueChange",
+      true
+    );
+    expect(screen.getByTestId("tx-form-split-off-notice")).toBeTruthy();
+
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "200"
+    );
+    expect(screen.queryByTestId("tx-form-split-off-notice")).toBeNull();
+    await fireEvent.changeText(
+      screen.getByTestId("tx-form-amount-input"),
+      "100"
+    );
+    expect(screen.queryByTestId("tx-form-split-off-notice")).toBeNull();
   });
 
   it("turns the wizard into four steps and keeps everything when going back", async () => {
@@ -260,6 +348,9 @@ describe("TransactionFormModal split purchase", () => {
       .getAllByRole("checkbox")
       .map((item) => item.props.accessibilityLabel);
     expect(labels).toEqual(["Você", "Maria"]);
+    expect(pill("Maria").props.accessibilityHint).toBe(
+      "Marque para incluir na divisão"
+    );
     expect(pill("Você")).toBeChecked();
     expect(pill("Maria")).toBeChecked();
     expect(screen.getByTestId("tx-form-split-summary")).toHaveTextContent(
@@ -291,15 +382,17 @@ describe("TransactionFormModal split purchase", () => {
     expect(within(rows[0]).getByText("2x de R$ 16.67")).toBeTruthy();
     expect(within(rows[1]).getByText("R$ 33.34")).toBeTruthy();
     expect(within(rows[2]).getByText("R$ 33.33")).toBeTruthy();
-    expect(within(rows[2]).getByText("2x de R$ 16.66")).toBeTruthy();
+    expect(
+      within(rows[2]).getByText("2x de R$ 16.66, última de R$ 16.67")
+    ).toBeTruthy();
     expect(screen.getByTestId("tx-form-split-remainder")).toHaveTextContent(
-      "1 centavo a mais para Você e Maria."
+      "1 centavo a mais para você e Maria."
     );
     expect(screen.queryByTestId("tx-form-split-sum")).toBeNull();
 
     await fireEvent.press(pill("João"));
     expect(screen.getByTestId("tx-form-split-remainder")).toHaveTextContent(
-      "1 centavo a mais para Você."
+      "1 centavo a mais para você."
     );
   });
 
@@ -341,6 +434,9 @@ describe("TransactionFormModal split purchase", () => {
     expect(partInput("maria")).toHaveDisplayValue("50,00");
     expect(
       partInput("maria").props.accessibilityLabel.startsWith("Parte de Maria")
+    ).toBe(true);
+    expect(
+      partInput("me").props.accessibilityLabel.startsWith("Sua parte")
     ).toBe(true);
     const status = screen.getByTestId("tx-form-split-sum-status");
     expect(status).toHaveTextContent("A soma confere com o total.");
@@ -412,6 +508,9 @@ describe("TransactionFormModal split purchase", () => {
     const frames = captureFrames();
     const focus = (TextInput.prototype as unknown as { focus: jest.Mock })
       .focus;
+    const announce = jest
+      .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+      .mockImplementation(() => undefined);
     try {
       await renderForm(twoOwners);
       await openSplitStep("10000", "3");
@@ -430,11 +529,11 @@ describe("TransactionFormModal split purchase", () => {
 
       expect(
         screen.getByTestId("tx-form-split-part-me-error")
-      ).toHaveTextContent("Informe a parte de Você.");
+      ).toHaveTextContent("Informe a sua parte.");
       expect(
         screen.getByTestId("tx-form-split-part-maria-error")
       ).toHaveTextContent(
-        "A parte de Maria precisa ter pelo menos 1 centavo por parcela."
+        "A parte de Maria precisa ter pelo menos 1 centavo por parcela. Reduza as parcelas ou aumente o total."
       );
       expect(screen.getByTestId("tx-form-split-sum-error")).toHaveTextContent(
         "A soma das partes precisa ser igual ao total."
@@ -448,31 +547,102 @@ describe("TransactionFormModal split purchase", () => {
       expect(screen.queryByTestId("tx-form-split-sum-error")).toBeNull();
 
       await fireEvent.changeText(partInput("maria"), "4000");
+      await fireEvent.layout(screen.getByTestId("tx-form-split-sum"), {
+        x: 0,
+        y: 520,
+        width: 320,
+        height: 120,
+      });
       await fireEvent.press(screen.getByTestId("tx-form-save-button"));
       await frames.flush();
-      expect(screen.getByTestId("tx-form-split-sum-error")).toBeTruthy();
-      expect(focus).toHaveBeenCalledTimes(2);
+      const sumError = screen.getByTestId("tx-form-split-sum-error");
+      expect(sumError).toHaveTextContent(
+        "A soma das partes precisa ser igual ao total."
+      );
+      expect(sumError.props.accessibilityRole).toBe("alert");
+      expect(sumError.props.accessible).toBe(true);
+      expect(frames.scrollSpy).toHaveBeenLastCalledWith({
+        y: 504,
+        animated: true,
+      });
+      expect(announce).toHaveBeenCalledWith(expect.anything(), "focus");
+      expect(focus).toHaveBeenCalledTimes(1);
 
       await fireEvent.press(screen.getByTestId("tx-form-split-mode-equal"));
       await fireEvent.press(screen.getByTestId("tx-form-split-mode-custom"));
       expect(screen.queryByTestId("tx-form-split-sum-error")).toBeNull();
       expect(mockCreateSplit).not.toHaveBeenCalled();
     } finally {
+      announce.mockRestore();
       frames.restore();
     }
   });
 
-  it("flags an equal share smaller than one cent per installment", async () => {
-    await renderForm(twoOwners);
-    await openSplitStep("3", "2");
-    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+  it("scrolls to an equal share smaller than one cent per installment and announces it", async () => {
+    const frames = captureFrames();
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock })
+      .focus;
+    const announce = jest
+      .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+      .mockImplementation(() => undefined);
+    try {
+      await renderForm(twoOwners);
+      await openSplitStep("3", "2");
+      await fireEvent.layout(screen.getByTestId("tx-form-split-row-maria"), {
+        x: 0,
+        y: 400,
+        width: 320,
+        height: 80,
+      });
+      focus.mockClear();
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await frames.flush();
 
-    expect(
-      screen.getByTestId("tx-form-split-part-maria-error")
-    ).toHaveTextContent(
-      "A parte de Maria precisa ter pelo menos 1 centavo por parcela."
-    );
-    expect(mockCreateSplit).not.toHaveBeenCalled();
+      const error = screen.getByTestId("tx-form-split-part-maria-error");
+      expect(error).toHaveTextContent(
+        "A parte de Maria precisa ter pelo menos 1 centavo por parcela. Reduza as parcelas ou aumente o total."
+      );
+      expect(error.props.accessibilityRole).toBe("alert");
+      expect(error.props.accessible).toBe(true);
+      expect(frames.scrollSpy).toHaveBeenCalledWith({ y: 384, animated: true });
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith(expect.anything(), "focus");
+      expect(mockCreateSplit).not.toHaveBeenCalled();
+
+      frames.scrollSpy.mockClear();
+      await fireEvent.press(screen.getByTestId("tx-form-split-mode-custom"));
+      await frames.flush();
+      expect(frames.scrollSpy).not.toHaveBeenCalled();
+      expect(focus).not.toHaveBeenCalled();
+      expect(announce).toHaveBeenCalledTimes(1);
+    } finally {
+      announce.mockRestore();
+      frames.restore();
+    }
+  });
+
+  it("drops a pending focus whose target disappears so switching modes again does not open the keyboard", async () => {
+    const frames = captureFrames();
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock })
+      .focus;
+    try {
+      await renderForm(twoOwners);
+      await openSplitStep("10000");
+      await fireEvent.press(screen.getByTestId("tx-form-split-mode-custom"));
+      await fireEvent.changeText(partInput("me"), "");
+      focus.mockClear();
+      await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+      await fireEvent.press(screen.getByTestId("tx-form-split-mode-equal"));
+      await fireEvent.press(screen.getByTestId("tx-form-split-mode-custom"));
+      await frames.flush();
+      await frames.flush();
+      await frames.flush();
+
+      expect(focus).not.toHaveBeenCalled();
+      expect(frames.scrollSpy).not.toHaveBeenCalled();
+    } finally {
+      frames.restore();
+    }
   });
 
   it("sends one total part per responsible and confirms a duplicate", async () => {
@@ -590,6 +760,16 @@ describe("TransactionFormModal split purchase", () => {
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
     await enableSplit();
     await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    expect(
+      within(screen.getByTestId("tx-form-split-row-me")).getByText(
+        "2x de R$ 2.50, primeira de R$ 2.51"
+      )
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("tx-form-split-row-maria")).getByText(
+        "2x de R$ 2.50"
+      )
+    ).toBeTruthy();
     await fireEvent.press(screen.getByTestId("tx-form-save-button"));
 
     await waitFor(() => expect(mockCreateSplit).toHaveBeenCalledTimes(1));
@@ -630,7 +810,7 @@ describe("TransactionFormModal split purchase", () => {
     expect(screen.getByText("Passo 4 de 4")).toBeTruthy();
   });
 
-  it("hides calculated values but keeps typed parts visible", async () => {
+  it("hides calculated values but keeps prefilled and typed parts visible", async () => {
     mockIsHidden = true;
     await renderForm(twoOwners);
     await openSplitStep("10001");
@@ -700,5 +880,177 @@ describe("TransactionFormModal split purchase", () => {
       )
     );
     expect(mockCreateSplit).not.toHaveBeenCalled();
+  });
+
+  it("creates the split only once when save and save anyway are pressed twice", async () => {
+    const onClose = jest.fn();
+    mockCreateSplit
+      .mockRejectedValueOnce(
+        new DatabaseError("CONFLICT", "Lançamento duplicado detectado.")
+      )
+      .mockResolvedValueOnce([]);
+    await renderForm(twoOwners, { onClose });
+    await openSplitStep("100");
+
+    await pressTwice("tx-form-save-button");
+    expect(mockCreateSplit).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByTestId("tx-form-confirm-duplicate-button")
+    ).toBeTruthy();
+
+    await pressTwice("tx-form-confirm-duplicate-button");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mockCreateSplit).toHaveBeenCalledTimes(2);
+    expect(mockCreateSplit.mock.calls[1][1].allowDuplicate).toBe(true);
+  });
+
+  it("creates a single responsible entry only once when save is pressed twice", async () => {
+    const onClose = jest.fn();
+    mockCreateTransaction.mockResolvedValueOnce({} as never);
+    await renderForm(twoOwners, { onClose });
+    await fillFirstSteps("10000");
+
+    await pressTwice("tx-form-save-button");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mockCreateTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows saving again after a failed validation", async () => {
+    await renderForm(threeOwners);
+    await openSplitStep("100");
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    expect(screen.getByTestId("tx-form-split-owner-error")).toBeTruthy();
+
+    await fireEvent.press(pill("Maria"));
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockCreateSplit).toHaveBeenCalledTimes(1));
+  });
+
+  it("splits a per installment amount so every month matches the preview", async () => {
+    await renderForm(twoOwners);
+    await fillAmountStep("1001", "3", { perInstallment: true });
+
+    expect(screen.getByTestId("tx-form-split-summary")).toHaveTextContent(
+      "Total: R$ 30.03 · 3x de R$ 10.01"
+    );
+    const meRow = screen.getByTestId("tx-form-split-row-me");
+    const mariaRow = screen.getByTestId("tx-form-split-row-maria");
+    expect(within(meRow).getByText("R$ 15.03")).toBeTruthy();
+    expect(within(meRow).getByText("3x de R$ 5.01")).toBeTruthy();
+    expect(within(mariaRow).getByText("R$ 15.00")).toBeTruthy();
+    expect(within(mariaRow).getByText("3x de R$ 5.00")).toBeTruthy();
+    expect(screen.getByTestId("tx-form-split-remainder")).toHaveTextContent(
+      "1 centavo a mais por parcela para você."
+    );
+
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockCreateSplit).toHaveBeenCalledTimes(1));
+    expect(mockCreateSplit.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        totalAmount: 30.03,
+        parts: [
+          {
+            ownerId: "me",
+            amount: 5.01,
+            installmentsCount: 3,
+            amountMode: "per_installment",
+            remainderDistribution: "last",
+          },
+          {
+            ownerId: "maria",
+            amount: 5,
+            installmentsCount: 3,
+            amountMode: "per_installment",
+            remainderDistribution: "last",
+          },
+        ],
+      })
+    );
+  });
+
+  it("ignores the hidden remainder choice in per installment mode", async () => {
+    await renderForm(twoOwners);
+    await fillAmountStep("1001", "3", {
+      perInstallment: true,
+      remainderFirst: true,
+    });
+    await fireEvent.press(screen.getByTestId("tx-form-split-mode-custom"));
+    expect(partInput("me")).toHaveDisplayValue("15,03");
+    expect(partInput("maria")).toHaveDisplayValue("15,00");
+    await fireEvent.changeText(partInput("me"), "2000");
+    await fireEvent.changeText(partInput("maria"), "1003");
+    expect(
+      within(screen.getByTestId("tx-form-split-row-me")).getByText(
+        "3x de R$ 6.66, últimas 2 de R$ 6.67"
+      )
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("tx-form-split-row-maria")).getByText(
+        "3x de R$ 3.34, última de R$ 3.35"
+      )
+    ).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    await waitFor(() => expect(mockCreateSplit).toHaveBeenCalledTimes(1));
+    expect(
+      mockCreateSplit.mock.calls[0][1].parts.map((part) => [
+        part.amount,
+        part.amountMode,
+        part.remainderDistribution,
+      ])
+    ).toEqual([
+      [20, "total", "last"],
+      [10.03, "total", "last"],
+    ]);
+  });
+
+  it("shows when the last installment of a part differs", async () => {
+    await renderForm(twoOwners);
+    await fillAmountStep("2000", "3");
+
+    expect(
+      within(screen.getByTestId("tx-form-split-row-me")).getByText(
+        "3x de R$ 3.33, última de R$ 3.34"
+      )
+    ).toBeTruthy();
+  });
+
+  it("clears the duplicate confirmation when the split mode changes", async () => {
+    mockCreateSplit.mockRejectedValueOnce(
+      new DatabaseError("CONFLICT", "Lançamento duplicado detectado.")
+    );
+    await renderForm(twoOwners);
+    await openSplitStep("100");
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+    expect(
+      await screen.findByTestId("tx-form-confirm-duplicate-button")
+    ).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("tx-form-split-mode-custom"));
+    expect(screen.queryByTestId("tx-form-confirm-duplicate-button")).toBeNull();
+  });
+
+  it("sends the chosen category with the split", async () => {
+    const food: Category = {
+      id: "food",
+      name: "Alimentação",
+      color: null,
+      icon: null,
+      budget: null,
+      transactionsCount: 0,
+      budgetsEndingCount: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    await renderForm(twoOwners, {}, [], [food]);
+    await fillFirstSteps("100");
+    await fireEvent.press(screen.getByTestId("tx-form-category"));
+    await fireEvent.press(screen.getByTestId("tx-form-category-food"));
+    await enableSplit();
+    await fireEvent.press(screen.getByTestId("tx-form-next-button"));
+    await fireEvent.press(screen.getByTestId("tx-form-save-button"));
+
+    await waitFor(() => expect(mockCreateSplit).toHaveBeenCalledTimes(1));
+    expect(mockCreateSplit.mock.calls[0][1].categoryId).toBe("food");
   });
 });

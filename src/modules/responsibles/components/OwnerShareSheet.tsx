@@ -1,10 +1,11 @@
-import { type JSX, useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import {
   buildOwnerShareSummary,
   type OwnerStatement,
   type OwnerStatementTypeFilter,
 } from "../../../database/repositories/owners";
+import { AnnouncedText } from "../../../shared/components/AnnouncedText";
 import { Icon } from "../../../shared/components/Icon";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { Text } from "../../../shared/components/Text";
@@ -15,7 +16,6 @@ import {
   useThemedStyles,
 } from "../../../shared/theme";
 import { usePrivacy, useMoney } from "../../../state/privacy";
-import { useSnackbar } from "../../../state/snackbar";
 import {
   controlHeight,
   opacity,
@@ -53,10 +53,20 @@ export function OwnerShareSheet({
   const styles = useThemedStyles(themedStyles);
   const money = useMoney();
   const { isHidden } = usePrivacy();
-  const { showSuccess } = useSnackbar();
+  const { height: windowHeight } = useWindowDimensions();
   const [mode, setMode] = useState<ShareMode>("total");
   const [isSharing, setIsSharing] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const mountedRef = useRef(true);
+  const busyRef = useRef(false);
+  const closedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const previewText = useMemo(
     () =>
@@ -70,6 +80,8 @@ export function OwnerShareSheet({
   );
 
   async function handleShare(): Promise<void> {
+    if (busyRef.current || closedRef.current) return;
+    busyRef.current = true;
     setIsSharing(true);
     setHasError(false);
 
@@ -79,6 +91,8 @@ export function OwnerShareSheet({
       type: typeFilter,
     });
 
+    busyRef.current = false;
+    if (!mountedRef.current) return;
     setIsSharing(false);
 
     if (status === "error") {
@@ -86,10 +100,8 @@ export function OwnerShareSheet({
       return;
     }
 
+    closedRef.current = true;
     onClose();
-    if (status === "shared") {
-      showSuccess({ message: "Extrato compartilhado" });
-    }
   }
 
   return (
@@ -101,6 +113,7 @@ export function OwnerShareSheet({
           ? "Compartilhar seu extrato"
           : `Compartilhar extrato de ${statement.owner.name}`
       }
+      scrollable
       testID={testID ?? "owner-share-sheet"}
     >
       <StatementChoiceGroup
@@ -108,10 +121,16 @@ export function OwnerShareSheet({
         options={MODE_OPTIONS}
         value={mode}
         onChange={setMode}
+        disabled={isSharing}
       />
 
-      <View style={styles.previewBox}>
+      <View
+        accessibilityLabel="Prévia do extrato"
+        style={[styles.previewBox, { maxHeight: windowHeight * 0.3 }]}
+        testID="share-preview-box"
+      >
         <ScrollView
+          nestedScrollEnabled
           style={styles.previewScroll}
           showsVerticalScrollIndicator={false}
         >
@@ -133,13 +152,12 @@ export function OwnerShareSheet({
       ) : null}
 
       {hasError ? (
-        <Text
+        <AnnouncedText
           accessibilityRole="alert"
+          message="Não foi possível compartilhar o extrato. Tente novamente."
           style={styles.errorText}
           testID="share-error-text"
-        >
-          Não foi possível compartilhar o extrato. Tente novamente.
-        </Text>
+        />
       ) : null}
 
       <Pressable
@@ -173,7 +191,6 @@ export function OwnerShareSheet({
 
 const themedStyles = createThemedStyles((colors) => ({
   previewBox: {
-    maxHeight: 220,
     borderRadius: radii.control,
     borderWidth: 1,
     borderColor: colors.border,

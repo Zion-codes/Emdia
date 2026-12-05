@@ -1,5 +1,6 @@
 import { type JSX, type Ref } from "react";
 import { Pressable, View } from "react-native";
+import { AnnouncedText } from "../../../shared/components/AnnouncedText";
 import { Icon } from "../../../shared/components/Icon";
 import { Text } from "../../../shared/components/Text";
 import { useColors, useThemedStyles } from "../../../shared/theme";
@@ -41,12 +42,19 @@ export function ShareStatementButton({
         <Text style={styles.choiceLabel}>{label}</Text>
       </Pressable>
       {empty ? (
-        <Text style={styles.meta}>Nada para compartilhar neste período.</Text>
+        <AnnouncedText
+          message="Nada para compartilhar neste período."
+          style={styles.meta}
+          testID="share-empty-text"
+        />
       ) : null}
       {failed ? (
-        <Text accessibilityRole="alert" style={[styles.meta, styles.danger]}>
-          Não foi possível preparar o extrato. Tente novamente.
-        </Text>
+        <AnnouncedText
+          accessibilityRole="alert"
+          message="Não foi possível preparar o extrato. Tente novamente."
+          style={[styles.meta, styles.danger]}
+          testID="share-prepare-error-text"
+        />
       ) : null}
     </View>
   );

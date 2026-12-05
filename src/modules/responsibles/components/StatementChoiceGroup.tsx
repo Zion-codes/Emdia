@@ -10,11 +10,13 @@ export function StatementChoiceGroup<Id extends string>({
   options,
   value,
   onChange,
+  disabled,
 }: {
   label: string;
   options: readonly { id: Id; label: string }[];
   value: Id;
   onChange: (id: Id) => void;
+  disabled: boolean;
 }): JSX.Element {
   const styles = useThemedStyles(responsibleStyles);
   const colors = useColors();
@@ -33,12 +35,13 @@ export function StatementChoiceGroup<Id extends string>({
               key={option.id}
               accessibilityRole="radio"
               accessibilityLabel={option.label}
-              accessibilityState={{ checked: selected }}
+              accessibilityState={{ checked: selected, disabled }}
+              disabled={disabled}
               onPress={() => onChange(option.id)}
               style={({ pressed }) => [
                 styles.choice,
                 selected && styles.choiceSelected,
-                pressed && styles.dimmed,
+                (disabled || pressed) && styles.dimmed,
               ]}
             >
               {selected && (

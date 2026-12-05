@@ -549,9 +549,16 @@ function getItemStatusLabel(item: OwnerStatementItem): string {
   return "Pendente";
 }
 
-function formatDayMonthFromDateKey(dueDate: string): string {
-  const [, month, day] = normalizeDateKey(dueDate).split("-");
-  return `${day}/${month}`;
+function formatDueDate(dueDate: string, withYear: boolean): string {
+  const [year, month, day] = normalizeDateKey(dueDate).split("-");
+  return withYear ? `${day}/${month}/${year}` : `${day}/${month}`;
+}
+
+function spansMultipleYears(items: OwnerStatementItem[]): boolean {
+  return (
+    new Set(items.map((item) => normalizeDateKey(item.dueDate).slice(0, 4)))
+      .size > 1
+  );
 }
 
 export function buildOwnerShareSummary(
@@ -593,6 +600,7 @@ export function buildOwnerShareSummary(
     } else {
       lines.push("Lançamentos:");
       const shown = statement.items.slice(0, MAX_SHARE_DETAIL_ITEMS);
+      const withYear = statement.period === "all" || spansMultipleYears(shown);
       for (const item of shown) {
         const installmentLabel =
           item.installmentsCount > 1
@@ -601,10 +609,10 @@ export function buildOwnerShareSummary(
         const sign = item.type === "INCOME" ? "+" : "-";
         const statusLabel = getItemStatusLabel(item);
         lines.push(
-          `• ${formatDayMonthFromDateKey(item.dueDate)} - ${item.transactionName}${installmentLabel}: ${sign}${formatMoney(item.amount)} (${statusLabel})`
+          `• ${formatDueDate(item.dueDate, withYear)} - ${item.transactionName}${installmentLabel}: ${sign}${formatMoney(item.amount)} (${statusLabel})`
         );
       }
-      const remaining = statement.items.length - shown.length;
+      const remaining = totals.totalCount - shown.length;
       if (remaining > 0) {
         lines.push(
           remaining === 1

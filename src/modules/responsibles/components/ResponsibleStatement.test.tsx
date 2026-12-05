@@ -5,8 +5,9 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
-import { AccessibilityInfo, Share } from "react-native";
+import { AccessibilityInfo, Share, StyleSheet } from "react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import * as owners from "../../../database/repositories/owners";
 import { createOwner } from "../../../database/repositories/owners";
@@ -273,11 +274,21 @@ describe("ResponsibleStatement", () => {
     });
 
     it("disables the button with a hint when there is nothing to share", async () => {
+      const announce = jest.spyOn(
+        AccessibilityInfo,
+        "announceForAccessibility"
+      );
       const empty = await createOwner(db, { name: "Caio" });
       await openStatement(empty);
       expect(
         await screen.findByText("Nada para compartilhar neste período.")
       ).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith(
+        "Nada para compartilhar neste período."
+      );
+      expect(
+        screen.getByTestId("share-empty-text").props.accessibilityLiveRegion
+      ).toBe("polite");
       expect(
         screen.getByRole("button", { name: "Compartilhar extrato" })
       ).toBeDisabled();
@@ -330,7 +341,7 @@ describe("ResponsibleStatement", () => {
       expect(focus).toHaveBeenCalledTimes(1);
     });
 
-    it("shares the real message and shows the snackbar-driven close", async () => {
+    it("shares the real message and returns to the statement without a confirmation", async () => {
       const share = jest
         .spyOn(Share, "share")
         .mockResolvedValueOnce({ action: Share.sharedAction });
@@ -346,6 +357,158 @@ describe("ResponsibleStatement", () => {
       expect(
         await screen.findByRole("radio", { name: "Mês atual" })
       ).toBeChecked();
+    });
+
+    it("returns to the statement when the share is dismissed", async () => {
+      const share = jest
+        .spyOn(Share, "share")
+        .mockResolvedValueOnce({ action: Share.dismissedAction });
+      await openStatement(bia);
+      await pressShare();
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Compartilhar extrato" })
+      );
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+      expect(
+        await screen.findByRole("radio", { name: "Mês atual" })
+      ).toBeChecked();
+    });
+
+    it("locks the filters while preparing and keeps the filter from the moment of the tap", async () => {
+      await openStatement(bia);
+      await choose("Saídas");
+      await screen.findByRole("radio", { name: "Saídas", checked: true });
+      await screen.findByText("Mercado");
+      const original = owners.getOwnerStatement;
+      let release!: () => void;
+      jest.spyOn(owners, "getOwnerStatement").mockImplementationOnce(
+        (database, filter) =>
+          new Promise((resolve) => {
+            release = () => resolve(original(database, filter));
+          })
+      );
+
+      await pressShare();
+      expect(
+        screen.getByRole("button", { name: "Preparando extrato…" })
+      ).toBeBusy();
+      for (const name of [
+        "Mês atual",
+        "Próximo mês",
+        "Últimos 3 meses",
+        "Tudo",
+        "Todos",
+        "Entradas",
+        "Saídas",
+      ]) {
+        expect(screen.getByRole("radio", { name })).toBeDisabled();
+      }
+      await fireEvent.press(screen.getByRole("radio", { name: "Entradas" }));
+      expect(screen.getByRole("radio", { name: "Saídas" })).toBeChecked();
+
+      await act(async () => release());
+      expect(
+        await screen.findByText("Compartilhar extrato de Bia")
+      ).toBeTruthy();
+      const preview = screen.getByTestId("share-preview-text").props.children;
+      expect(preview).toContain("novembro de 2026 · só saídas");
+      expect(preview).not.toContain("Saldo líquido");
+      expect(preview).not.toContain("Entradas:");
+
+      await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+      expect(
+        await screen.findByRole("radio", { name: "Saídas" })
+      ).toBeEnabled();
+      expect(screen.getByRole("radio", { name: "Mês atual" })).toBeEnabled();
+    });
+
+    it("prepares only once when the button is activated twice in the same tick", async () => {
+      await openStatement(bia);
+      await screen.findByText("Aluguel");
+      const spy = jest.spyOn(owners, "getOwnerStatement");
+      spy.mockClear();
+      const button = screen.getByRole("button", {
+        name: "Compartilhar extrato",
+      });
+
+      await act(async () => {
+        button.props.onClick();
+        button.props.onClick();
+      });
+
+      expect(
+        await screen.findByText("Compartilhar extrato de Bia")
+      ).toBeTruthy();
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it("searches at most 200 rows and still reports how many were left out", async () => {
+      await addMany(248);
+      const spy = jest.spyOn(owners, "getOwnerStatement");
+      await openStatement(bia);
+      await choose("Saídas");
+      await screen.findByRole("radio", { name: "Saídas", checked: true });
+      await waitFor(() =>
+        expect(screen.getByText(/^Página 1 de 13$/)).toBeTruthy()
+      );
+      await pressShare();
+      expect(
+        await screen.findByText("Compartilhar extrato de Bia")
+      ).toBeTruthy();
+      expect(spy).toHaveBeenCalledWith(
+        db,
+        expect.objectContaining({ page: 1, pageSize: 200, type: "EXPENSE" })
+      );
+      await fireEvent.press(screen.getByRole("radio", { name: "Detalhado" }));
+      const preview = screen.getByTestId("share-preview-text").props.children;
+      expect(
+        preview.split("\n").filter((l: string) => l.startsWith("•"))
+      ).toHaveLength(200);
+      expect(preview).toContain("… e mais 50 lançamentos.");
+    });
+
+    it("adds the year to the detailed lines when the statement covers more than one year", async () => {
+      await createTransaction(db, {
+        ownerId: bia.id,
+        installmentsCount: 1,
+        name: "Seguro 2025",
+        type: "EXPENSE",
+        amount: 30,
+        dueDate: "2025-12-28",
+      });
+      await openStatement(bia);
+      await choose("Tudo");
+      await screen.findByText("Seguro 2025");
+      await pressShare();
+      await screen.findByText("Compartilhar extrato de Bia");
+      await fireEvent.press(screen.getByRole("radio", { name: "Detalhado" }));
+      const preview = screen.getByTestId("share-preview-text").props.children;
+      expect(preview).toContain("• 28/12/2025 - Seguro 2025");
+      expect(preview).toContain("• 01/11/2026 - Aluguel");
+    });
+
+    it("keeps day and month only when the period stays within one year", async () => {
+      await openStatement(bia);
+      await pressShare();
+      await screen.findByText("Compartilhar extrato de Bia");
+      await fireEvent.press(screen.getByRole("radio", { name: "Detalhado" }));
+      const preview = screen.getByTestId("share-preview-text").props.children;
+      expect(preview).toContain("• 01/11 - Aluguel");
+      expect(preview).not.toContain("/2026 -");
+    });
+
+    it("scrolls filters, share button and list together so they are never squeezed", async () => {
+      await openStatement(bia);
+      await screen.findByText("Aluguel");
+      const scroll = screen.getByTestId("statement-scroll");
+      expect(StyleSheet.flatten(scroll.props.style).flexShrink).toBe(1);
+      const inside = within(scroll);
+      expect(inside.getByLabelText("Período")).toBeTruthy();
+      expect(inside.getByLabelText("Tipo")).toBeTruthy();
+      expect(
+        inside.getByRole("button", { name: "Compartilhar extrato" })
+      ).toBeTruthy();
+      expect(inside.getByText("Aluguel")).toBeTruthy();
     });
 
     it("labels each period on the shared message", async () => {
@@ -390,6 +553,10 @@ describe("ResponsibleStatement", () => {
         )
         .mockImplementation(original);
 
+      const announce = jest.spyOn(
+        AccessibilityInfo,
+        "announceForAccessibility"
+      );
       await pressShare();
       const busy = screen.getByRole("button", { name: "Preparando extrato…" });
       expect(busy).toBeBusy();
@@ -401,6 +568,13 @@ describe("ResponsibleStatement", () => {
           name: "Não foi possível preparar o extrato. Tente novamente.",
         })
       ).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith(
+        "Não foi possível preparar o extrato. Tente novamente."
+      );
+      expect(
+        screen.getByTestId("share-prepare-error-text").props
+          .accessibilityLiveRegion
+      ).toBe("polite");
       expect(screen.getByRole("radio", { name: "Mês atual" })).toBeChecked();
 
       await pressShare();

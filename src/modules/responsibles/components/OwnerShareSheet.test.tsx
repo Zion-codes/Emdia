@@ -1,10 +1,12 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { Share } from "react-native";
+import type { TestInstance } from "test-renderer";
+import { AccessibilityInfo, Dimensions, Share, StyleSheet } from "react-native";
 import {
   type Owner,
   type OwnerStatement,
@@ -12,12 +14,8 @@ import {
 import { formatCurrency, HIDDEN_MONEY } from "../../../shared/utils/format";
 import { OwnerShareSheet } from "./OwnerShareSheet";
 
-const mockShowSuccess = jest.fn();
 let mockHidden = false;
 
-jest.mock("../../../state/snackbar", () => ({
-  useSnackbar: () => ({ showSuccess: mockShowSuccess, clear: jest.fn() }),
-}));
 jest.mock("../../../state/privacy", () => ({
   usePrivacy: () => ({ isHidden: mockHidden, toggle: jest.fn() }),
   useMoney: () => (value: number) =>
@@ -77,6 +75,11 @@ function buildStatement(
   };
 }
 
+function hasScrollAncestor(node: TestInstance | null): boolean {
+  if (node === null) return false;
+  return node.type === "RCTScrollView" || hasScrollAncestor(node.parent);
+}
+
 function previewText(): string {
   return screen.getByTestId("share-preview-text").props.children;
 }
@@ -84,7 +87,6 @@ function previewText(): string {
 describe("OwnerShareSheet", () => {
   beforeEach(() => {
     mockHidden = false;
-    mockShowSuccess.mockClear();
   });
 
   afterEach(() => {
@@ -211,7 +213,7 @@ describe("OwnerShareSheet", () => {
     expect(message).toContain("… e mais 30 lançamentos.");
   });
 
-  it("closes and confirms with a snackbar when the content is shared", async () => {
+  it("closes the sheet once the share is handed over to the system", async () => {
     const onClose = jest.fn();
     let resolveShare!: (value: { action: "sharedAction" }) => void;
     jest.spyOn(Share, "share").mockReturnValueOnce(
@@ -237,12 +239,9 @@ describe("OwnerShareSheet", () => {
 
     resolveShare({ action: Share.sharedAction });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(mockShowSuccess).toHaveBeenCalledWith({
-      message: "Extrato compartilhado",
-    });
   });
 
-  it("closes without a snackbar when the share is dismissed", async () => {
+  it("closes the sheet when the share is dismissed", async () => {
     const onClose = jest.fn();
     jest
       .spyOn(Share, "share")
@@ -260,11 +259,121 @@ describe("OwnerShareSheet", () => {
       screen.getByRole("button", { name: "Compartilhar extrato" })
     );
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(mockShowSuccess).not.toHaveBeenCalled();
   });
 
-  it("shows an alert on failure, stays open and clears it on retry", async () => {
+  it("ignores a second activation in the same tick and after closing", async () => {
     const onClose = jest.fn();
+    const spy = jest
+      .spyOn(Share, "share")
+      .mockResolvedValue({ action: Share.sharedAction });
+    await render(
+      <OwnerShareSheet
+        visible
+        onClose={onClose}
+        statement={buildStatement()}
+        periodLabel="maio de 2026"
+      />
+    );
+    const button = screen.getByRole("button", { name: "Compartilhar extrato" });
+
+    await act(async () => {
+      button.props.onClick();
+      button.props.onClick();
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      button.props.onClick();
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not touch state or close after being unmounted mid-share", async () => {
+    const onClose = jest.fn();
+    let resolveShare!: (value: { action: "sharedAction" }) => void;
+    const spy = jest.spyOn(Share, "share").mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveShare = resolve;
+      })
+    );
+    const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+    const view = await render(
+      <OwnerShareSheet
+        visible
+        onClose={onClose}
+        statement={buildStatement()}
+        periodLabel="maio de 2026"
+      />
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Compartilhar extrato" })
+    );
+    await view.unmount();
+
+    await act(async () => resolveShare({ action: Share.sharedAction }));
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("labels the preview, disables the format group while sharing and scrolls the sheet", async () => {
+    let resolveShare!: (value: { action: "dismissedAction" }) => void;
+    jest.spyOn(Share, "share").mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveShare = resolve;
+      })
+    );
+    await render(
+      <OwnerShareSheet
+        visible
+        onClose={jest.fn()}
+        statement={buildStatement()}
+        periodLabel="maio de 2026"
+      />
+    );
+
+    expect(screen.getByLabelText("Prévia do extrato")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Detalhado" })).toBeEnabled();
+    expect(
+      hasScrollAncestor(
+        screen.getByRole("button", { name: "Compartilhar extrato" })
+      )
+    ).toBe(true);
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Compartilhar extrato" })
+    );
+    expect(screen.getByRole("radio", { name: "Resumido" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Detalhado" })).toBeDisabled();
+    await fireEvent.press(screen.getByRole("radio", { name: "Detalhado" }));
+    expect(screen.getByRole("radio", { name: "Resumido" })).toBeChecked();
+
+    await act(async () => resolveShare({ action: Share.dismissedAction }));
+  });
+
+  it("caps the preview height to a share of the window so large fonts can scroll", async () => {
+    await render(
+      <OwnerShareSheet
+        visible
+        onClose={jest.fn()}
+        statement={buildStatement()}
+        periodLabel="maio de 2026"
+      />
+    );
+
+    const { height } = Dimensions.get("window");
+    const style = StyleSheet.flatten(
+      screen.getByTestId("share-preview-box").props.style
+    );
+    expect(style.maxHeight).toBe(height * 0.3);
+  });
+
+  it("shows an alert on failure, announces it, stays open and clears it on retry", async () => {
+    const onClose = jest.fn();
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
     jest
       .spyOn(Share, "share")
       .mockRejectedValueOnce(new Error("boom"))
@@ -286,8 +395,13 @@ describe("OwnerShareSheet", () => {
         name: "Não foi possível compartilhar o extrato. Tente novamente.",
       })
     ).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith(
+      "Não foi possível compartilhar o extrato. Tente novamente."
+    );
+    expect(
+      screen.getByTestId("share-error-text").props.accessibilityLiveRegion
+    ).toBe("polite");
     expect(onClose).not.toHaveBeenCalled();
-    expect(mockShowSuccess).not.toHaveBeenCalled();
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Compartilhar extrato" })

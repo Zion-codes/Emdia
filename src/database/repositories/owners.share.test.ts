@@ -104,4 +104,51 @@ describe("buildOwnerShareSummary share rules", () => {
     const many = buildOwnerShareSummary(statement(250), options);
     expect(many.endsWith("… e mais 50 lançamentos.")).toBe(true);
   });
+
+  it("counts the remainder from the total, even when the loaded items are stale", () => {
+    const stale = statement(MAX_SHARE_DETAIL_ITEMS);
+    stale.totals.totalCount = 250;
+    const summary = buildOwnerShareSummary(stale, {
+      mode: "detailed",
+      periodLabel: "x",
+    });
+    expect(summary.split("\n").filter((l) => l.startsWith("•"))).toHaveLength(
+      200
+    );
+    expect(summary.endsWith("… e mais 50 lançamentos.")).toBe(true);
+  });
+
+  it("uses dd/mm when every item is in one year and the period is not all", () => {
+    const monthly = statement(2);
+    monthly.period = "current_month";
+    const summary = buildOwnerShareSummary(monthly, {
+      mode: "detailed",
+      periodLabel: "x",
+    });
+    expect(summary).toContain("• 10/05 - Item 0");
+    expect(summary).not.toContain("10/05/2026");
+  });
+
+  it("uses dd/mm/yyyy when items span more than one year", () => {
+    const multi = statement(2);
+    multi.period = "range";
+    multi.items[0].dueDate = "2025-12-28";
+    multi.items[1].dueDate = "2026-01-05T00:00:00.000Z";
+    const summary = buildOwnerShareSummary(multi, {
+      mode: "detailed",
+      periodLabel: "x",
+    });
+    expect(summary).toContain("• 28/12/2025 - Item 0");
+    expect(summary).toContain("• 05/01/2026 - Item 1");
+  });
+
+  it("uses dd/mm/yyyy for the whole period even within a single year", () => {
+    const all = statement(1);
+    all.period = "all";
+    const summary = buildOwnerShareSummary(all, {
+      mode: "detailed",
+      periodLabel: "x",
+    });
+    expect(summary).toContain("• 10/05/2026 - Item 0");
+  });
 });

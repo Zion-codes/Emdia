@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ScrollView, View } from "react-native";
 import {
   getOwnerStatement,
+  MAX_SHARE_DETAIL_ITEMS,
   type Owner,
   type OwnerStatement,
   type OwnerStatementItem,
+  type OwnerStatementTypeFilter,
   type OwnerStatementTotals,
 } from "../../../database/repositories/owners";
 import { ModalSheet } from "../../../shared/components/ModalSheet";
@@ -117,26 +119,27 @@ export function ResponsibleStatement({
       }),
   });
   const data = statement.data;
-  const shareButtonRef = useRef<View>(null);
+  const [shareButton, setShareButton] = useState<View | null>(null);
   const restoreFocus = useRef(false);
+  const preparingRef = useRef(false);
   const [preparing, setPreparing] = useState(false);
   const [prepareFailed, setPrepareFailed] = useState(false);
   const [share, setShare] = useState<{
     statement: OwnerStatement;
     periodLabel: string;
+    typeFilter: OwnerStatementTypeFilter | undefined;
   } | null>(null);
 
   useEffect(() => {
-    if (share === null && restoreFocus.current) {
+    if (share === null && shareButton && restoreFocus.current) {
       restoreFocus.current = false;
-      AccessibilityInfo.sendAccessibilityEvent(
-        shareButtonRef.current!,
-        "focus"
-      );
+      AccessibilityInfo.sendAccessibilityEvent(shareButton, "focus");
     }
-  }, [share]);
+  }, [share, shareButton]);
 
   async function prepareShare(totalCount: number) {
+    if (preparingRef.current) return;
+    preparingRef.current = true;
     setPreparing(true);
     setPrepareFailed(false);
     const now = new Date();
@@ -145,7 +148,7 @@ export function ResponsibleStatement({
         ownerId: owner.id,
         type: typeFilter,
         page: 1,
-        pageSize: totalCount,
+        pageSize: Math.min(totalCount, MAX_SHARE_DETAIL_ITEMS),
         referenceDate: now,
         ...buildStatementPeriodFilter(period, now),
       });
@@ -153,10 +156,12 @@ export function ResponsibleStatement({
       setShare({
         statement: full,
         periodLabel: buildStatementPeriodLabel(period, typeFilter, now),
+        typeFilter,
       });
     } catch {
       setPrepareFailed(true);
     } finally {
+      preparingRef.current = false;
       setPreparing(false);
     }
   }
@@ -178,33 +183,36 @@ export function ResponsibleStatement({
         title={`Extrato de ${owner.isSelf ? "Você" : owner.name}`}
         onClose={onClose}
       >
-        <View style={styles.content}>
-          <StatementChoiceGroup
-            label="Período"
-            options={STATEMENT_PERIOD_OPTIONS}
-            value={period}
-            onChange={changePeriod}
-          />
-          <StatementChoiceGroup
-            label="Tipo"
-            options={STATEMENT_TYPE_OPTIONS}
-            value={type}
-            onChange={changeType}
-          />
-          <ShareStatementButton
-            buttonRef={shareButtonRef}
-            disabled={!data || preparing || data.totals.totalCount === 0}
-            preparing={preparing}
-            empty={data?.totals.totalCount === 0}
-            failed={prepareFailed}
-            onPress={() => void prepareShare(data!.totals.totalCount)}
-          />
-        </View>
         <ScrollView
-          style={{ maxHeight: "75%" }}
+          style={{ flexShrink: 1 }}
           contentContainerStyle={styles.content}
           key={page}
+          testID="statement-scroll"
         >
+          <View style={styles.content} testID="statement-controls">
+            <StatementChoiceGroup
+              label="Período"
+              options={STATEMENT_PERIOD_OPTIONS}
+              value={period}
+              onChange={changePeriod}
+              disabled={preparing}
+            />
+            <StatementChoiceGroup
+              label="Tipo"
+              options={STATEMENT_TYPE_OPTIONS}
+              value={type}
+              onChange={changeType}
+              disabled={preparing}
+            />
+            <ShareStatementButton
+              buttonRef={setShareButton}
+              disabled={!data || preparing || data.totals.totalCount === 0}
+              preparing={preparing}
+              empty={data?.totals.totalCount === 0}
+              failed={prepareFailed}
+              onPress={() => void prepareShare(data!.totals.totalCount)}
+            />
+          </View>
           {statement.isPending && (
             <Text style={styles.body}>Carregando extrato…</Text>
           )}
@@ -275,7 +283,7 @@ export function ResponsibleStatement({
           onClose={() => setShare(null)}
           statement={share.statement}
           periodLabel={share.periodLabel}
-          typeFilter={typeFilter}
+          typeFilter={share.typeFilter}
         />
       )}
     </>

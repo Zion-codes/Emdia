@@ -213,7 +213,7 @@ describe("owners repository", () => {
       mode: "total",
       periodLabel: "Março/2026",
     });
-    expect(totalSummary).toContain("Resumo de Carlos (Março/2026)");
+    expect(totalSummary).toContain("Extrato de Carlos (Março/2026)");
     expect(totalSummary).toContain("Entradas: R$");
     expect(totalSummary).toContain("  Recebido:");
     expect(totalSummary).toContain("  A receber:");

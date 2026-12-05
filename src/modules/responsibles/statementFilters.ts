@@ -3,7 +3,7 @@ import type {
   OwnerStatementFilter,
   OwnerStatementTypeFilter,
 } from "../../database/repositories/owners";
-import { toMonthKey } from "../../shared/utils/format";
+import { formatMonthYear, toMonthKey } from "../../shared/utils/format";
 
 export type StatementPeriodId =
   "current_month" | "next_month" | "last_3_months" | "all";
@@ -48,4 +48,47 @@ export function buildStatementPeriodFilter(
     from: getMonthDateRange(addMonthsToMonthKey(currentMonth, -2)).start,
     to: getMonthDateRange(currentMonth).end,
   };
+}
+
+const TYPE_LABEL_SUFFIX: Record<OwnerStatementTypeFilter, string> = {
+  INCOME: " · só entradas",
+  EXPENSE: " · só saídas",
+};
+
+function monthOffset(referenceDate: Date, offset: number): Date {
+  return new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth() + offset,
+    1
+  );
+}
+
+function buildPeriodText(
+  period: StatementPeriodId,
+  referenceDate: Date
+): string {
+  if (period === "all") {
+    return "todo o período";
+  }
+  if (period === "current_month") {
+    return formatMonthYear(referenceDate);
+  }
+  if (period === "next_month") {
+    return formatMonthYear(monthOffset(referenceDate, 1));
+  }
+  const start = monthOffset(referenceDate, -2);
+  if (start.getFullYear() !== referenceDate.getFullYear()) {
+    return `${formatMonthYear(start)} a ${formatMonthYear(referenceDate)}`;
+  }
+  const startMonth = start.toLocaleDateString("pt-BR", { month: "long" });
+  return `${startMonth} a ${formatMonthYear(referenceDate)}`;
+}
+
+export function buildStatementPeriodLabel(
+  period: StatementPeriodId,
+  type: OwnerStatementTypeFilter | undefined,
+  referenceDate: Date
+): string {
+  const text = buildPeriodText(period, referenceDate);
+  return type === undefined ? text : `${text}${TYPE_LABEL_SUFFIX[type]}`;
 }

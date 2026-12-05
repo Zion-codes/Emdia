@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+import { AccessibilityInfo, Share } from "react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import * as owners from "../../../database/repositories/owners";
 import { createOwner } from "../../../database/repositories/owners";
@@ -10,6 +17,7 @@ import { ResponsibleStatement } from "./ResponsibleStatement";
 
 jest.mock("../../../state/database", () => ({ useDatabase: jest.fn() }));
 jest.mock("../../../state/privacy", () => ({
+  usePrivacy: () => ({ isHidden: false, toggle: jest.fn() }),
   useMoney: () =>
     jest.requireActual("../../../shared/utils/format").formatCurrency,
 }));
@@ -215,5 +223,206 @@ describe("ResponsibleStatement", () => {
       )
     ).toBeTruthy();
     expect(screen.getByText(/^Saldo · R\$\s0,00$/)).toBeTruthy();
+  });
+
+  describe("sharing", () => {
+    beforeEach(() => {
+      jest
+        .mocked(AccessibilityInfo.isReduceMotionEnabled)
+        .mockResolvedValue(true);
+    });
+
+    async function addMany(count: number) {
+      for (let index = 0; index < count; index += 1) {
+        await createTransaction(db, {
+          ownerId: bia.id,
+          installmentsCount: 1,
+          name: `Extra ${index}`,
+          type: "EXPENSE",
+          amount: 10,
+          dueDate: "2026-11-25",
+        });
+      }
+    }
+
+    async function pressShare() {
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Compartilhar extrato" })
+        ).toBeEnabled()
+      );
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Compartilhar extrato" })
+      );
+    }
+
+    it("disables the button while loading and when the statement fails", async () => {
+      jest
+        .spyOn(owners, "getOwnerStatement")
+        .mockRejectedValue(new Error("db down"));
+      await openStatement(bia);
+      expect(
+        screen.getByRole("button", { name: "Compartilhar extrato" })
+      ).toBeDisabled();
+      expect(
+        await screen.findByText("Não foi possível carregar o extrato.")
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Compartilhar extrato" })
+      ).toBeDisabled();
+    });
+
+    it("disables the button with a hint when there is nothing to share", async () => {
+      const empty = await createOwner(db, { name: "Caio" });
+      await openStatement(empty);
+      expect(
+        await screen.findByText("Nada para compartilhar neste período.")
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Compartilhar extrato" })
+      ).toBeDisabled();
+    });
+
+    it("fetches the whole statement, swaps sheets and restores focus on close", async () => {
+      await addMany(25);
+      const focus = jest.spyOn(AccessibilityInfo, "sendAccessibilityEvent");
+      const spy = jest.spyOn(owners, "getOwnerStatement");
+      await openStatement(bia);
+      await choose("Saídas");
+      expect(await screen.findByText(/^Página 1 de 2$/)).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Próxima" }));
+      expect(await screen.findByText(/^Página 2 de 2$/)).toBeTruthy();
+
+      await pressShare();
+
+      expect(
+        await screen.findByText("Compartilhar extrato de Bia")
+      ).toBeTruthy();
+      expect(spy).toHaveBeenCalledWith(
+        db,
+        expect.objectContaining({
+          type: "EXPENSE",
+          page: 1,
+          pageSize: 27,
+          period: "current_month",
+        })
+      );
+      expect(screen.queryByRole("radio", { name: "Mês atual" })).toBeNull();
+      await fireEvent.press(screen.getByRole("radio", { name: "Detalhado" }));
+      const preview = screen.getByTestId("share-preview-text").props.children;
+      expect(preview).toContain("novembro de 2026 · só saídas");
+      expect(preview).not.toContain("Saldo líquido");
+      expect(
+        preview.split("\n").filter((l: string) => l.startsWith("•"))
+      ).toHaveLength(27);
+      expect(focus).not.toHaveBeenCalled();
+
+      await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+
+      expect(
+        await screen.findByRole("radio", { name: "Saídas" })
+      ).toBeChecked();
+      expect(screen.getByText(/^Página 2 de 2$/)).toBeTruthy();
+      expect(screen.queryByText("Compartilhar extrato de Bia")).toBeNull();
+      await waitFor(() =>
+        expect(focus).toHaveBeenCalledWith(expect.anything(), "focus")
+      );
+      expect(focus).toHaveBeenCalledTimes(1);
+    });
+
+    it("shares the real message and shows the snackbar-driven close", async () => {
+      const share = jest
+        .spyOn(Share, "share")
+        .mockResolvedValueOnce({ action: Share.sharedAction });
+      await openStatement(bia);
+      await pressShare();
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Compartilhar extrato" })
+      );
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+      expect(share.mock.calls[0][0].message).toContain(
+        "Extrato de Bia (novembro de 2026)"
+      );
+      expect(
+        await screen.findByRole("radio", { name: "Mês atual" })
+      ).toBeChecked();
+    });
+
+    it("labels each period on the shared message", async () => {
+      await openStatement(bia);
+      const cases: [string, string][] = [
+        ["Próximo mês", "dezembro de 2026"],
+        ["Últimos 3 meses", "setembro a novembro de 2026"],
+        ["Tudo", "todo o período"],
+      ];
+      for (const [choice, label] of cases) {
+        await choose(choice);
+        await screen.findByRole("radio", { name: choice, checked: true });
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Compartilhar extrato" })
+          ).toBeEnabled()
+        );
+        await pressShare();
+        expect(
+          await screen.findByText("Compartilhar extrato de Bia")
+        ).toBeTruthy();
+        expect(
+          screen.getByTestId("share-preview-text").props.children
+        ).toContain(`Extrato de Bia (${label})`);
+        await fireEvent.press(screen.getByTestId("modal-sheet-close"));
+        await screen.findByRole("radio", { name: choice });
+      }
+    });
+
+    it("reports a failure to prepare and can try again", async () => {
+      await openStatement(bia);
+      await screen.findByText("Aluguel");
+      const original = owners.getOwnerStatement;
+      let release!: () => void;
+      jest
+        .spyOn(owners, "getOwnerStatement")
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              release = () => reject(new Error("db down"));
+            })
+        )
+        .mockImplementation(original);
+
+      await pressShare();
+      const busy = screen.getByRole("button", { name: "Preparando extrato…" });
+      expect(busy).toBeBusy();
+      expect(busy).toBeDisabled();
+
+      await act(async () => release());
+      expect(
+        await screen.findByRole("alert", {
+          name: "Não foi possível preparar o extrato. Tente novamente.",
+        })
+      ).toBeTruthy();
+      expect(screen.getByRole("radio", { name: "Mês atual" })).toBeChecked();
+
+      await pressShare();
+      expect(
+        await screen.findByText("Compartilhar extrato de Bia")
+      ).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("titles the sheet for the user's own statement", async () => {
+      const self = (await owners.getSelfOwner(db))!;
+      await createTransaction(db, {
+        ownerId: self.id,
+        installmentsCount: 1,
+        name: "Café",
+        type: "EXPENSE",
+        amount: 5,
+        dueDate: "2026-11-02",
+      });
+      await openStatement(self);
+      await pressShare();
+      expect(await screen.findByText("Compartilhar seu extrato")).toBeTruthy();
+    });
   });
 });

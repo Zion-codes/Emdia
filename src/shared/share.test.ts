@@ -42,8 +42,8 @@ describe("shareOwnerStatementSummary", () => {
 
     expect(result).toBe("shared");
     expect(spy).toHaveBeenCalledWith({
-      title: "Resumo de Carlos",
-      message: expect.stringContaining("Resumo de Carlos (Maio/2026)"),
+      title: "Extrato de Carlos",
+      message: expect.stringContaining("Extrato de Carlos (Maio/2026)"),
     });
 
     spy.mockRestore();

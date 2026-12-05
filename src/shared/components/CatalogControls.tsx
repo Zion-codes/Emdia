@@ -13,6 +13,8 @@ type ActionProps = {
   disabled?: boolean;
   icon?: IconName;
   compact?: boolean;
+  touch?: boolean;
+  testID?: string;
 };
 
 export function CatalogAction({
@@ -24,6 +26,8 @@ export function CatalogAction({
   disabled,
   icon,
   compact,
+  touch,
+  testID,
 }: ActionProps) {
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
@@ -41,9 +45,11 @@ export function CatalogAction({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
+      testID={testID}
       hitSlop={icon ? 4 : undefined}
       style={({ pressed }) => [
         styles.action,
+        touch && styles.touch,
         icon && styles.icon,
         compact && styles.compact,
         primary && styles.primary,
@@ -156,6 +162,7 @@ const themedStyles = createThemedStyles((colors) => ({
     justifyContent: "center",
     paddingHorizontal: 18,
   },
+  touch: { minHeight: controlHeight.touch },
   icon: {
     minHeight: 36,
     width: 36,

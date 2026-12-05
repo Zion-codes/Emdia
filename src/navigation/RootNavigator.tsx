@@ -2,6 +2,7 @@ import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { type JSX } from "react";
 import { useColorSchemeName } from "../shared/theme";
+import { InvestmentDetailScreen } from "../modules/investments/screens/InvestmentDetailScreen";
 import { PurchaseDetailScreen } from "../modules/transactions/screens/PurchaseDetailScreen";
 import MainTabs from "./MainTabs";
 import { navigationThemes } from "./theme";
@@ -23,6 +24,14 @@ export default function RootNavigator(): JSX.Element {
               onOpenShare={(transactionId) =>
                 navigation.push("PurchaseDetail", { transactionId })
               }
+              onBack={navigation.goBack}
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="InvestmentDetail">
+          {({ route, navigation }) => (
+            <InvestmentDetailScreen
+              investmentId={route.params.investmentId}
               onBack={navigation.goBack}
             />
           )}

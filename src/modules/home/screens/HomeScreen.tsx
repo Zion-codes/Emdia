@@ -1,7 +1,13 @@
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, type NavigationProp } from "@react-navigation/native";
 import { type ReactNode, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import {
   DEFAULT_SELF_OWNER_NAME,
   type TransactionListItem,
@@ -82,7 +88,7 @@ function goalFilterNotice(
 }
 
 const mobileShortcuts: {
-  route: "Transactions" | "Invoices" | "Recurrences";
+  route: "Transactions" | "Invoices" | "Recurrences" | "Investments";
   label: string;
   icon: IconName;
   testID: string;
@@ -105,6 +111,12 @@ const mobileShortcuts: {
     icon: "repeat",
     testID: "home-shortcut-recurrences",
   },
+  {
+    route: "Investments",
+    label: "Investimentos",
+    icon: "trending-up-outline",
+    testID: "home-shortcut-investments",
+  },
 ];
 
 export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
@@ -113,6 +125,8 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
   const navigation = useNavigation<NavigationProp<TabParamList>>();
   const { profile } = useProfile();
   const wide = useIsWide();
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(() => toMonthKey(new Date()));
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -282,14 +296,13 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                   }
                   style={({ pressed }) => [
                     styles.shortcut,
+                    largeText && styles.shortcutFull,
                     pressed && styles.shortcutPressed,
                   ]}
                 >
                   <Icon name={shortcut.icon} size={18} color={colors.accent} />
                   <Text
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.85}
-                    numberOfLines={1}
+                    numberOfLines={largeText ? 2 : 1}
                     style={styles.shortcutLabel}
                   >
                     {shortcut.label}
@@ -390,31 +403,34 @@ const themedStyles = createThemedStyles((colors) => ({
   subtitle: { ...typography.body, color: colors.textMuted, marginTop: 4 },
   shortcuts: {
     flexDirection: "row",
-    gap: spacing.s6,
+    flexWrap: "wrap",
+    gap: spacing.s10,
     marginTop: spacing.s10,
   },
   shortcut: {
-    flex: 1,
-    minHeight: controlHeight.target,
+    flexGrow: 1,
+    flexBasis: "45%",
+    minHeight: controlHeight.touch,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.s4,
+    justifyContent: "flex-start",
+    gap: spacing.s10,
     paddingVertical: spacing.s6,
-    paddingHorizontal: spacing.s4,
+    paddingHorizontal: spacing.s12,
     borderRadius: radii.button,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
+  shortcutFull: { flexBasis: "100%" },
   shortcutPressed: {
     backgroundColor: colors.accentMuted,
     borderColor: colors.accent,
   },
   shortcutLabel: {
-    ...typography.tabLabel,
-    fontSize: 11,
+    ...typography.label,
+    flexShrink: 1,
     color: colors.text,
-    textAlign: "center",
   },
   column: { gap: 12 },
   board: {

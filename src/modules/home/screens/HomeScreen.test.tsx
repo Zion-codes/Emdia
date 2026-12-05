@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { type SQLiteDatabase } from "expo-sqlite";
+import { Dimensions, StyleSheet } from "react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import {
   createInvoice,
@@ -21,6 +22,7 @@ import {
 import { useDatabase } from "../../../state/database";
 import { PrivacyProvider } from "../../../state/privacy";
 import { useIsWide } from "../../../theme/breakpoints";
+import { controlHeight } from "../../../theme/tokens";
 import { homeMonthLabel } from "../components/HomeFilters";
 import { HomeScreen } from "./HomeScreen";
 
@@ -43,8 +45,16 @@ describe("HomeScreen", () => {
   let db: SQLiteDatabase;
   let ownerId: string;
   let client: QueryClient;
+  const baseDimensions = Dimensions.get.bind(Dimensions);
+  function mockFontScale(fontScale: number) {
+    return jest.spyOn(Dimensions, "get").mockImplementation((dimension) => ({
+      ...baseDimensions(dimension),
+      fontScale,
+    }));
+  }
 
   beforeEach(async () => {
+    mockFontScale(1);
     jest.setSystemTime(new Date(2026, 10, 15, 12));
     db = await createTestDatabase();
     ownerId = (await getSelfOwner(db))!.id;
@@ -55,6 +65,7 @@ describe("HomeScreen", () => {
     mockProfileName = "Ana Paula";
   });
   afterEach(async () => {
+    jest.restoreAllMocks();
     client.clear();
     await db.closeAsync();
   });
@@ -105,10 +116,51 @@ describe("HomeScreen", () => {
     expect(mockNavigate).toHaveBeenCalledWith("Invoices");
     await fireEvent.press(screen.getByTestId("home-shortcut-recurrences"));
     expect(mockNavigate).toHaveBeenCalledWith("Recurrences");
+    await fireEvent.press(screen.getByTestId("home-shortcut-investments"));
+    expect(mockNavigate).toHaveBeenCalledWith("Investments");
+    expect(
+      screen.getAllByTestId(/^home-shortcut-/).map((node) => node.props.testID)
+    ).toEqual([
+      "home-shortcut-transactions",
+      "home-shortcut-invoices",
+      "home-shortcut-recurrences",
+      "home-shortcut-investments",
+    ]);
+    const label = screen.getByText("Investimentos");
+    expect(label.props.numberOfLines).toBe(1);
+    expect(label.props.adjustsFontSizeToFit).toBeUndefined();
+    const shortcut = StyleSheet.flatten(
+      screen.getByTestId("home-shortcut-investments").props.style
+    );
+    expect(shortcut).toMatchObject({
+      flexDirection: "row",
+      justifyContent: "flex-start",
+      minHeight: controlHeight.touch,
+    });
+    expect(
+      StyleSheet.flatten(screen.getByTestId("home-shortcuts").props.style)
+    ).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
     await fireEvent.press(
       screen.getByRole("button", { name: "Cadastrar conta" })
     );
     expect(mockNavigate).toHaveBeenCalledWith("Transactions", { create: true });
+  });
+  it("keeps the 2x2 shortcut grid with normal font scale", async () => {
+    await open();
+    const shortcut = StyleSheet.flatten(
+      screen.getByTestId("home-shortcut-investments").props.style
+    );
+    expect(shortcut.flexBasis).toBe("45%");
+    expect(screen.getByText("Investimentos").props.numberOfLines).toBe(1);
+  });
+  it("stacks shortcuts in one column with two label lines at large font scale", async () => {
+    mockFontScale(1.5);
+    await open();
+    const shortcut = StyleSheet.flatten(
+      screen.getByTestId("home-shortcut-investments").props.style
+    );
+    expect(shortcut.flexBasis).toBe("100%");
+    expect(screen.getByText("Investimentos").props.numberOfLines).toBe(2);
   });
   it("switches between recorded months, comparing actual monthly spending with the ceiling in both layouts", async () => {
     jest.mocked(useIsWide).mockReturnValue(true);

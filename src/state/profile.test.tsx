@@ -88,7 +88,7 @@ describe("ProfileProvider", () => {
     expect(await getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING)).toBe(
       avatarPalette[3]
     );
-    expect(invalidateSpy).toHaveBeenCalledTimes(6);
+    expect(invalidateSpy).toHaveBeenCalledTimes(7);
 
     await act(async () => {
       await result.current.updateProfile({ avatarColor: avatarPalette[5] });
@@ -101,7 +101,7 @@ describe("ProfileProvider", () => {
     expect(await getAppSetting(db, PROFILE_AVATAR_COLOR_SETTING)).toBe(
       avatarPalette[5]
     );
-    expect(invalidateSpy).toHaveBeenCalledTimes(6);
+    expect(invalidateSpy).toHaveBeenCalledTimes(7);
 
     await act(async () => {
       await result.current.updateProfile({ avatarColor: "#INVALID" });
@@ -194,7 +194,7 @@ describe("ProfileProvider", () => {
       avatarPalette[2]
     );
     expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBeNull();
-    expect(invalidateSpy).toHaveBeenCalledTimes(6);
+    expect(invalidateSpy).toHaveBeenCalledTimes(7);
   });
 
   it("should not overwrite a customized self name or an existing color during migration", async () => {

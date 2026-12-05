@@ -58,4 +58,11 @@ export const queryKeys = {
   owners: {
     all: () => ["owners"] as const,
   },
+  investments: {
+    all: () => ["investments"] as const,
+    detail: (investmentId: string) =>
+      ["investments", "detail", investmentId] as const,
+    contributions: (investmentId: string) =>
+      ["investments", "contributions", investmentId] as const,
+  },
 } as const;

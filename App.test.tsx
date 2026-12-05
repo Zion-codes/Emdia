@@ -156,6 +156,17 @@ describe("App", () => {
         expect(screen.getByTestId("home-screen")).toBeTruthy();
       });
 
+      await fireEvent.press(screen.getByTestId("home-shortcut-investments"));
+      expect(await screen.findByTestId("investments-screen")).toBeTruthy();
+      expect(
+        screen.getByRole("header", { name: "Investimentos" })
+      ).toBeTruthy();
+      expect(within(tabList()).queryByText("Investimentos")).toBeNull();
+      await fireEvent.press(screen.getByTestId("investments-back-button"));
+      await waitFor(() => {
+        expect(screen.getByTestId("home-screen")).toBeTruthy();
+      });
+
       await fireEvent.press(screen.getByTestId("tab-categories"));
       expect(await screen.findByTestId("categories-screen")).toBeTruthy();
       await fireEvent.press(
@@ -233,6 +244,7 @@ describe("App", () => {
           { testID: "tab-transactions", title: "Transações" },
           { testID: "tab-invoices", title: "Faturas" },
           { testID: "tab-recurrences", title: "Recorrências" },
+          { testID: "tab-investments", title: "Investimentos" },
           { testID: "tab-categories", title: "Categorias" },
           { testID: "tab-responsibles", title: "Responsáveis" },
           { testID: "tab-settings", title: "Configurações" },
@@ -308,6 +320,12 @@ describe("App", () => {
             name: "Novo lançamento",
           })
         ).toBeTruthy();
+
+        await fireEvent.press(screen.getByTestId("tab-investments"));
+        expect(await screen.findByTestId("investments-screen")).toBeTruthy();
+        expectActiveTab("Investimentos");
+        expect(screen.queryByTestId("investments-back-button")).toBeNull();
+        expect(screen.getByTestId("investments-add-button")).toBeTruthy();
 
         // Sidebar -> Categorias: single Nova categoria button
         await fireEvent.press(screen.getByTestId("tab-categories"));

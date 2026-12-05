@@ -19,6 +19,7 @@ import {
   type AmountMode,
   type Category,
   computeCardFirstDueDate,
+  createSplitTransaction,
   createTransaction,
   getTransactionDeletionSummary,
   getTransactionById,
@@ -39,22 +40,12 @@ import { ModalSheet } from "../../../shared/components/ModalSheet";
 import { MoneyInput } from "../../../shared/components/MoneyInput";
 import { Text } from "../../../shared/components/Text";
 import { describedBy, invalid } from "../../../shared/a11y";
-import {
-  createThemedStyles,
-  useColors,
-  useThemedStyles,
-} from "../../../shared/theme";
+import { useColors, useThemedStyles } from "../../../shared/theme";
 import { formatAmountInput, parseAmount } from "../../../shared/utils/format";
 import { useDatabase } from "../../../state/database";
-import { useMoney } from "../../../state/privacy";
+import { useMoney, usePrivacy } from "../../../state/privacy";
 import { useSnackbar } from "../../../state/snackbar";
-import {
-  controlHeight,
-  opacity,
-  radii,
-  spacing,
-  typography,
-} from "../../../theme/tokens";
+import { opacity } from "../../../theme/tokens";
 import {
   extractErrorMessage,
   getInstallmentPreview,
@@ -63,9 +54,23 @@ import {
 import {
   firstTransactionFormError,
   type FieldErrors,
-  type TransactionFormField,
   validateTransactionForm,
 } from "../utils/transactionFormValidation";
+import {
+  buildSplitParts,
+  computeEqualShares,
+  defaultSplitOwnerIds,
+  firstSplitFocusKey,
+  orderSplitOwners,
+  parseInputCents,
+  SPLIT_OWNERS_FOCUS_KEY,
+  type SplitErrors,
+  type SplitMode,
+  splitPartFocusKey,
+  validateSplit,
+} from "../utils/splitPurchase";
+import { SplitPurchaseStep } from "./SplitPurchaseStep";
+import { transactionFormStyles } from "./transactionFormStyles";
 
 type TransactionFormModalProps = {
   visible: boolean;
@@ -91,7 +96,14 @@ type TransactionDraftSnapshot = {
   amountMode: AmountMode;
   remainderDistribution: RemainderDistribution;
   recurrenceScope: "this" | "this_and_future" | "all";
+  split: {
+    ownerIds: string[];
+    mode: SplitMode;
+    amounts: (string | null)[];
+  } | null;
 };
+
+type FocusTarget = { focus: () => void };
 
 export function TransactionFormModal({
   visible,
@@ -153,9 +165,10 @@ function TransactionFormContent({
   onCommitted: (message: string) => void;
 }): JSX.Element {
   const colors = useColors();
-  const styles = useThemedStyles(themedStyles);
+  const styles = useThemedStyles(transactionFormStyles);
   const db = useDatabase();
   const formatMoney = useMoney();
+  const { isHidden } = usePrivacy();
 
   const defaultOwner = owners.find((item) => item.isSelf) ?? owners[0];
 
@@ -225,6 +238,11 @@ function TransactionFormContent({
   const [recurrenceScope, setRecurrenceScope] = useState<
     "this" | "this_and_future" | "all"
   >("this");
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitOwnerIds, setSplitOwnerIds] = useState<string[] | null>(null);
+  const [splitMode, setSplitMode] = useState<SplitMode>("equal");
+  const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>({});
+  const [splitErrors, setSplitErrors] = useState<SplitErrors>({ parts: {} });
 
   const [initialSnapshot, setInitialSnapshot] =
     useState<TransactionDraftSnapshot>(() => ({
@@ -241,6 +259,7 @@ function TransactionFormContent({
       amountMode,
       remainderDistribution,
       recurrenceScope,
+      split: null,
     }));
   const touchedFields = useRef(new Set<string>());
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -251,10 +270,9 @@ function TransactionFormContent({
   const installmentsRef = useRef<TextInput>(null);
   const amountRef = useRef<TextInput>(null);
   const ownerRef = useRef<ElementRef<typeof TouchableOpacity>>(null);
-  const fieldPositions = useRef<Partial<Record<TransactionFormField, number>>>(
-    {}
-  );
-  const pendingFocus = useRef<TransactionFormField | null>(null);
+  const splitFocusRefs = useRef<Record<string, FocusTarget | null>>({});
+  const fieldPositions = useRef<Partial<Record<string, number>>>({});
+  const pendingFocus = useRef<string | null>(null);
   const focusFrame = useRef<number | null>(null);
 
   const [step, setStep] = useState(1);
@@ -317,6 +335,16 @@ function TransactionFormContent({
     return `1ª parcela na fatura que vence em ${dueLabel}`;
   })();
 
+  const splitOwners = orderSplitOwners(owners);
+  const splitAvailable = !recurrence && owners.length >= 2;
+  const splitSelectedIds =
+    splitOwnerIds ?? defaultSplitOwnerIds(splitOwners, ownerId);
+  const splitSelected = splitOwners.filter((owner) =>
+    splitSelectedIds.includes(owner.id)
+  );
+  const totalSteps = splitEnabled ? 4 : 3;
+  const isLastStep = isEditing || step >= totalSteps;
+
   const currentSnapshot: TransactionDraftSnapshot = {
     type,
     name,
@@ -331,6 +359,13 @@ function TransactionFormContent({
     amountMode,
     remainderDistribution,
     recurrenceScope,
+    split: splitEnabled
+      ? {
+          ownerIds: splitSelected.map((owner) => owner.id),
+          mode: splitMode,
+          amounts: splitSelected.map((owner) => splitAmounts[owner.id] ?? null),
+        }
+      : null,
   };
   const isDirty =
     JSON.stringify(currentSnapshot) !== JSON.stringify(initialSnapshot);
@@ -347,9 +382,16 @@ function TransactionFormContent({
     }
   }, [ownerId, selectedOwnerId]);
 
-  const focusField = (field: TransactionFormField): void => {
+  const focusField = (field: string): void => {
     pendingFocus.current = field;
-    const targetStep = field === "name" ? 1 : field === "owner" ? 3 : 2;
+    const targetStep =
+      field === "name"
+        ? 1
+        : field === "owner"
+          ? 3
+          : field.startsWith("split-")
+            ? 4
+            : 2;
     if (!isEditing) setStep(targetStep);
     else setStep(1);
   };
@@ -364,7 +406,9 @@ function TransactionFormContent({
           ? installmentsRef.current
           : field === "amount"
             ? amountRef.current
-            : ownerRef.current;
+            : field === "owner"
+              ? ownerRef.current
+              : (splitFocusRefs.current[field] ?? null);
     if (!input) return;
     focusFrame.current = requestAnimationFrame(() => {
       if (pendingFocus.current !== field) return;
@@ -382,7 +426,7 @@ function TransactionFormContent({
         focusFrame.current = null;
       }
     };
-  }, [fieldErrors, step]);
+  }, [fieldErrors, splitErrors, step]);
 
   const requestClose = useCallback((): void => {
     if (submitInProgress.current || discardDialogOpenRef.current) return;
@@ -566,6 +610,59 @@ function TransactionFormContent({
 
   const handleRecurrenceToggle = (nextValue: boolean): void => {
     setRecurrence(nextValue);
+    if (nextValue) setSplitEnabled(false);
+  };
+
+  const splitInstallments = isInstallmentsMultiple ? parsedInstallments : 1;
+  const splitTotalCents = Math.round(preview.totalAmount * 100);
+  const equalShares = computeEqualShares(splitTotalCents, splitSelected.length);
+  const splitValues = splitSelected.map(
+    (owner, index) =>
+      splitAmounts[owner.id] ?? formatAmountInput(equalShares[index] / 100)
+  );
+  const splitCents =
+    splitMode === "equal" ? equalShares : splitValues.map(parseInputCents);
+  const splitParts = splitSelected.map((owner, index) => ({
+    owner,
+    cents: splitCents[index],
+    value: splitValues[index],
+    meta: `${splitInstallments}x de ${formatMoney(
+      getInstallmentPreview({
+        amount: splitCents[index] / 100,
+        installmentsCount: splitInstallments,
+        amountMode: "total",
+        remainderDistribution,
+      }).firstAmount
+    )}`,
+    error: splitErrors.parts[owner.id],
+  }));
+
+  const handleSplitOwnerToggle = (id: string): void => {
+    const currentIds = splitSelected.map((owner) => owner.id);
+    setSplitOwnerIds(
+      currentIds.includes(id)
+        ? currentIds.filter((item) => item !== id)
+        : [...currentIds, id]
+    );
+    setSplitErrors((current) => ({ ...current, owners: undefined }));
+    setDuplicateConflict(false);
+  };
+
+  const handleSplitModeChange = (mode: SplitMode): void => {
+    setSplitMode(mode);
+    setSplitErrors((current) => ({ ...current, parts: {}, sum: undefined }));
+  };
+
+  const handleSplitPartChange = (id: string, value: string): void => {
+    setSplitAmounts((current) => ({ ...current, [id]: value }));
+    setSplitErrors((current) => ({
+      ...current,
+      parts: Object.fromEntries(
+        Object.entries(current.parts).filter(([key]) => key !== id)
+      ),
+      sum: undefined,
+    }));
+    setDuplicateConflict(false);
   };
 
   function changeStep(next: number) {
@@ -605,6 +702,7 @@ function TransactionFormContent({
       owner: ownerId,
       amountLocked: valuesLocked,
       installmentsLocked,
+      validateOwner: !splitEnabled,
     });
     setFieldErrors(validationErrors);
     const firstError = firstTransactionFormError(validationErrors);
@@ -612,6 +710,23 @@ function TransactionFormContent({
       focusField(firstError);
       setErrorMessage(null);
       return;
+    }
+
+    if (splitEnabled) {
+      const nextSplitErrors = validateSplit({
+        owners: splitSelected,
+        cents: splitCents,
+        mode: splitMode,
+        installmentsCount: splitInstallments,
+        totalCents: splitTotalCents,
+      });
+      setSplitErrors(nextSplitErrors);
+      const splitFocusKey = firstSplitFocusKey(nextSplitErrors, splitSelected);
+      if (splitFocusKey) {
+        focusField(splitFocusKey);
+        setErrorMessage(null);
+        return;
+      }
     }
 
     if (isProjectedEntry) {
@@ -676,6 +791,23 @@ function TransactionFormContent({
             ? editingItem.number
             : undefined,
         });
+      } else if (splitEnabled) {
+        await createSplitTransaction(db, {
+          name: trimmedName,
+          type,
+          totalAmount: splitTotalCents / 100,
+          dueDate: toLocalDateKey(dueDate),
+          categoryId,
+          invoiceId,
+          notes: normalizedNotes,
+          allowDuplicate,
+          parts: buildSplitParts(
+            splitSelected,
+            splitCents,
+            splitInstallments,
+            remainderDistribution
+          ),
+        });
       } else {
         await createTransaction(db, {
           name: trimmedName,
@@ -694,7 +826,13 @@ function TransactionFormContent({
         });
       }
 
-      onCommitted(isEditing ? "Lançamento atualizado" : "Lançamento criado");
+      onCommitted(
+        isEditing
+          ? "Lançamento atualizado"
+          : splitEnabled
+            ? "Lançamento criado e dividido"
+            : "Lançamento criado"
+      );
       onSuccess();
       onClose();
     } catch (error) {
@@ -718,12 +856,17 @@ function TransactionFormContent({
         <>
           <View style={styles.wizardHeader}>
             <View style={styles.heading}>
-              <Text style={styles.stepCounter}>Passo {step} de 3</Text>
+              <Text style={styles.stepCounter}>
+                Passo {step} de {totalSteps}
+              </Text>
               <Text accessibilityRole="header" style={styles.stepTitle}>
                 {
-                  ["Dados da transação", "Valor e prazo", "Classificação"][
-                    step - 1
-                  ]
+                  [
+                    "Dados da transação",
+                    "Valor e prazo",
+                    "Classificação",
+                    "Divisão",
+                  ][step - 1]
                 }
               </Text>
             </View>
@@ -738,12 +881,14 @@ function TransactionFormContent({
             </TouchableOpacity>
           </View>
           <View style={styles.progress}>
-            {[1, 2, 3].map((index) => (
-              <View
-                key={index}
-                style={[styles.bar, index <= step && styles.activeBar]}
-              />
-            ))}
+            {Array.from({ length: totalSteps }, (_, index) => index + 1).map(
+              (index) => (
+                <View
+                  key={index}
+                  style={[styles.bar, index <= step && styles.activeBar]}
+                />
+              )
+            )}
           </View>
         </>
       )}
@@ -1235,43 +1380,70 @@ function TransactionFormContent({
 
         {(isEditing || step === 3) && (
           <>
-            <View
-              onLayout={(event) => {
-                fieldPositions.current.owner = event.nativeEvent.layout.y;
-              }}
-            >
-              <TransactionSelect
-                label="Responsável"
-                testID="tx-form-owner"
-                value={ownerId}
-                ref={ownerRef}
-                errorMessage={fieldErrors.owner}
-                options={owners.map((owner) => ({
-                  ...owner,
-                  name: owner.isSelf ? "Você" : owner.name,
-                }))}
-                onChange={(id) => {
-                  setOwnerId(id);
-                  touchedFields.current.add("ownerId");
-                  setDuplicateConflict(false);
-                  const errors = validateTransactionForm({
-                    name,
-                    amount: amountInput,
-                    installments: installmentsInput,
-                    owner: id,
-                    validateName: false,
-                    validateAmount: false,
-                    validateInstallments: false,
-                  });
-                  setFieldErrors((current) => ({
-                    ...current,
-                    ...(errors.owner
-                      ? { owner: errors.owner }
-                      : { owner: undefined }),
-                  }));
+            {splitEnabled ? null : (
+              <View
+                onLayout={(event) => {
+                  fieldPositions.current.owner = event.nativeEvent.layout.y;
                 }}
-              />
-            </View>
+              >
+                <TransactionSelect
+                  label="Responsável"
+                  testID="tx-form-owner"
+                  value={ownerId}
+                  ref={ownerRef}
+                  errorMessage={fieldErrors.owner}
+                  options={owners.map((owner) => ({
+                    ...owner,
+                    name: owner.isSelf ? "Você" : owner.name,
+                  }))}
+                  onChange={(id) => {
+                    setOwnerId(id);
+                    touchedFields.current.add("ownerId");
+                    setDuplicateConflict(false);
+                    const errors = validateTransactionForm({
+                      name,
+                      amount: amountInput,
+                      installments: installmentsInput,
+                      owner: id,
+                      validateName: false,
+                      validateAmount: false,
+                      validateInstallments: false,
+                    });
+                    setFieldErrors((current) => ({
+                      ...current,
+                      ...(errors.owner
+                        ? { owner: errors.owner }
+                        : { owner: undefined }),
+                    }));
+                  }}
+                />
+              </View>
+            )}
+            {isEditing ? null : (
+              <View style={styles.switchRow}>
+                <View style={styles.switchTextGroup}>
+                  <Text style={styles.label}>
+                    Dividir com outros responsáveis
+                  </Text>
+                  <Text style={styles.helperText} testID="tx-form-split-helper">
+                    {recurrence
+                      ? "Indisponível para lançamentos recorrentes."
+                      : owners.length < 2
+                        ? "Cadastre outro responsável em Pessoas para dividir."
+                        : "Cada pessoa fica com uma parte do valor."}
+                  </Text>
+                </View>
+                <Switch
+                  value={splitEnabled}
+                  onValueChange={setSplitEnabled}
+                  disabled={!splitAvailable}
+                  trackColor={getSwitchTrackColors(colors)}
+                  thumbColor={colors.surface}
+                  accessibilityLabel="Dividir com outros responsáveis"
+                  testID="tx-form-split-switch"
+                />
+              </View>
+            )}
             <TransactionSelect
               label="Categoria"
               testID="tx-form-category"
@@ -1300,6 +1472,35 @@ function TransactionFormContent({
             </View>
           </>
         )}
+        {!isEditing && step === 4 ? (
+          <SplitPurchaseStep
+            summary={`Total: ${formatMoney(preview.totalAmount)} · ${splitInstallments}x de ${formatMoney(preview.firstAmount)}`}
+            owners={splitOwners}
+            selectedIds={splitSelected.map((owner) => owner.id)}
+            onToggleOwner={handleSplitOwnerToggle}
+            ownersError={splitErrors.owners}
+            mode={splitMode}
+            onModeChange={handleSplitModeChange}
+            parts={splitParts}
+            onPartChange={handleSplitPartChange}
+            remainderNames={splitSelected
+              .slice(0, splitTotalCents % splitSelected.length)
+              .map((owner) => owner.name)}
+            totalCents={splitTotalCents}
+            sumError={splitErrors.sum}
+            isHidden={isHidden}
+            formatMoney={formatMoney}
+            firstOwnerRef={(node) => {
+              splitFocusRefs.current[SPLIT_OWNERS_FOCUS_KEY] = node;
+            }}
+            registerPartRef={(ownerId, node) => {
+              splitFocusRefs.current[splitPartFocusKey(ownerId)] = node;
+            }}
+            onFieldLayout={(key, y) => {
+              fieldPositions.current[key] = y;
+            }}
+          />
+        ) : null}
         {errorMessage ? (
           <View style={styles.errorBox} testID="tx-form-error">
             <Text
@@ -1346,177 +1547,24 @@ function TransactionFormContent({
         )}
         <TouchableOpacity
           onPress={() => {
-            if (!isEditing && step < 3) advance();
+            if (!isLastStep) advance();
             else void submitForm(false);
           }}
           disabled={isSubmitting}
           activeOpacity={opacity.pressed}
           accessibilityRole="button"
-          testID={
-            !isEditing && step < 3
-              ? "tx-form-next-button"
-              : "tx-form-save-button"
-          }
+          testID={isLastStep ? "tx-form-save-button" : "tx-form-next-button"}
           style={styles.primaryButton}
         >
           <Text style={styles.primaryButtonText}>
-            {!isEditing && step < 3 ? "Continuar" : "Salvar"}
+            {isLastStep
+              ? step === 4
+                ? "Salvar lançamento"
+                : "Salvar"
+              : "Continuar"}
           </Text>
         </TouchableOpacity>
       </View>
     </>
   );
 }
-
-const themedStyles = createThemedStyles((colors) => ({
-  wizardHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-  },
-  heading: { flex: 1 },
-  stepCounter: { ...typography.meta, fontWeight: "600", color: colors.accent },
-  stepTitle: { ...typography.title, color: colors.text, marginTop: 2 },
-  close: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  progress: { flexDirection: "row", gap: 6 },
-  bar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
-  activeBar: { backgroundColor: colors.accent },
-  scroll: {
-    flexShrink: 1,
-  },
-  scrollContent: {
-    gap: spacing.s16,
-    paddingBottom: spacing.s6,
-  },
-  fieldGroup: {
-    gap: spacing.s6,
-  },
-  label: {
-    ...typography.label,
-    color: colors.text,
-  },
-  helperText: {
-    ...typography.meta,
-    color: colors.textMuted,
-  },
-  input: {
-    minHeight: controlHeight.input,
-    borderRadius: radii.control,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.background,
-    paddingHorizontal: spacing.s12,
-    color: colors.text,
-    ...typography.body,
-  },
-  invalidInput: { borderColor: colors.danger },
-  fieldErrorText: { ...typography.meta, color: colors.danger },
-  row: {
-    flexDirection: "row",
-    gap: spacing.s10,
-  },
-  segmentButton: {
-    flex: 1,
-    minHeight: controlHeight.target,
-    borderRadius: radii.control,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: spacing.s10,
-  },
-  segmentSelected: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentMuted,
-  },
-  segmentText: {
-    ...typography.label,
-    color: colors.textMuted,
-  },
-  segmentTextSelected: {
-    color: colors.accent,
-  },
-  previewBox: {
-    padding: spacing.s12,
-    borderRadius: radii.control,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    gap: spacing.s10,
-  },
-  previewText: {
-    ...typography.meta,
-    color: colors.text,
-    fontWeight: "600",
-  },
-  switchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.s12,
-  },
-  switchTextGroup: {
-    flex: 1,
-    gap: spacing.s4,
-  },
-  errorBox: {
-    padding: spacing.s12,
-    borderRadius: radii.control,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerMuted,
-    gap: spacing.s10,
-  },
-  errorText: {
-    ...typography.meta,
-    color: colors.danger,
-    fontWeight: "600",
-  },
-  duplicateButton: {
-    alignSelf: "flex-start",
-    paddingHorizontal: spacing.s12,
-    paddingVertical: spacing.s6,
-    borderRadius: radii.controlSm,
-    backgroundColor: colors.danger,
-  },
-  duplicateButtonText: {
-    ...typography.meta,
-    color: colors.textOnPrimary,
-    fontWeight: "700",
-  },
-  footer: {
-    flexDirection: "row",
-    gap: spacing.s10,
-  },
-  secondaryButton: {
-    paddingHorizontal: 24,
-    minHeight: controlHeight.button,
-    borderRadius: radii.button,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  secondaryButtonText: {
-    ...typography.label,
-    color: colors.text,
-  },
-  primaryButton: {
-    flex: 1,
-    minHeight: controlHeight.button,
-    borderRadius: radii.button,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryButtonText: {
-    ...typography.label,
-    color: colors.textOnPrimary,
-  },
-}));

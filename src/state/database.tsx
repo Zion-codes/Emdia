@@ -5,10 +5,12 @@ import {
   ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { openDatabase } from "../database";
 import { consumeUnreadableDatabaseNotice } from "../database/client";
+import { purgeLegacySafetyBackups } from "../shared/backupFiles";
 import { DatabaseErrorScreen } from "../shared/components/DatabaseErrorScreen";
 import { ModalSheet } from "../shared/components/ModalSheet";
 import { Text } from "../shared/components/Text";
@@ -38,6 +40,7 @@ export function DatabaseProvider({
   const [state, setState] = useState<DatabaseState>({ status: "loading" });
   const [showUnreadableNotice, setShowUnreadableNotice] = useState(false);
   const [showResetNotice, setShowResetNotice] = useState(false);
+  const resetNoticePending = useRef(false);
   const styles = useThemedStyles(themedStyles);
 
   useEffect(() => {
@@ -46,6 +49,7 @@ export function DatabaseProvider({
     void openDatabase()
       .then((db) => {
         if (!cancelled) {
+          purgeLegacySafetyBackups();
           if (consumeUnreadableDatabaseNotice()) {
             setShowUnreadableNotice(true);
           }
@@ -70,20 +74,23 @@ export function DatabaseProvider({
   if (state.status === "error") {
     const retryOpen = async (): Promise<void> => {
       const db = await openDatabase();
+      purgeLegacySafetyBackups();
       if (consumeUnreadableDatabaseNotice()) {
         setShowUnreadableNotice(true);
+      }
+      if (resetNoticePending.current) {
+        resetNoticePending.current = false;
+        setShowResetNotice(true);
       }
       setState({ status: "ready", db });
     };
 
-    const resetAndOpen = async (): Promise<void> => {
+    const resetData = async (): Promise<void> => {
       await resetLocalData();
-      const db = await openDatabase();
-      setShowResetNotice(true);
-      setState({ status: "ready", db });
+      resetNoticePending.current = true;
     };
 
-    return <DatabaseErrorScreen onRetry={retryOpen} onReset={resetAndOpen} />;
+    return <DatabaseErrorScreen onRetry={retryOpen} onReset={resetData} />;
   }
 
   return (

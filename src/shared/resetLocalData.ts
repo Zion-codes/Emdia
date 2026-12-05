@@ -12,6 +12,7 @@ import {
   SAFETY_BACKUP_DIRECTORY_NAME,
   SAFETY_BACKUP_KEY_STORAGE_KEY,
 } from "./backupFiles";
+import { LEGACY_PROFILE_STORAGE_KEY, removeStored } from "./storage";
 
 async function runResetStep(
   code: LocalDataResetErrorCode,
@@ -39,6 +40,7 @@ export async function resetLocalData(): Promise<void> {
     resetLocalDatabase
   );
   consumeUnreadableDatabaseNotice();
+  await removeStored(LEGACY_PROFILE_STORAGE_KEY);
   await runResetStep(
     "SAFETY_BACKUPS_DELETE_FAILED",
     "Não foi possível apagar as cópias de segurança locais.",

@@ -2422,13 +2422,140 @@ describe("database client", () => {
       expect(
         await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}20`)
       ).toBeNull();
-      expect(await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}10`)).toBe(
-        "c".repeat(64)
-      );
+      expect(
+        await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}10`)
+      ).toBeNull();
       expect(
         await SecureStore.getItemAsync("emdia_sqlite_recovery_v1")
       ).toBeNull();
     });
+
+    it("apaga as chaves anteriores de todas as cópias cifradas apagadas após recuperar", async () => {
+      seedDiskDatabase(`${DATABASE_NAME}.plain-bak-222`, "original");
+      seedDiskDatabase(`${DATABASE_NAME}.enc-tmp`, "temporário");
+      seedDiskDatabase(`${DATABASE_NAME}.preserved-enc-111`, "cópia antiga");
+      await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, VALID_TEST_KEY);
+      await SecureStore.setItemAsync(
+        `${PREVIOUS_KEY_PREFIX}111`,
+        "c".repeat(64)
+      );
+      await SecureStore.setItemAsync(
+        `${PREVIOUS_KEY_PREFIX}333`,
+        "d".repeat(64)
+      );
+      mockSuccessfulRecovery();
+
+      await openDatabase();
+
+      expect(listDiskNames()).toEqual([DATABASE_NAME]);
+      expect(
+        await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}111`)
+      ).toBeNull();
+      expect(
+        await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}222`)
+      ).toBeNull();
+      expect(await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}333`)).toBe(
+        "d".repeat(64)
+      );
+    });
+
+    it("apaga cópias cifradas preservadas e suas chaves ao abrir sem marcador de recuperação", async () => {
+      const now = Date.parse("2026-05-01T12:00:00.000Z");
+      jest.setSystemTime(now);
+      const preservedMain = `${DATABASE_NAME}.preserved-main-${now - DAY_MS}`;
+      await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, VALID_TEST_KEY);
+      seedDiskDatabase(DATABASE_NAME);
+      seedDiskDatabase(`${DATABASE_NAME}.preserved-enc-111`);
+      seedDiskDatabase(`${DATABASE_NAME}.preserved-enc-111-wal`);
+      seedDiskDatabase(`${DATABASE_NAME}.preserved-enc-abc`);
+      seedDiskDatabase(preservedMain);
+      await SecureStore.setItemAsync(
+        `${PREVIOUS_KEY_PREFIX}111`,
+        "c".repeat(64)
+      );
+      await SecureStore.setItemAsync(
+        `${PREVIOUS_KEY_PREFIX}333`,
+        "d".repeat(64)
+      );
+
+      await openDatabase();
+
+      expect(listDiskNames()).toEqual([DATABASE_NAME, preservedMain]);
+      expect(
+        await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}111`)
+      ).toBeNull();
+      expect(await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}333`)).toBe(
+        "d".repeat(64)
+      );
+    });
+
+    it("mantém a chave anterior quando a cópia cifrada preservada não pode ser apagada ao abrir", async () => {
+      const failing = `${DATABASE_NAME}.preserved-enc-111`;
+      await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, VALID_TEST_KEY);
+      seedDiskDatabase(DATABASE_NAME);
+      seedDiskDatabase(failing);
+      await SecureStore.setItemAsync(
+        `${PREVIOUS_KEY_PREFIX}111`,
+        "c".repeat(64)
+      );
+      const realDelete = File.prototype.delete;
+      jest.spyOn(File.prototype, "delete").mockImplementation(function (
+        this: File
+      ) {
+        if (this.name === failing) {
+          throw new Error("exclusão falhou");
+        }
+        realDelete.call(this);
+      });
+
+      await expect(openDatabase()).resolves.toBeDefined();
+
+      expect(listDiskNames()).toEqual([DATABASE_NAME, failing]);
+      expect(await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}111`)).toBe(
+        "c".repeat(64)
+      );
+    });
+
+    it.each([
+      [
+        "há marcador de recuperação",
+        async (): Promise<number> => {
+          await SecureStore.setItemAsync("emdia_sqlite_recovery_v1", "x");
+          return 0;
+        },
+      ],
+      [
+        "a leitura do marcador falha",
+        async (): Promise<number> => {
+          jest
+            .mocked(SecureStore.getItemAsync)
+            .mockRejectedValueOnce(new Error("SecureStore indisponível"));
+          return 0;
+        },
+      ],
+    ])(
+      "mantém cópias cifradas preservadas e chaves ao abrir quando %s",
+      async (_case, arrange) => {
+        await SecureStore.setItemAsync(DB_KEY_STORAGE_KEY, VALID_TEST_KEY);
+        seedDiskDatabase(DATABASE_NAME);
+        seedDiskDatabase(`${DATABASE_NAME}.preserved-enc-111`);
+        await SecureStore.setItemAsync(
+          `${PREVIOUS_KEY_PREFIX}111`,
+          "c".repeat(64)
+        );
+        jest.spyOn(migrations, "runMigrations").mockImplementationOnce(arrange);
+
+        await expect(openDatabase()).resolves.toBeDefined();
+
+        expect(listDiskNames()).toEqual([
+          DATABASE_NAME,
+          `${DATABASE_NAME}.preserved-enc-111`,
+        ]);
+        expect(
+          await SecureStore.getItemAsync(`${PREVIOUS_KEY_PREFIX}111`)
+        ).toBe("c".repeat(64));
+      }
+    );
 
     it("mantém o banco aberto quando a limpeza pós-recuperação falha", async () => {
       seedDiskDatabase(`${DATABASE_NAME}.plain-bak-20`, "original");
@@ -2504,7 +2631,6 @@ describe("database client", () => {
         `${DATABASE_NAME}.preserved-main-${recent}`,
         `${DATABASE_NAME}.preserved-main-${"9".repeat(20)}`,
         `${DATABASE_NAME}.preserved-main-abc`,
-        `${DATABASE_NAME}.preserved-enc-${old}`,
         `${DATABASE_NAME}.preserved-main-${now + DAY_MS}`,
       ];
       const expired = [

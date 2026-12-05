@@ -1,5 +1,6 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
+import Storage from "expo-sqlite/kv-store";
 import {
   consumeUnreadableDatabaseNotice,
   resetLocalDatabase,
@@ -62,6 +63,29 @@ describe("resetLocalData", () => {
     await expect(
       SecureStore.getItemAsync(SAFETY_BACKUP_KEY_STORAGE_KEY)
     ).resolves.toBeNull();
+  });
+
+  it("should remove the legacy profile from the kv-store and keep other preferences", async () => {
+    await Storage.setItemAsync("local_profile", '{"name":"Carlos"}');
+    await Storage.setItemAsync("theme_preference", "dark");
+
+    await resetLocalData();
+
+    await expect(Storage.getItemAsync("local_profile")).resolves.toBeNull();
+    await expect(Storage.getItemAsync("theme_preference")).resolves.toBe(
+      "dark"
+    );
+  });
+
+  it("should keep the legacy profile when the database reset fails", async () => {
+    await Storage.setItemAsync("local_profile", '{"name":"Carlos"}');
+    mockResetLocalDatabase.mockRejectedValueOnce(new Error("reset failed"));
+
+    await captureError(resetLocalData());
+
+    await expect(Storage.getItemAsync("local_profile")).resolves.toBe(
+      '{"name":"Carlos"}'
+    );
   });
 
   it("should succeed when there are no safety backups", async () => {

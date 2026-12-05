@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { Directory, File, Paths } from "expo-file-system";
 import * as SQLite from "expo-sqlite";
 import { type JSX } from "react";
 import { Text } from "react-native";
@@ -236,6 +237,31 @@ describe("DatabaseProvider", () => {
     });
   });
 
+  it("returns to the error step when reopening fails after a reset and shows the reset notice on a later successful retry", async () => {
+    await renderFailedProvider();
+    mockOpenDatabase.mockRejectedValueOnce(new Error("still failing"));
+
+    await failRetryAndConfirmReset();
+
+    expect(
+      await screen.findByTestId("database-error-retry-alert")
+    ).toHaveTextContent("Ainda não foi possível abrir os dados.");
+    expect(screen.getByTestId("database-reset-section")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Não foi possível redefinir os dados locais. Feche o app e tente de novo."
+      )
+    ).toBeNull();
+    expect(mockResetLocalData).toHaveBeenCalledTimes(1);
+
+    mockOpenDatabase.mockResolvedValueOnce(fakeDb());
+    await fireEvent.press(screen.getByTestId("database-error-retry-button"));
+
+    expect(await screen.findByTestId("reset-db-modal")).toBeTruthy();
+    expect(screen.getByTestId("db-ready")).toBeTruthy();
+    expect(mockOpenDatabase).toHaveBeenCalledTimes(4);
+  });
+
   it("shows the reset failure and keeps the error screen when the reset fails", async () => {
     await renderFailedProvider();
     mockResetLocalData.mockRejectedValueOnce(new Error("reset failed"));
@@ -288,6 +314,76 @@ describe("DatabaseProvider", () => {
 
     rejectDb(new Error("late failure"));
     await pendingReject.catch(() => undefined);
+  });
+
+  describe("legacy safety backups", () => {
+    function seedSafetyFile(name: string): File {
+      const file = new File(
+        new Directory(Paths.document, "safety-backups"),
+        name
+      );
+      file.create();
+      file.write("{}");
+      return file;
+    }
+
+    it("deletes legacy plaintext safety backups after opening and keeps encrypted ones", async () => {
+      const legacy = seedSafetyFile("emdia-safety-20240101-000000.json");
+      const encrypted = seedSafetyFile("emdia-safety-20240101-000000.json.enc");
+      mockOpenDatabase.mockResolvedValueOnce(fakeDb());
+
+      await render(
+        <DatabaseProvider>
+          <Consumer />
+        </DatabaseProvider>
+      );
+
+      await screen.findByTestId("db-ready");
+      expect(legacy.exists).toBe(false);
+      expect(encrypted.exists).toBe(true);
+    });
+
+    it("deletes legacy plaintext safety backups after a successful retry", async () => {
+      await renderFailedProvider();
+      const legacy = seedSafetyFile("emdia-safety-20240101-000000.json");
+      mockOpenDatabase.mockResolvedValueOnce(fakeDb());
+
+      await fireEvent.press(screen.getByTestId("database-error-retry-button"));
+
+      await screen.findByTestId("db-ready");
+      expect(legacy.exists).toBe(false);
+    });
+
+    it("keeps the legacy backups when opening fails", async () => {
+      const legacy = seedSafetyFile("emdia-safety-20240101-000000.json");
+
+      await renderFailedProvider();
+
+      expect(legacy.exists).toBe(true);
+    });
+
+    it("opens the app when deleting legacy safety backups fails", async () => {
+      const legacy = seedSafetyFile("emdia-safety-20240101-000000.json");
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const existsSpy = jest
+        .spyOn(Directory.prototype, "exists", "get")
+        .mockImplementation(() => {
+          throw new Error("io error");
+        });
+      mockOpenDatabase.mockResolvedValueOnce(fakeDb());
+
+      await render(
+        <DatabaseProvider>
+          <Consumer />
+        </DatabaseProvider>
+      );
+
+      await screen.findByTestId("db-ready");
+      existsSpy.mockRestore();
+      expect(legacy.exists).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    });
   });
 
   it("throws when useDatabase is used outside DatabaseProvider", async () => {

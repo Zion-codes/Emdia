@@ -271,6 +271,38 @@ describe("ProfileProvider", () => {
     expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBeNull();
   });
 
+  it("should still show the database profile when the legacy migration keeps failing", async () => {
+    const legacy = JSON.stringify({
+      name: "Carlos",
+      avatarColor: avatarPalette[2],
+    });
+    await updateSelfOwnerName(db, "Helena");
+    await setAppSetting(db, PROFILE_AVATAR_COLOR_SETTING, avatarPalette[4]);
+    await Storage.setItemAsync(LEGACY_PROFILE_KEY, legacy);
+    const transactionSpy = jest
+      .spyOn(db, "withExclusiveTransactionAsync")
+      .mockRejectedValue(new Error("disk full"));
+
+    const { result } = await renderLoadedProfile();
+
+    expect(result.current.profile).toEqual({
+      name: "Helena",
+      avatarColor: avatarPalette[4],
+    });
+
+    await act(async () => {
+      await result.current.refreshProfile();
+    });
+
+    expect(result.current.profile).toEqual({
+      name: "Helena",
+      avatarColor: avatarPalette[4],
+    });
+    expect(transactionSpy).toHaveBeenCalledTimes(2);
+    expect(await Storage.getItemAsync(LEGACY_PROFILE_KEY)).toBe(legacy);
+    transactionSpy.mockRestore();
+  });
+
   it("should skip the migration when the kv-store cannot be read", async () => {
     await updateSelfOwnerName(db, "Helena");
     jest

@@ -88,6 +88,20 @@ function deleteLegacySafetyBackups(safetyDir: Directory): void {
   }
 }
 
+export function purgeLegacySafetyBackups(): void {
+  try {
+    const safetyDir = new Directory(
+      Paths.document,
+      SAFETY_BACKUP_DIRECTORY_NAME
+    );
+    if (safetyDir.exists) {
+      deleteLegacySafetyBackups(safetyDir);
+    }
+  } catch {
+    console.warn("Não foi possível apagar as cópias de segurança antigas.");
+  }
+}
+
 function pruneOldSafetyBackups(safetyDir: Directory): void {
   const safetyFiles = listSafetyBackupFiles(
     safetyDir,
@@ -239,8 +253,13 @@ export async function createSafetyBackupFile(
 
   const fileName = `emdia-safety-${formatTimestampForFileName(now)}.json.enc`;
   const file = new File(safetyDir, fileName);
-  file.create({ intermediates: true, overwrite: true });
-  file.write(content);
+  try {
+    file.create({ intermediates: true, overwrite: true });
+    file.write(content);
+  } catch (error) {
+    safeDeleteFile(file);
+    throw error;
+  }
 
   deleteLegacySafetyBackups(safetyDir);
   pruneOldSafetyBackups(safetyDir);

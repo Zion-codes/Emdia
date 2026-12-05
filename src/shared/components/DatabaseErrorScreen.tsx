@@ -9,7 +9,9 @@ import {
   AccessibilityInfo,
   Text as NativeText,
   ScrollView,
+  type StyleProp,
   TextInput,
+  type TextStyle,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -42,6 +44,14 @@ type Section = Exclude<Step, "resetting">;
 
 const CONFIRMATION_WORD = "APAGAR";
 const RESET_LABEL = "Redefinir dados locais";
+const CONFIRMATION_LABEL = "Para confirmar, digite APAGAR";
+const CONFIRMATION_HINT = "Digite APAGAR para habilitar";
+const RESETTING_ANNOUNCEMENT = "Redefinindo dados";
+const RETRY_ALERT = "Ainda não foi possível abrir os dados.";
+const AUTH_ALERT =
+  "Não foi possível confirmar sua identidade. Tente novamente.";
+const RESET_FAILURE_ALERT =
+  "Não foi possível redefinir os dados locais. Feche o app e tente de novo.";
 
 const sectionTitles: Record<Section, string> = {
   error: "Não foi possível abrir seus dados",
@@ -59,6 +69,33 @@ function matchesConfirmationWord(value: string): boolean {
   return value.trim().toUpperCase() === CONFIRMATION_WORD;
 }
 
+type AlertMessageProps = {
+  message: string;
+  testID: string;
+  style: StyleProp<TextStyle>;
+};
+
+function AlertMessage({
+  message,
+  testID,
+  style,
+}: AlertMessageProps): JSX.Element {
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(message);
+  }, [message]);
+
+  return (
+    <Text
+      style={style}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      testID={testID}
+    >
+      {message}
+    </Text>
+  );
+}
+
 export function DatabaseErrorScreen({
   onRetry,
   onReset,
@@ -66,6 +103,7 @@ export function DatabaseErrorScreen({
   const colors = useColors();
   const styles = useThemedStyles(themedStyles);
   const titleRef = useRef<ComponentRef<typeof NativeText>>(null);
+  const busyRef = useRef(false);
   const [step, setStep] = useState<Step>("error");
   const [isRetrying, setIsRetrying] = useState(false);
   const [retryFailures, setRetryFailures] = useState(0);
@@ -76,11 +114,13 @@ export function DatabaseErrorScreen({
 
   const section: Section = step === "resetting" ? "confirm" : step;
   const isResetting = step === "resetting";
-  const canConfirm =
-    matchesConfirmationWord(confirmation) && !isAuthenticating && !isResetting;
+  const confirmationMatches = matchesConfirmationWord(confirmation);
+  const canConfirm = confirmationMatches && !isAuthenticating && !isResetting;
 
   useEffect(() => {
-    AccessibilityInfo.sendAccessibilityEvent(titleRef.current!, "focus");
+    if (titleRef.current) {
+      AccessibilityInfo.sendAccessibilityEvent(titleRef.current, "focus");
+    }
   }, [section]);
 
   useAndroidBackHandler((): boolean => {
@@ -94,12 +134,18 @@ export function DatabaseErrorScreen({
   }, step !== "error");
 
   const retry = async (): Promise<void> => {
+    if (busyRef.current) {
+      return;
+    }
+    busyRef.current = true;
     setIsRetrying(true);
     try {
       await onRetry();
     } catch {
       setRetryFailures((count) => count + 1);
       setIsRetrying(false);
+    } finally {
+      busyRef.current = false;
     }
   };
 
@@ -121,7 +167,16 @@ export function DatabaseErrorScreen({
     return result === "authenticated";
   };
 
-  const confirmReset = async (): Promise<void> => {
+  const reopenAfterReset = async (): Promise<void> => {
+    try {
+      await onRetry();
+    } catch {
+      setRetryFailures((count) => count + 1);
+      setStep("error");
+    }
+  };
+
+  const runReset = async (): Promise<void> => {
     setAuthFailed(false);
     setResetFailed(false);
     setIsAuthenticating(true);
@@ -131,11 +186,26 @@ export function DatabaseErrorScreen({
       return;
     }
     setStep("resetting");
+    AccessibilityInfo.announceForAccessibility(RESETTING_ANNOUNCEMENT);
     try {
       await onReset();
     } catch {
       setResetFailed(true);
       setStep("confirm");
+      return;
+    }
+    await reopenAfterReset();
+  };
+
+  const confirmReset = async (): Promise<void> => {
+    if (busyRef.current) {
+      return;
+    }
+    busyRef.current = true;
+    try {
+      await runReset();
+    } finally {
+      busyRef.current = false;
     }
   };
 
@@ -166,14 +236,11 @@ export function DatabaseErrorScreen({
                 app ou reinicie o aparelho.
               </Text>
               {retryFailures > 0 && !isRetrying ? (
-                <Text
+                <AlertMessage
+                  message={RETRY_ALERT}
                   style={styles.alertText}
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
                   testID="database-error-retry-alert"
-                >
-                  Ainda não foi possível abrir os dados.
-                </Text>
+                />
               ) : null}
               <TouchableOpacity
                 onPress={() => {
@@ -275,41 +342,32 @@ export function DatabaseErrorScreen({
           {section === "confirm" ? (
             <>
               <View style={styles.field}>
-                <Text style={styles.fieldLabel}>
-                  Para confirmar, digite APAGAR
-                </Text>
+                <Text style={styles.fieldLabel}>{CONFIRMATION_LABEL}</Text>
                 <TextInput
                   value={confirmation}
                   onChangeText={setConfirmation}
                   editable={!isResetting}
                   autoCapitalize="characters"
                   autoCorrect={false}
-                  accessibilityLabel="Digite APAGAR para confirmar"
+                  accessibilityLabel={CONFIRMATION_LABEL}
                   accessibilityState={{ disabled: isResetting }}
                   style={styles.input}
                   testID="database-reset-confirmation-input"
                 />
               </View>
               {authFailed ? (
-                <Text
+                <AlertMessage
+                  message={AUTH_ALERT}
                   style={styles.alertText}
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
                   testID="database-reset-auth-alert"
-                >
-                  Não foi possível confirmar sua identidade. Tente novamente.
-                </Text>
+                />
               ) : null}
               {resetFailed ? (
-                <Text
+                <AlertMessage
+                  message={RESET_FAILURE_ALERT}
                   style={styles.alertText}
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
                   testID="database-reset-failure-alert"
-                >
-                  Não foi possível redefinir os dados locais. Feche o app e
-                  tente de novo.
-                </Text>
+                />
               ) : null}
               <View style={styles.actions}>
                 <TouchableOpacity
@@ -339,6 +397,9 @@ export function DatabaseErrorScreen({
                     disabled: !canConfirm,
                     busy: isResetting,
                   }}
+                  accessibilityHint={
+                    confirmationMatches ? undefined : CONFIRMATION_HINT
+                  }
                   testID="database-reset-confirm-button"
                   style={[
                     styles.button,
@@ -491,7 +552,7 @@ const themedStyles = createThemedStyles((colors) => ({
     textAlign: "center",
   },
   dangerButton: {
-    backgroundColor: colors.danger,
+    backgroundColor: colors.dangerSolid,
   },
   dangerButtonText: {
     ...typography.button,

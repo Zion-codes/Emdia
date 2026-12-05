@@ -16,6 +16,7 @@ export type Palette = {
   danger: string;
   dangerMuted: string;
   dangerSubtle: string;
+  dangerSolid: string;
   dangerOnPrimary: string;
   successOnPrimary: string;
   income: string;
@@ -60,6 +61,7 @@ const darkPalette: Palette = {
   danger: "#EF4444",
   dangerMuted: "rgba(239, 68, 68, 0.12)",
   dangerSubtle: "rgba(239, 68, 68, 0.18)",
+  dangerSolid: "#B91C1C",
   dangerOnPrimary: "#FCA5A5",
   successOnPrimary: "#9EDDB4",
   income: "#5FBF86",
@@ -102,6 +104,7 @@ const lightPalette: Palette = {
   danger: "#B91C1C",
   dangerMuted: "rgba(185, 28, 28, 0.10)",
   dangerSubtle: "rgba(239, 68, 68, 0.18)",
+  dangerSolid: "#B91C1C",
   dangerOnPrimary: "#FCA5A5",
   successOnPrimary: "#9EDDB4",
   income: "#2D7A4F",

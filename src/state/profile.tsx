@@ -19,12 +19,14 @@ import {
   updateSelfOwnerName,
 } from "../database/repositories/owners";
 import { DEFAULT_SELF_OWNER_NAME } from "../database/seed";
-import { readStored, removeStored } from "../shared/storage";
+import {
+  LEGACY_PROFILE_STORAGE_KEY,
+  readStored,
+  removeStored,
+} from "../shared/storage";
 import { avatarPalette } from "../theme/colors";
 import { useDatabase } from "./database";
 import { invalidateFinance } from "../shared/query/invalidateFinance";
-
-const LEGACY_PROFILE_KEY = "local_profile";
 
 export interface LocalProfile {
   name: string;
@@ -115,7 +117,7 @@ async function applyLegacyProfile(
 async function migrateLegacyProfile(
   db: SQLite.SQLiteDatabase
 ): Promise<boolean> {
-  const stored = await readStored(LEGACY_PROFILE_KEY);
+  const stored = await readStored(LEGACY_PROFILE_STORAGE_KEY);
   if (!stored.ok || stored.value === null) {
     return false;
   }
@@ -123,8 +125,18 @@ async function migrateLegacyProfile(
     db,
     parseLegacyProfile(stored.value)
   );
-  await removeStored(LEGACY_PROFILE_KEY);
+  await removeStored(LEGACY_PROFILE_STORAGE_KEY);
   return nameApplied;
+}
+
+async function tryMigrateLegacyProfile(
+  db: SQLite.SQLiteDatabase
+): Promise<boolean> {
+  try {
+    return await migrateLegacyProfile(db);
+  } catch {
+    return false;
+  }
 }
 
 async function saveProfile(
@@ -159,7 +171,7 @@ export function ProfileProvider({
   const [isLoaded, setIsLoaded] = useState(false);
 
   const resolveProfile = useCallback(async (): Promise<LocalProfile> => {
-    if (await migrateLegacyProfile(db)) {
+    if (await tryMigrateLegacyProfile(db)) {
       await invalidateFinance(queryClient);
     }
 

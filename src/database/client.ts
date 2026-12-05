@@ -294,37 +294,60 @@ function isMigrationLeftover(name: string): boolean {
 function deleteLeftoverFiles(
   dirUri: string,
   isLeftover: (name: string) => boolean
-): void {
+): string[] {
+  const deleted: string[] = [];
   ignoreSyncFailure(() => {
     for (const entry of new Directory(dirUri).list()) {
       if (entry instanceof File && isLeftover(entry.name)) {
-        ignoreSyncFailure(() => entry.delete());
+        ignoreSyncFailure(() => {
+          entry.delete();
+          deleted.push(entry.name);
+        });
       }
     }
   });
+  return deleted;
 }
 
 function deletePlaintextBackups(dirUri: string): void {
   deleteLeftoverFiles(dirUri, isPlaintextBackupArtifact);
 }
 
-function deleteExpiredArtifacts(): void {
+async function discardPreservedEncryptedArtifacts(
+  dirUri: string,
+  recoveredTimestamps: string[]
+): Promise<void> {
+  const deleted = deleteLeftoverFiles(dirUri, (name) =>
+    name.startsWith(PRESERVED_ENCRYPTED_PREFIX)
+  );
+  const timestamps = new Set([
+    ...deleted
+      .map(keyedArtifactTimestamp)
+      .filter((timestamp): timestamp is string => timestamp !== null),
+    ...recoveredTimestamps,
+  ]);
+  for (const timestamp of timestamps) {
+    await ignoreFailure(
+      SecureStore.deleteItemAsync(previousKeyName(timestamp))
+    );
+  }
+}
+
+async function isRecoveryPossiblyPending(): Promise<boolean> {
+  try {
+    return await hasPendingRecovery();
+  } catch {
+    return true;
+  }
+}
+
+async function deleteArtifactsAfterOpen(): Promise<void> {
   const paths = getDatabasePaths();
   if (paths === null) return;
   const now = Date.now();
   deleteLeftoverFiles(paths.dirUri, (name) => isExpiredArtifact(name, now));
-}
-
-async function discardRecoveryArtifacts(
-  dirUri: string,
-  backup: string
-): Promise<void> {
-  deleteLeftoverFiles(dirUri, (name) =>
-    name.startsWith(PRESERVED_ENCRYPTED_PREFIX)
-  );
-  await ignoreFailure(
-    SecureStore.deleteItemAsync(previousKeyName(backupTimestamp(backup)))
-  );
+  if (await isRecoveryPossiblyPending()) return;
+  await discardPreservedEncryptedArtifacts(paths.dirUri, []);
 }
 
 function hasRecoveryFiles(paths: DatabasePaths): boolean {
@@ -854,7 +877,9 @@ async function completeRecovery(
   const recovered = await migrateRecoveredDatabase(paths);
   await clearRecoveryMarker(recovered);
   deletePlaintextBackups(paths.dirUri);
-  await discardRecoveryArtifacts(paths.dirUri, backup);
+  await discardPreservedEncryptedArtifacts(paths.dirUri, [
+    backupTimestamp(backup),
+  ]);
   return recovered;
 }
 
@@ -1069,7 +1094,7 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     attachKeyedExclusiveTransactions(db, opened.keyHex);
     await runMigrations(db);
     await seedDatabase(db);
-    deleteExpiredArtifacts();
+    await deleteArtifactsAfterOpen();
     return db;
   } catch (error) {
     if (db !== null) {

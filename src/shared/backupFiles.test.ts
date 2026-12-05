@@ -20,6 +20,7 @@ import {
   createSafetyBackupFile,
   exportBackupFile,
   pickBackupFile,
+  purgeLegacySafetyBackups,
   SAFETY_BACKUP_KEY_STORAGE_KEY,
 } from "./backupFiles";
 
@@ -380,6 +381,80 @@ describe("backupFiles", () => {
       "emdia-safety-20260501-081540.json.enc",
       "notes.txt",
     ]);
+  });
+
+  it("should delete a partial encrypted safety backup when writing it fails", async () => {
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 10));
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 20));
+    await createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 30));
+    const realCreate = File.prototype.create;
+    const createSpy = jest
+      .spyOn(File.prototype, "create")
+      .mockImplementation(function (this: File, options) {
+        realCreate.call(this, options);
+        this.write = jest.fn(() => {
+          throw new Error("disk full");
+        }) as unknown as File["write"];
+      });
+
+    await expect(
+      createSafetyBackupFile(db, new Date(2026, 4, 1, 8, 15, 40))
+    ).rejects.toThrow("disk full");
+    createSpy.mockRestore();
+
+    expect(listSafetyDirectory()).toEqual([
+      "emdia-safety-20260501-081510.json.enc",
+      "emdia-safety-20260501-081520.json.enc",
+      "emdia-safety-20260501-081530.json.enc",
+    ]);
+  });
+
+  it("should purge legacy plaintext safety backups and keep encrypted ones", () => {
+    const safetyDir = new Directory(Paths.document, "safety-backups");
+    for (const name of [
+      "emdia-safety-20240101-000000.json",
+      "emdia-safety-20240101-000000.json.enc",
+      "notes.txt",
+    ]) {
+      const file = new File(safetyDir, name);
+      file.create();
+      file.write("{}");
+    }
+
+    purgeLegacySafetyBackups();
+
+    expect(listSafetyDirectory()).toEqual([
+      "emdia-safety-20240101-000000.json.enc",
+      "notes.txt",
+    ]);
+  });
+
+  it("should do nothing when there is no safety backup directory", () => {
+    purgeLegacySafetyBackups();
+
+    expect(new Directory(Paths.document, "safety-backups").exists).toBe(false);
+  });
+
+  it("should warn without throwing when purging legacy safety backups fails", () => {
+    const safetyDir = new Directory(Paths.document, "safety-backups");
+    const legacy = new File(safetyDir, "emdia-safety-20240101-000000.json");
+    legacy.create();
+    legacy.write("{}");
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const existsSpy = jest
+      .spyOn(Directory.prototype, "exists", "get")
+      .mockImplementation(() => {
+        throw new Error("io error");
+      });
+
+    expect(() => purgeLegacySafetyBackups()).not.toThrow();
+    existsSpy.mockRestore();
+
+    expect(warn).toHaveBeenCalledWith(
+      "Não foi possível apagar as cópias de segurança antigas."
+    );
+    expect(legacy.exists).toBe(true);
+    warn.mockRestore();
   });
 
   it("should keep only the 3 latest encrypted safety backups", async () => {

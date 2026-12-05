@@ -72,6 +72,17 @@ async function typeConfirmation(value: string): Promise<void> {
   );
 }
 
+async function pressTwiceQuickly(testID: string): Promise<void> {
+  const { onClick } = screen.getByTestId(testID).props as {
+    onClick: (event: unknown) => void;
+  };
+  const accessibilityClick = { nativeEvent: {}, target: 1, currentTarget: 1 };
+  await act(async () => {
+    onClick(accessibilityClick);
+    onClick(accessibilityClick);
+  });
+}
+
 function confirmButtonDisabled(): boolean | undefined {
   return screen.getByTestId("database-reset-confirm-button").props
     .accessibilityState.disabled;
@@ -81,6 +92,7 @@ describe("DatabaseErrorScreen", () => {
   const originalOs = Platform.OS;
   let listeners: BackListener[];
   let focusSpy: jest.SpyInstance;
+  let announceSpy: jest.SpyInstance;
 
   beforeEach(() => {
     Object.defineProperty(Platform, "OS", {
@@ -101,6 +113,9 @@ describe("DatabaseErrorScreen", () => {
       });
     focusSpy = jest
       .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+      .mockImplementation(() => undefined);
+    announceSpy = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
       .mockImplementation(() => undefined);
     mockHasDeviceAuthentication.mockResolvedValue(true);
     mockAuthenticate.mockResolvedValue("authenticated");
@@ -183,6 +198,9 @@ describe("DatabaseErrorScreen", () => {
     expect(alert).toHaveTextContent("Ainda não foi possível abrir os dados.");
     expect(alert.props.accessibilityRole).toBe("alert");
     expect(alert.props.accessibilityLiveRegion).toBe("polite");
+    expect(announceSpy).toHaveBeenCalledWith(
+      "Ainda não foi possível abrir os dados."
+    );
     expect(screen.getByText("Se o problema continuar")).toBeTruthy();
     expect(
       screen.getByText(
@@ -253,11 +271,22 @@ describe("DatabaseErrorScreen", () => {
 
     expect(title()).toBe(RESET_TITLE);
     expect(screen.getByText("Para confirmar, digite APAGAR")).toBeTruthy();
-    const input = screen.getByLabelText("Digite APAGAR para confirmar");
+    const input = screen.getByLabelText("Para confirmar, digite APAGAR");
     expect(input.props.value).toBe("");
     expect(input.props.autoCapitalize).toBe("characters");
     expect(input.props.autoCorrect).toBe(false);
     expect(confirmButtonDisabled()).toBe(true);
+    expect(
+      screen.getByTestId("database-reset-confirm-button").props
+        .accessibilityHint
+    ).toBe("Digite APAGAR para habilitar");
+
+    await typeConfirmation("APAGAR");
+
+    expect(
+      screen.getByTestId("database-reset-confirm-button").props
+        .accessibilityHint
+    ).toBeUndefined();
 
     await fireEvent.press(
       screen.getByTestId("database-reset-confirm-back-button")
@@ -323,6 +352,7 @@ describe("DatabaseErrorScreen", () => {
       screen.getByTestId("database-reset-confirmation-input").props.editable
     ).toBe(false);
     expect(focusSpy).not.toHaveBeenCalled();
+    expect(announceSpy).toHaveBeenCalledWith("Redefinindo dados");
     expect(await pressBack()).toBe(true);
     expect(title()).toBe(RESET_TITLE);
     expect(screen.getByTestId("database-reset-confirm-button")).toBeTruthy();
@@ -366,6 +396,9 @@ describe("DatabaseErrorScreen", () => {
       );
       expect(alert.props.accessibilityRole).toBe("alert");
       expect(alert.props.accessibilityLiveRegion).toBe("polite");
+      expect(announceSpy).toHaveBeenCalledWith(
+        "Não foi possível confirmar sua identidade. Tente novamente."
+      );
       expect(onReset).not.toHaveBeenCalled();
 
       await fireEvent.press(
@@ -413,6 +446,9 @@ describe("DatabaseErrorScreen", () => {
     );
     expect(alert.props.accessibilityRole).toBe("alert");
     expect(alert.props.accessibilityLiveRegion).toBe("polite");
+    expect(announceSpy).toHaveBeenCalledWith(
+      "Não foi possível redefinir os dados locais. Feche o app e tente de novo."
+    );
     expect(confirmButtonDisabled()).toBe(false);
     expect(
       screen.getByTestId("database-reset-confirmation-input").props.value
@@ -421,6 +457,78 @@ describe("DatabaseErrorScreen", () => {
     await fireEvent.press(screen.getByTestId("database-reset-confirm-button"));
 
     await waitFor(() => expect(onReset).toHaveBeenCalledTimes(2));
+  });
+
+  it("should call onRetry only once when retry is pressed twice quickly", async () => {
+    const pending = deferred();
+    const onRetry = jest
+      .fn()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValueOnce(undefined);
+    await renderScreen(onRetry);
+    await pressTwiceQuickly("database-error-retry-button");
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.reject(new Error("still broken"));
+    });
+    await fireEvent.press(screen.getByTestId("database-error-retry-button"));
+
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it("should call onReset only once when reset is confirmed twice quickly", async () => {
+    mockHasDeviceAuthentication.mockResolvedValue(false);
+    const pending = deferred();
+    const onReset = jest.fn(() => pending.promise);
+    await renderScreen(undefined, onReset);
+    await goToConfirmation();
+    await typeConfirmation("APAGAR");
+    await pressTwiceQuickly("database-reset-confirm-button");
+
+    await waitFor(() => expect(onReset).toHaveBeenCalledTimes(1));
+    expect(mockHasDeviceAuthentication).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.resolve();
+    });
+  });
+
+  it("should reopen the data after a successful reset", async () => {
+    const onRetry = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("broken"))
+      .mockResolvedValueOnce(undefined);
+    const onReset = jest.fn().mockResolvedValue(undefined);
+    await renderScreen(onRetry, onReset);
+    await goToConfirmation();
+    await typeConfirmation("APAGAR");
+
+    await fireEvent.press(screen.getByTestId("database-reset-confirm-button"));
+
+    await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(2));
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("database-reset-failure-alert")).toBeNull();
+  });
+
+  it("should return to the error step with the retry alert when reopening fails after a reset", async () => {
+    const onReset = jest.fn().mockResolvedValue(undefined);
+    await renderScreen(undefined, onReset);
+    await goToConfirmation();
+    await typeConfirmation("APAGAR");
+
+    await fireEvent.press(screen.getByTestId("database-reset-confirm-button"));
+
+    expect(
+      await screen.findByTestId("database-error-retry-alert")
+    ).toHaveTextContent("Ainda não foi possível abrir os dados.");
+    expect(title()).toBe(ERROR_TITLE);
+    expect(screen.getByTestId("database-reset-section")).toBeTruthy();
+    expect(screen.queryByTestId("database-reset-failure-alert")).toBeNull();
+    expect(screen.getByTestId("database-error-retry-button")).toHaveTextContent(
+      "Tentar novamente"
+    );
   });
 
   it("should clear the typed confirmation when entering the step again", async () => {

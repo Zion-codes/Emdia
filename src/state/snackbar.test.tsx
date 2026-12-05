@@ -102,7 +102,7 @@ describe("SnackbarProvider", () => {
     await fireEvent.press(screen.getByTestId("snackbar-undo"));
     expect(await screen.findByText("Exclusão desfeita")).toBeTruthy();
     expect(run).toHaveBeenCalledTimes(2);
-    expect(mockInvalidateQueries).toHaveBeenCalledTimes(6);
+    expect(mockInvalidateQueries).toHaveBeenCalledTimes(7);
     for (const queryKey of [
       queryKeys.transactions.all(),
       queryKeys.monthlySummary.all(),
@@ -110,6 +110,7 @@ describe("SnackbarProvider", () => {
       queryKeys.invoiceSummary.all(),
       queryKeys.categories.all(),
       queryKeys.owners.all(),
+      queryKeys.investments.all(),
     ]) {
       expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey });
     }

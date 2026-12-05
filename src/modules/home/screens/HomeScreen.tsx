@@ -82,7 +82,7 @@ function goalFilterNotice(
 }
 
 const mobileShortcuts: {
-  route: "Transactions" | "Invoices" | "Recurrences";
+  route: "Transactions" | "Invoices" | "Recurrences" | "Investments";
   label: string;
   icon: IconName;
   testID: string;
@@ -104,6 +104,12 @@ const mobileShortcuts: {
     label: "Recorrências",
     icon: "repeat",
     testID: "home-shortcut-recurrences",
+  },
+  {
+    route: "Investments",
+    label: "Investimentos",
+    icon: "trending-up-outline",
+    testID: "home-shortcut-investments",
   },
 ];
 
@@ -286,12 +292,7 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                   ]}
                 >
                   <Icon name={shortcut.icon} size={18} color={colors.accent} />
-                  <Text
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.85}
-                    numberOfLines={1}
-                    style={styles.shortcutLabel}
-                  >
+                  <Text numberOfLines={1} style={styles.shortcutLabel}>
                     {shortcut.label}
                   </Text>
                 </Pressable>
@@ -390,17 +391,20 @@ const themedStyles = createThemedStyles((colors) => ({
   subtitle: { ...typography.body, color: colors.textMuted, marginTop: 4 },
   shortcuts: {
     flexDirection: "row",
-    gap: spacing.s6,
+    flexWrap: "wrap",
+    gap: spacing.s10,
     marginTop: spacing.s10,
   },
   shortcut: {
-    flex: 1,
-    minHeight: controlHeight.target,
+    flexGrow: 1,
+    flexBasis: "45%",
+    minHeight: controlHeight.touch,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.s4,
+    justifyContent: "flex-start",
+    gap: spacing.s10,
     paddingVertical: spacing.s6,
-    paddingHorizontal: spacing.s4,
+    paddingHorizontal: spacing.s12,
     borderRadius: radii.button,
     borderWidth: 1,
     borderColor: colors.border,
@@ -411,10 +415,9 @@ const themedStyles = createThemedStyles((colors) => ({
     borderColor: colors.accent,
   },
   shortcutLabel: {
-    ...typography.tabLabel,
-    fontSize: 11,
+    ...typography.label,
+    flexShrink: 1,
     color: colors.text,
-    textAlign: "center",
   },
   column: { gap: 12 },
   board: {

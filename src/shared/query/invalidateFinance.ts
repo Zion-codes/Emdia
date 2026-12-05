@@ -9,5 +9,6 @@ export async function invalidateFinance(client: QueryClient): Promise<void> {
     client.invalidateQueries({ queryKey: queryKeys.invoiceSummary.all() }),
     client.invalidateQueries({ queryKey: queryKeys.categories.all() }),
     client.invalidateQueries({ queryKey: queryKeys.owners.all() }),
+    client.invalidateQueries({ queryKey: queryKeys.investments.all() }),
   ]);
 }

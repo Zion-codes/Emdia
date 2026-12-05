@@ -1,3 +1,4 @@
+import { queryKeys } from "../../../shared/query/queryKeys";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -714,7 +715,10 @@ describe("SettingsScreen", () => {
       );
     });
     expect(mockCreateSafetyBackupFile).toHaveBeenCalledWith(mockDb);
-    expect(invalidateQueries).toHaveBeenCalledTimes(6);
+    expect(invalidateQueries).toHaveBeenCalledTimes(7);
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: queryKeys.investments.all(),
+    });
     expect(refreshProfile).toHaveBeenCalledTimes(1);
   });
 });

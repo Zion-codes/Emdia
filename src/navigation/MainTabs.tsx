@@ -8,6 +8,7 @@ import { View } from "react-native";
 import { CategoriesScreen } from "../modules/categories/screens/CategoriesScreen";
 import { HomeScreen } from "../modules/home/screens/HomeScreen";
 import { InvoicesScreen } from "../modules/invoices/screens/InvoicesScreen";
+import { InvestmentsScreen } from "../modules/investments/screens/InvestmentsScreen";
 import { RecurrencesScreen } from "../modules/recurrences/screens/RecurrencesScreen";
 import { ResponsiblesScreen } from "../modules/responsibles/screens/ResponsiblesScreen";
 import { SettingsScreen } from "../modules/settings/screens/SettingsScreen";
@@ -33,6 +34,7 @@ const tabIcons: Partial<Record<keyof TabParamList, [IconName, IconName]>> = {
   Transactions: ["receipt-outline", "receipt"],
   Invoices: ["card-outline", "card"],
   Recurrences: ["repeat", "repeat"],
+  Investments: ["trending-up-outline", "trending-up"],
   Categories: ["grid-outline", "grid"],
   Responsibles: ["people-outline", "people"],
   Settings: ["options-outline", "options-outline"],
@@ -126,6 +128,16 @@ export default function MainTabs({
             <RecurrencesScreen
               desktopAction={wide ? renderDesktopAction(navigation) : undefined}
               onBack={!wide ? () => navigation.goBack() : undefined}
+            />
+          )}
+        </Tab.Screen>
+        <Tab.Screen name="Investments" options={{ title: "Investimentos" }}>
+          {({ navigation }) => (
+            <InvestmentsScreen
+              onBack={!wide ? () => navigation.goBack() : undefined}
+              onOpenInvestment={(investmentId) =>
+                stack.push("InvestmentDetail", { investmentId })
+              }
             />
           )}
         </Tab.Screen>

@@ -7,6 +7,7 @@ const financePrefixes = [
   queryKeys.invoiceSummary.all(),
   queryKeys.categories.all(),
   queryKeys.owners.all(),
+  queryKeys.investments.all(),
 ] as const;
 
 export function expectFinanceInvalidated(

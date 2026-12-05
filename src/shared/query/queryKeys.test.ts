@@ -78,6 +78,17 @@ describe("queryKeys", () => {
       "2026-11",
     ]);
     expect(queryKeys.owners.all()).toEqual(["owners"]);
+    expect(queryKeys.investments.all()).toEqual(["investments"]);
+    expect(queryKeys.investments.detail("inv-1")).toEqual([
+      "investments",
+      "detail",
+      "inv-1",
+    ]);
+    expect(queryKeys.investments.contributions("inv-1")).toEqual([
+      "investments",
+      "contributions",
+      "inv-1",
+    ]);
   });
 });
 
@@ -117,6 +128,9 @@ describe("invalidateFinance", () => {
       queryKeys.categories.all(),
       queryKeys.categories.byMonth("2026-11"),
       queryKeys.owners.all(),
+      queryKeys.investments.all(),
+      queryKeys.investments.detail("inv-1"),
+      queryKeys.investments.contributions("inv-1"),
     ] as const;
     for (const key of keys) client.setQueryData(key, "cached");
     client.setQueryData(["unrelated", "kept"], "cached");

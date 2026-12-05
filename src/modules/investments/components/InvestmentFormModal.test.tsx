@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { type SQLiteDatabase } from "expo-sqlite";
-import { Alert, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, StyleSheet, TextInput } from "react-native";
 import {
   createContribution,
   createInvestment,
@@ -82,6 +82,12 @@ describe("InvestmentFormModal", () => {
     }
     return (await getInvestmentById(db, created.id))!;
   }
+
+  it("lets the form scroll area shrink instead of using a fixed height", async () => {
+    await open();
+    const scroll = screen.getByTestId("investment-form-scroll");
+    expect(StyleSheet.flatten(scroll.props.style)).toEqual({ flexShrink: 1 });
+  });
 
   it("creates an investment, normalizes optional fields and confirms without personal data", async () => {
     await open();
@@ -165,9 +171,7 @@ describe("InvestmentFormModal", () => {
       "Informe o nome do investimento."
     );
     expect(focus).toHaveBeenCalledTimes(1);
-    expect(input.props.accessibilityHint).toBe(
-      "Informe o nome do investimento."
-    );
+    expect(input.props.accessibilityHint).toBeUndefined();
     expect(await listInvestments(db)).toEqual([]);
     await fireEvent.changeText(input, "A");
     expect(screen.queryByTestId("investment-name-error")).toBeNull();
@@ -438,6 +442,48 @@ describe("InvestmentFormModal", () => {
       expect(mockShowSuccess).toHaveBeenCalledWith({
         message: "Investimento excluído",
       });
+    });
+
+    it("moves the screen reader focus to the confirmation question", async () => {
+      const investment = await seed();
+      const focus = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockImplementation(() => undefined);
+      await open(investment);
+      expect(focus).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId("investment-delete-button"));
+      expect(focus).toHaveBeenCalledTimes(1);
+      const [target, event] = focus.mock.calls[0];
+      expect(event).toBe("focus");
+      expect(target).toBeTruthy();
+    });
+
+    it("refreshes the list but not the deleted investment's own queries", async () => {
+      const investment = await seed();
+      const otherId = "other";
+      client.setQueryData(queryKeys.investments.all(), []);
+      client.setQueryData(queryKeys.investments.detail(investment.id), null);
+      client.setQueryData(
+        queryKeys.investments.contributions(investment.id),
+        []
+      );
+      client.setQueryData(queryKeys.investments.detail(otherId), null);
+      await open(investment);
+      await fireEvent.press(screen.getByTestId("investment-delete-button"));
+      await fireEvent.press(
+        screen.getByTestId("investment-delete-confirm-box-confirm")
+      );
+      await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+      const invalidated = (key: readonly unknown[]) =>
+        client.getQueryState(key)?.isInvalidated;
+      expect(invalidated(queryKeys.investments.all())).toBe(true);
+      expect(invalidated(queryKeys.investments.detail(otherId))).toBe(true);
+      expect(invalidated(queryKeys.investments.detail(investment.id))).toBe(
+        false
+      );
+      expect(
+        invalidated(queryKeys.investments.contributions(investment.id))
+      ).toBe(false);
     });
 
     it("closes without a deleted callback when none is provided", async () => {

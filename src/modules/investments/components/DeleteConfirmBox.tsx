@@ -1,5 +1,10 @@
-import { type JSX } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { type ComponentRef, type JSX, useEffect, useRef } from "react";
+import {
+  AccessibilityInfo,
+  type Text as NativeText,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { Text } from "../../../shared/components/Text";
 import { useThemedStyles } from "../../../shared/theme";
 import { opacity } from "../../../theme/tokens";
@@ -25,10 +30,17 @@ export function DeleteConfirmBox({
   onConfirm,
 }: DeleteConfirmBoxProps): JSX.Element {
   const styles = useThemedStyles(formStyles);
+  const messageRef = useRef<ComponentRef<typeof NativeText>>(null);
+
+  useEffect(() => {
+    AccessibilityInfo.sendAccessibilityEvent(messageRef.current!, "focus");
+  }, []);
 
   return (
     <View style={styles.confirmBox} testID={testID}>
-      <Text style={styles.confirmText}>{message}</Text>
+      <Text ref={messageRef} style={styles.confirmText}>
+        {message}
+      </Text>
       <View style={styles.row}>
         <TouchableOpacity
           onPress={onBack}

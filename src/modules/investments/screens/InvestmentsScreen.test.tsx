@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   screen,
   userEvent,
@@ -19,9 +20,10 @@ import {
   INVESTMENTS_NOW,
   renderInvestments,
 } from "../../../../tests/helpers/renderInvestments";
+import { queryKeys } from "../../../shared/query/queryKeys";
 import { useDatabase } from "../../../state/database";
 import { useColumns } from "../../../theme/breakpoints";
-import { controlHeight } from "../../../theme/tokens";
+import { controlHeight, spacing } from "../../../theme/tokens";
 import { InvestmentsScreen } from "./InvestmentsScreen";
 
 const mockShowSuccess = jest.fn();
@@ -106,6 +108,26 @@ describe("InvestmentsScreen", () => {
     await open();
     expect(screen.getByText("Carregando investimentos…")).toBeTruthy();
     expect(screen.queryByTestId("investments-summary")).toBeNull();
+    expect(
+      screen.getByTestId("investments-loading").props.accessibilityState
+    ).toEqual({ busy: true });
+  });
+
+  it("lets the title shrink, keeps the add button fixed and spaces the header", async () => {
+    await open();
+    await screen.findByTestId("investments-empty");
+    const title = StyleSheet.flatten(
+      screen.getByRole("header", { name: "Investimentos" }).props.style
+    );
+    const add = StyleSheet.flatten(
+      screen.getByRole("button", { name: "Novo investimento" }).props.style
+    );
+    const header = StyleSheet.flatten(
+      screen.getByRole("header", { name: "Investimentos" }).parent!.props.style
+    );
+    expect(title.flexShrink).toBe(1);
+    expect(add.flexShrink).toBe(0);
+    expect(header.gap).toBe(spacing.s12);
   });
 
   it("shows the title, the round add button and the back button on mobile", async () => {
@@ -287,7 +309,9 @@ describe("InvestmentsScreen", () => {
     jest.mocked(useColumns).mockReturnValue(3);
     await open({ withBack: false });
     const card = (await screen.findAllByLabelText(/Abrir detalhes/))[0];
-    expect(StyleSheet.flatten(card.props.style).flexBasis).toBe("47%");
+    const style = StyleSheet.flatten(card.props.style);
+    expect(style.flexBasis).toBe("48%");
+    expect(style.flexGrow).toBe(0);
   });
 
   it("uses a single column on narrow screens", async () => {
@@ -304,7 +328,31 @@ describe("InvestmentsScreen", () => {
       await screen.findByText("Não foi possível carregar seus investimentos.")
     ).toBeTruthy();
     expect(screen.queryByTestId("investments-summary")).toBeNull();
+    expect(
+      screen.getByText("Não foi possível carregar seus investimentos.").props
+        .accessibilityRole
+    ).toBe("alert");
     await fireEvent.press(screen.getByText("Tentar novamente"));
     expect(await screen.findByTestId("investments-empty")).toBeTruthy();
+  });
+
+  it("keeps the cached list when a refetch fails", async () => {
+    await seed();
+    await open();
+    expect(await screen.findByTestId("investments-list")).toBeTruthy();
+    jest.spyOn(db, "getAllAsync").mockRejectedValueOnce(new Error("boom"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: queryKeys.investments.all() });
+    });
+    expect(screen.queryByTestId("investments-error")).toBeNull();
+    expect(screen.getByTestId("investments-list")).toBeTruthy();
+  });
+
+  it("fits the total to a single line", async () => {
+    await seed();
+    await open();
+    const total = await screen.findByTestId("investments-total");
+    expect(total.props.numberOfLines).toBe(1);
+    expect(total.props.adjustsFontSizeToFit).toBe(true);
   });
 });

@@ -26,7 +26,11 @@ import {
 } from "../../../theme/tokens";
 import { ContributionFormModal } from "../components/ContributionFormModal";
 import { InvestmentFormModal } from "../components/InvestmentFormModal";
-import { formatContributionDate, joinMeta } from "../utils/investmentHelpers";
+import {
+  contributionsLabel,
+  formatContributionDate,
+  joinMeta,
+} from "../utils/investmentHelpers";
 
 type InvestmentDetailScreenProps = {
   investmentId: string;
@@ -45,6 +49,7 @@ export function InvestmentDetailScreen({
   const styles = useThemedStyles(themedStyles);
   const db = useDatabase();
   const money = useMoney();
+  const [deleted, setDeleted] = useState(false);
   const [investmentModalVisible, setInvestmentModalVisible] = useState(false);
   const [contributionModal, setContributionModal] =
     useState<ContributionModalState>({ visible: false, contribution: null });
@@ -52,11 +57,12 @@ export function InvestmentDetailScreen({
   const investmentQuery = useQuery<Investment | null>({
     queryKey: queryKeys.investments.detail(investmentId),
     queryFn: () => getInvestmentById(db, investmentId),
+    enabled: !deleted,
   });
   const contributionsQuery = useQuery<InvestmentContribution[]>({
     queryKey: queryKeys.investments.contributions(investmentId),
     queryFn: () => listContributions(db, investmentId),
-    enabled: Boolean(investmentQuery.data),
+    enabled: !deleted && Boolean(investmentQuery.data),
   });
 
   const investment = investmentQuery.data;
@@ -65,14 +71,22 @@ export function InvestmentDetailScreen({
     <BackButton onPress={onBack} testID="investment-detail-back-button" />
   );
 
-  if (investmentQuery.isError || contributionsQuery.isError) {
+  const hasLoadError =
+    (investmentQuery.isError && investmentQuery.data === undefined) ||
+    (contributionsQuery.isError && contributionsQuery.data === undefined);
+
+  if (hasLoadError) {
     return (
       <ScreenContainer
         testID="investment-detail"
         contentContainerStyle={styles.frame}
       >
         {back}
-        <Text style={styles.body} testID="investment-detail-error">
+        <Text
+          accessibilityRole="alert"
+          style={styles.body}
+          testID="investment-detail-error"
+        >
           Não foi possível carregar o investimento.
         </Text>
         <TouchableOpacity
@@ -121,7 +135,11 @@ export function InvestmentDetailScreen({
         contentContainerStyle={styles.frame}
       >
         {back}
-        <Text style={styles.body} testID="investment-detail-loading">
+        <Text
+          accessibilityState={{ busy: true }}
+          style={styles.body}
+          testID="investment-detail-loading"
+        >
           Carregando investimento…
         </Text>
       </ScreenContainer>
@@ -188,9 +206,21 @@ export function InvestmentDetailScreen({
                 onPress={() => setInvestmentModalVisible(true)}
               />
             </View>
-            <View style={styles.summary} testID="investment-summary">
+            <View
+              accessible
+              accessibilityLabel={normalizeSpokenMoney(
+                `Total investido ${money(investment.totalContributed)}. Saldo atual ${money(investment.currentBalance)}. ${contributionsLabel(investment.contributionsCount)}.`
+              )}
+              style={styles.summary}
+              testID="investment-summary"
+            >
               <Text style={styles.summaryCaption}>Total investido</Text>
-              <Text style={styles.total}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={styles.total}
+                testID="investment-total"
+              >
                 {money(investment.totalContributed)}
               </Text>
               <View style={styles.figures}>
@@ -244,7 +274,10 @@ export function InvestmentDetailScreen({
         visible={investmentModalVisible}
         investment={investment}
         onClose={() => setInvestmentModalVisible(false)}
-        onDeleted={onBack}
+        onDeleted={() => {
+          setDeleted(true);
+          onBack();
+        }}
       />
       <ContributionFormModal
         visible={contributionModal.visible}

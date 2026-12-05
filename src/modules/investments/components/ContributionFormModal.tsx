@@ -187,6 +187,7 @@ function ContributionFormContent({
 
   return (
     <ScrollView
+      testID="contribution-form-scroll"
       style={styles.scroll}
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"

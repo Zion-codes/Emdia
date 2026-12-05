@@ -1,7 +1,13 @@
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, type NavigationProp } from "@react-navigation/native";
 import { type ReactNode, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import {
   DEFAULT_SELF_OWNER_NAME,
   type TransactionListItem,
@@ -119,6 +125,8 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
   const navigation = useNavigation<NavigationProp<TabParamList>>();
   const { profile } = useProfile();
   const wide = useIsWide();
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(() => toMonthKey(new Date()));
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -288,11 +296,15 @@ export function HomeScreen({ desktopAction }: { desktopAction?: ReactNode }) {
                   }
                   style={({ pressed }) => [
                     styles.shortcut,
+                    largeText && styles.shortcutFull,
                     pressed && styles.shortcutPressed,
                   ]}
                 >
                   <Icon name={shortcut.icon} size={18} color={colors.accent} />
-                  <Text numberOfLines={1} style={styles.shortcutLabel}>
+                  <Text
+                    numberOfLines={largeText ? 2 : 1}
+                    style={styles.shortcutLabel}
+                  >
                     {shortcut.label}
                   </Text>
                 </Pressable>
@@ -410,6 +422,7 @@ const themedStyles = createThemedStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
+  shortcutFull: { flexBasis: "100%" },
   shortcutPressed: {
     backgroundColor: colors.accentMuted,
     borderColor: colors.accent,

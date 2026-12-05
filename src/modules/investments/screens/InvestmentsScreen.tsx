@@ -131,12 +131,16 @@ export function InvestmentsScreen({
         </View>
 
         {query.isPending ? (
-          <View style={styles.stateBox} testID="investments-loading">
+          <View
+            style={styles.stateBox}
+            accessibilityState={{ busy: true }}
+            testID="investments-loading"
+          >
             <Text style={styles.helper}>Carregando investimentos…</Text>
           </View>
-        ) : query.isError ? (
+        ) : query.isError && query.data === undefined ? (
           <View style={styles.stateBox} testID="investments-error">
-            <Text style={styles.errorText}>
+            <Text accessibilityRole="alert" style={styles.errorText}>
               Não foi possível carregar seus investimentos.
             </Text>
             <TouchableOpacity
@@ -190,6 +194,8 @@ export function InvestmentsScreen({
                 >
                   <Text style={styles.summaryCaption}>Total investido</Text>
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
                     style={[
                       styles.total,
                       { fontSize: totalFontSize(totalText) },
@@ -254,9 +260,11 @@ const themedStyles = createThemedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: spacing.s12,
   },
-  title: { ...typography.headline, color: colors.text },
+  title: { ...typography.headline, color: colors.text, flexShrink: 1 },
   addButton: {
+    flexShrink: 0,
     width: controlHeight.touch,
     height: controlHeight.touch,
     borderRadius: radii.pill,
@@ -305,7 +313,7 @@ const themedStyles = createThemedStyles((colors) => ({
     padding: spacing.s16,
     gap: spacing.s4,
   },
-  cardColumn: { flexBasis: "47%" },
+  cardColumn: { flexGrow: 0, flexBasis: "48%" },
   cardPressed: {
     backgroundColor: colors.accentMuted,
     borderColor: colors.accent,

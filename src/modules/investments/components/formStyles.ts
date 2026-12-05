@@ -8,7 +8,7 @@ import {
 } from "../../../theme/tokens";
 
 export const formStyles = createThemedStyles((colors) => ({
-  scroll: { maxHeight: 500 },
+  scroll: { flexShrink: 1 },
   container: { gap: spacing.s16, paddingBottom: spacing.s6 },
   fieldGroup: { gap: spacing.s6 },
   row: { flexDirection: "row", gap: spacing.s10 },

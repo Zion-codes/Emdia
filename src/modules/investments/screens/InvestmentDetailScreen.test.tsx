@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   screen,
   userEvent,
@@ -21,6 +22,7 @@ import {
   INVESTMENTS_NOW,
   renderInvestments,
 } from "../../../../tests/helpers/renderInvestments";
+import { queryKeys } from "../../../shared/query/queryKeys";
 import { useDatabase } from "../../../state/database";
 import { controlHeight } from "../../../theme/tokens";
 import { InvestmentDetailScreen } from "./InvestmentDetailScreen";
@@ -240,6 +242,83 @@ describe("InvestmentDetailScreen", () => {
     });
   });
 
+  it("keeps the last content and never flashes not found after deleting while the screen stays mounted", async () => {
+    const investment = await seed();
+    await addContributions(investment.id);
+    const readSpy = jest.spyOn(db, "getFirstAsync");
+    await open(investment.id);
+    await fireEvent.press(await screen.findByTestId("investment-edit-button"));
+    await fireEvent.press(
+      await screen.findByTestId("investment-delete-button")
+    );
+    await fireEvent.press(
+      screen.getByTestId("investment-delete-confirm-box-confirm")
+    );
+    await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
+    const readsAfterDelete = readSpy.mock.calls.length;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: queryKeys.investments.all() });
+    });
+    expect(screen.queryByTestId("investment-detail-not-found")).toBeNull();
+    expect(screen.getByTestId("investment-summary")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Tesouro Selic" })).toBeTruthy();
+    expect(readSpy.mock.calls).toHaveLength(readsAfterDelete);
+  });
+
+  it("keeps showing the data when a refetch fails after a successful load", async () => {
+    const investment = await seed();
+    await addContributions(investment.id);
+    await open(investment.id);
+    expect(await screen.findByTestId("investment-summary")).toBeTruthy();
+    jest.spyOn(db, "getFirstAsync").mockRejectedValueOnce(new Error("boom"));
+    jest.spyOn(db, "getAllAsync").mockRejectedValueOnce(new Error("boom"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: queryKeys.investments.all() });
+    });
+    expect(screen.queryByTestId("investment-detail-error")).toBeNull();
+    expect(screen.getByTestId("investment-summary")).toBeTruthy();
+    expect(screen.getAllByTestId(/^contribution-row-/)).toHaveLength(2);
+  });
+
+  it("groups the summary into one spoken label and respects hidden values", async () => {
+    const investment = await seed();
+    await addContributions(investment.id);
+    await open(investment.id);
+    const summary = await screen.findByTestId("investment-summary");
+    expect(summary.props.accessible).toBe(true);
+    expect(summary.props.accessibilityLabel).toMatch(
+      /^Total investido R\$.350,50\. Saldo atual R\$.1\.500,00\. 2 aportes\.$/
+    );
+  });
+
+  it("speaks hidden values and the empty contribution count in the summary", async () => {
+    const investment = await seed();
+    await open(investment.id, { hidden: true });
+    const summary = await screen.findByTestId("investment-summary");
+    expect(summary.props.accessibilityLabel).toBe(
+      "Total investido valor oculto. Saldo atual valor oculto. Nenhum aporte registrado."
+    );
+  });
+
+  it("fits the total to one line", async () => {
+    const investment = await seed();
+    await open(investment.id);
+    const total = await screen.findByTestId("investment-total");
+    expect(total.props.numberOfLines).toBe(1);
+    expect(total.props.adjustsFontSizeToFit).toBe(true);
+  });
+
+  it("marks the loading text as busy", async () => {
+    const investment = await seed();
+    jest
+      .spyOn(db, "getFirstAsync")
+      .mockImplementationOnce(() => new Promise(() => undefined));
+    await open(investment.id);
+    expect(
+      screen.getByTestId("investment-detail-loading").props.accessibilityState
+    ).toEqual({ busy: true });
+  });
+
   it("registers a contribution and updates the totals", async () => {
     const investment = await seed();
     await open(investment.id);
@@ -340,6 +419,9 @@ describe("InvestmentDetailScreen", () => {
     expect(
       await screen.findByText("Não foi possível carregar o investimento.")
     ).toBeTruthy();
+    expect(
+      screen.getByTestId("investment-detail-error").props.accessibilityRole
+    ).toBe("alert");
     await fireEvent.press(screen.getByText("Tentar novamente"));
     expect(
       await screen.findByRole("header", { name: "Tesouro Selic" })

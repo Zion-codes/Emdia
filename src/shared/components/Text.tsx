@@ -1,5 +1,5 @@
 import {
-  ComponentProps,
+  ComponentPropsWithRef,
   type JSX,
   type ReactNode,
   isValidElement,
@@ -8,7 +8,7 @@ import { Text as NativeText, StyleSheet } from "react-native";
 import { fontFamily } from "../../theme/tokens";
 import { HIDDEN_MONEY, normalizeSpokenMoney } from "../utils/format";
 
-type TextProps = ComponentProps<typeof NativeText>;
+type TextProps = ComponentPropsWithRef<typeof NativeText>;
 
 function spokenText(children: ReactNode): string {
   if (typeof children === "string" || typeof children === "number") {

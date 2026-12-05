@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { type SQLiteDatabase } from "expo-sqlite";
-import { Alert, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, StyleSheet, TextInput } from "react-native";
 import {
   createContribution,
   createInvestment,
@@ -325,7 +325,30 @@ describe("ContributionFormModal", () => {
     expect(Alert.alert).toHaveBeenCalledTimes(1);
   });
 
+  it("lets the form scroll area shrink instead of using a fixed height", async () => {
+    await open();
+    expect(
+      StyleSheet.flatten(
+        screen.getByTestId("contribution-form-scroll").props.style
+      )
+    ).toEqual({ flexShrink: 1 });
+  });
+
   describe("deleting", () => {
+    it("moves the screen reader focus to the confirmation question", async () => {
+      const contribution = await seed();
+      const focus = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockImplementation(() => undefined);
+      await open(contribution);
+      expect(focus).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId("contribution-delete-button"));
+      expect(focus).toHaveBeenCalledTimes(1);
+      const [target, event] = focus.mock.calls[0];
+      expect(event).toBe("focus");
+      expect(target).toBeTruthy();
+    });
+
     it("asks with the amount and date, then lets the user go back", async () => {
       const contribution = await seed();
       await open(contribution);

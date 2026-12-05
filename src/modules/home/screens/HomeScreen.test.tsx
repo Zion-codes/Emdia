@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { type SQLiteDatabase } from "expo-sqlite";
-import { StyleSheet } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { createTestDatabase } from "../../../../tests/helpers/inMemorySqlite";
 import {
   createInvoice,
@@ -45,8 +45,16 @@ describe("HomeScreen", () => {
   let db: SQLiteDatabase;
   let ownerId: string;
   let client: QueryClient;
+  const baseDimensions = Dimensions.get.bind(Dimensions);
+  function mockFontScale(fontScale: number) {
+    return jest.spyOn(Dimensions, "get").mockImplementation((dimension) => ({
+      ...baseDimensions(dimension),
+      fontScale,
+    }));
+  }
 
   beforeEach(async () => {
+    mockFontScale(1);
     jest.setSystemTime(new Date(2026, 10, 15, 12));
     db = await createTestDatabase();
     ownerId = (await getSelfOwner(db))!.id;
@@ -57,6 +65,7 @@ describe("HomeScreen", () => {
     mockProfileName = "Ana Paula";
   });
   afterEach(async () => {
+    jest.restoreAllMocks();
     client.clear();
     await db.closeAsync();
   });
@@ -135,6 +144,23 @@ describe("HomeScreen", () => {
       screen.getByRole("button", { name: "Cadastrar conta" })
     );
     expect(mockNavigate).toHaveBeenCalledWith("Transactions", { create: true });
+  });
+  it("keeps the 2x2 shortcut grid with normal font scale", async () => {
+    await open();
+    const shortcut = StyleSheet.flatten(
+      screen.getByTestId("home-shortcut-investments").props.style
+    );
+    expect(shortcut.flexBasis).toBe("45%");
+    expect(screen.getByText("Investimentos").props.numberOfLines).toBe(1);
+  });
+  it("stacks shortcuts in one column with two label lines at large font scale", async () => {
+    mockFontScale(1.5);
+    await open();
+    const shortcut = StyleSheet.flatten(
+      screen.getByTestId("home-shortcut-investments").props.style
+    );
+    expect(shortcut.flexBasis).toBe("100%");
+    expect(screen.getByText("Investimentos").props.numberOfLines).toBe(2);
   });
   it("switches between recorded months, comparing actual monthly spending with the ceiling in both layouts", async () => {
     jest.mocked(useIsWide).mockReturnValue(true);

@@ -181,8 +181,13 @@ function InvestmentFormContent({
 
   const handleDelete = async (): Promise<void> => {
     await run(async () => {
-      await deleteInvestment(db, investment!.id);
-      invalidate();
+      const deletedId = investment!.id;
+      await deleteInvestment(db, deletedId);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.investments.all(),
+        predicate: (query) =>
+          query.queryKey[1] === undefined || query.queryKey[2] !== deletedId,
+      });
       showSuccess({ message: "Investimento excluído" });
       onClose();
       onDeleted?.();
@@ -191,6 +196,7 @@ function InvestmentFormContent({
 
   return (
     <ScrollView
+      testID="investment-form-scroll"
       style={styles.scroll}
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
@@ -209,7 +215,6 @@ function InvestmentFormContent({
           placeholder="Ex.: Tesouro Selic 2029"
           placeholderTextColor={colors.placeholder}
           accessibilityLabel="Nome"
-          accessibilityHint={nameError ?? undefined}
           aria-required
           aria-invalid={nameError ? true : undefined}
           testID="investment-name-input"
